@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Refuse a push that is not fit for this public repository: the public-text check
-# (scripts/check_public_text.py, over the files of each pushed commit and the messages of the commits
-# being pushed) and the leak gate (private names, paths and secrets, over the same commits). Opt in per clone:
+# (scripts/check_public_text.py: the whole tree of each pushed branch tip, and for every pushed
+# commit its message and the files it adds or changes) and the leak gate (private names, paths and
+# secrets, over the same commits). Opt in per clone:
 #   git config core.hooksPath .githooks
 #   git config leakgate.path /path/to/leak-gate.sh
 # After a push, run the publish gate against the remote as well; a hook cannot see the remote side.

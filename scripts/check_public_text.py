@@ -8,16 +8,23 @@ for a reader of an open project either. It refuses (exit 1), naming file:line an
   phrase      internal-voice phrases: "the owner", "owner's", "our private", "our tools",
               "our fleet", "private while" (any letter case, whole words). A phrase is found
               across a line break (also when each line starts with a comment or quote marker:
-              #, //, --, ;, *, >), extra, no-break or zero-width spaces, HTML entities, Markdown
-              emphasis, a Markdown link around a word, a table-cell bar or a hyphen between its
-              words, and with a typographic apostrophe; the finding names its first line;
+              #, //, --, ;, *, >), extra, no-break or zero-width spaces, soft hyphens, HTML
+              entities and tags, inline code marks, Markdown links (inline or reference), a
+              table-cell bar, a backslash, or a hyphen or dash between its words, with a
+              typographic or full-width apostrophe, and when a hyphen follows it (the owner-led).
+              In code files (anything but .md, .mdx, .txt, .rst and suffix-less files such as
+              LICENSE) an underscore is part of a name, so snake_case names such as our_tools
+              pass; in prose and commit messages it is an emphasis mark and does not.
+              The finding names the phrase's first line;
   library-id  ids of a private research library: cl-/q-/an-/src- followed by 8 letters or
               digits, in any letter case;
   card-id     a 12-character hex token with at least one letter and one digit (the shape of an
               internal work-card id), outside fenced code blocks and outside URLs;
   file        a tracked file outside the public allowlist (ALLOWED below);
-  commit      any of the text rules above in a commit message of the change: by default
-              git log origin/main..HEAD when origin/main exists; with --range, the commits
+  commit      any of the text rules above in a commit message of the change, and in the files
+              each of those commits changes (as they are in that commit, so text added by one
+              commit and removed by the next is still found): by default the commits of
+              origin/main..HEAD when origin/main exists; with --range, the commits
               `git log <range...>` lists (the pre-push hook passes the commits being pushed).
 
 To let one line through, end it with the marker `public-text: allow` (in Markdown, inside an HTML
@@ -49,24 +56,29 @@ ALLOW_MARKER = "public-text: allow"
 
 PHRASES = ("the owner", "owner's", "our private", "our tools", "our fleet", "private while")
 # Between words: any run of whitespace (a line break, a no-break space) and Markdown emphasis marks.
-_GAP = r"(?:[\s\u00a0*_~|-]|\*\*|__)+"
-_APOS = "['\u2018\u2019\u02bc]"
+# Between words: whitespace (a line break, a no-break space), emphasis and inline-code marks, a
+# table-cell bar, a backslash, a hyphen or dash. An underscore joins only in prose (see below).
+_GAP_CODE = r"(?:[\s\u00a0*~`|\\\-\u2010\u2011\u2012\u2013\u2014\u2015])+"
+_GAP_PROSE = r"(?:[\s\u00a0*_~`|\\\-\u2010\u2011\u2012\u2013\u2014\u2015])+"
+_APOS = "['\u2018\u2019\u02bc\uff07]"
 
 
-def _phrase_pattern(phrase):
-    words = phrase.split(" ")
-    return _GAP.join(re.escape(w).replace("'", _APOS) for w in words)
+def _phrase_re(gap, edge):
+    alt = "|".join(gap.join(re.escape(w).replace("'", _APOS) for w in p.split(" ")) for p in PHRASES)
+    return re.compile(r"(?i)(?<!" + edge + r")(?:" + alt + r")(?!" + edge + r")")
 
 
-# Word edges are letters, digits and hyphens only, so emphasis marks (_owner_) do not hide a phrase.
-PHRASE_RE = re.compile(r"(?i)(?<![A-Za-z0-9-])(?:" + "|".join(_phrase_pattern(p) for p in PHRASES)
-                       + r")(?![A-Za-z0-9-])")
+# Word edges: a letter or digit always continues a word; in code an underscore does too.
+PHRASE_RE = _phrase_re(_GAP_PROSE, r"[A-Za-z0-9]")
+PHRASE_RE_CODE = _phrase_re(_GAP_CODE, r"[A-Za-z0-9_]")
+PROSE_SUFFIXES = {".md", ".mdx", ".txt", ".rst", ""}
 LIBRARY_RE = re.compile(r"(?i)(?<![\w-])(?:cl|q|an|src)-[a-z0-9]{8}(?![\w-])")
 CARD_RE = re.compile(r"(?i)(?<![0-9a-z])(?=[0-9a-f]{0,11}[a-f])(?=[0-9a-f]{0,11}[0-9])[0-9a-f]{12}(?![0-9a-z])")
 URL_RE = re.compile(r"https?://\S+")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
-LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+LINK_RE = re.compile(r"\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])")
+TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
 # A comment or quote marker at the start of a line: #, //, --, ;, a block-comment *, > (nested).
 PREFIX_RE = re.compile(r"^\s*(?:#+|//+|--|;+|\*+(?!\*)|>(?:\s*>)*)[ \t]?")
 
@@ -75,12 +87,13 @@ def phrase_line(line):
     """The line as phrase matching sees it: entities decoded, zero-width characters and link
     syntax removed, and a leading comment or quote marker dropped, so that a phrase wrapped over
     two comment lines reads as one."""
+    line = TAG_RE.sub("", line)
     line = ZERO_WIDTH_RE.sub("", html.unescape(line))
     line = LINK_RE.sub(r"\1", line)
     return PREFIX_RE.sub("", line, count=1)
 
 
-def text_findings(text, where, code_aware=True):
+def text_findings(text, where, code_aware=True, prose=True):
     """Findings for one text. `where(n)` names line n (1-based). Phrases are matched over the whole
     text, so one split across lines is found; ids are matched line by line."""
     out, fenced, kept = [], False, []
@@ -100,7 +113,7 @@ def text_findings(text, where, code_aware=True):
             for m in CARD_RE.finditer(bare):
                 out.append((n, f"{where(n)}: [card-id] {m.group(0)!r}"))
     joined = "\n".join(kept)
-    for m in PHRASE_RE.finditer(joined):
+    for m in (PHRASE_RE if prose else PHRASE_RE_CODE).finditer(joined):
         n = joined.count("\n", 0, m.start()) + 1
         shown = re.sub(r"\s+", " ", m.group(0))
         out.append((n, f"{where(n)}: [phrase] {shown!r}"))
@@ -155,6 +168,27 @@ def tracked(root, rev):
         yield rel.decode("utf-8", "surrogateescape"), data
 
 
+def file_findings(rel, text, label=None):
+    suffix = pathlib.PurePosixPath(rel).suffix
+    return text_findings(text, lambda n: f"{label or ''}{rel}:{n}", code_aware=suffix in {".md", ".mdx"},
+                         prose=suffix in PROSE_SUFFIXES)
+
+
+def changed_files(root, sha):
+    """(path, bytes) for each file the commit adds or modifies, as it is in that commit."""
+    out = git_bytes(root, "diff-tree", "-r", "--root", "--no-commit-id", "-z", "--diff-filter=AM",
+                    "--raw", sha)
+    fields = out.split(b"\0")
+    for meta, rel in zip(fields[0::2], fields[1::2]):
+        if not meta:
+            continue
+        parts = meta.split()
+        new_mode, new_sha = parts[1], parts[3]
+        if new_mode in (b"120000", b"160000"):
+            continue
+        yield rel.decode("utf-8", "surrogateescape"), git_bytes(root, "cat-file", "blob", new_sha.decode())
+
+
 def check(root, rev_range=None, rev=None):
     root = pathlib.Path(root)
     findings = []
@@ -166,8 +200,7 @@ def check(root, rev_range=None, rev=None):
         text = decode(data)
         if text is None:
             continue
-        findings += text_findings(text, lambda n, r=rel: f"{r}:{n}",
-                                  code_aware=pathlib.PurePosixPath(rel).suffix in {".md", ".mdx"})
+        findings += file_findings(rel, text)
     if rev_range:
         has_base, log_args = True, list(rev_range)
     else:
@@ -178,9 +211,14 @@ def check(root, rev_range=None, rev=None):
         log = git(root, "log", "--format=%H%x00%B%x01", *log_args)
         for entry in log.split("\x01"):
             sha, _, msg = entry.strip("\n").partition("\x00")
-            if sha:
-                findings += [f.replace(": [", ": [commit ", 1) for f in
-                             text_findings(msg, lambda n, s=sha: f"commit {s[:12]} line {n}", code_aware=False)]
+            if not sha:
+                continue
+            findings += [f.replace(": [", ": [commit ", 1) for f in
+                         text_findings(msg, lambda n, s=sha: f"commit {s[:12]} line {n}", code_aware=False)]
+            for rel, data in changed_files(root, sha):
+                text = decode(data)
+                if rel not in SELF and text is not None:
+                    findings += file_findings(rel, text, label=f"commit {sha[:12]} ")
     return findings, has_base
 
 
