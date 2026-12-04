@@ -198,6 +198,31 @@ class Export(unittest.TestCase):
 class Withheld(unittest.TestCase):
     """A SKILL.md that is a link to a file outside the skill's folder: nothing read from that file is published."""
 
+    def test_external_source_paths_and_git_metadata_are_not_published(self):
+        h = Home(self)
+        repo = h.root / "private-repo"
+        alpha = h.skill(str(repo.relative_to(h.home)), "alpha") if repo.is_relative_to(h.home) else None
+        if alpha is None:
+            alpha = repo / "skills" / "alpha"
+            alpha.mkdir(parents=True)
+            (alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
+        h.git(repo, "init", "-q")
+        h.git(repo, "add", "-A")
+        h.git(repo, "commit", "-q", "-m", "external skills")
+        h.config({"sources": [str(repo / "skills")]})
+
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        head = h.git(repo, "rev-parse", "HEAD")
+
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            text = path.read_bytes()
+            self.assertNotIn(str(repo).encode(), text, str(path))
+            self.assertNotIn(str(repo / "skills").encode(), text, str(path))
+            if head:
+                self.assertNotIn(head.encode(), text, str(path))
+
     def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):
         h = Home(self)
         skill = h.skill("src", "alpha", files={"docs/notes.md": "tracked notes\n"})

@@ -300,7 +300,7 @@ def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str,
                 "file": rel, "files_changed": sum(1 for f in body["files"] if f["status"] != "same"),
                 "truncated": body["truncated"]}
 
-    write("catalog.json", _json(catalog))
+    write("catalog.json", _json(_public_catalog(catalog, scrub)))
     write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
                                 "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
                                                          "files": FILES_CAP}}))
@@ -389,6 +389,51 @@ def _inside(path: Path, folder: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _public_catalog(catalog: dict, scrub: HomeScrubber) -> dict:
+    """A copy of catalog metadata safe to publish: no absolute source or git paths."""
+    public = copy.deepcopy(catalog)
+
+    for source in public.get("sources", []):
+        git = source.get("git")
+        if isinstance(git, dict):
+            git["root"] = "<external>"
+            git["head"] = None
+
+    roots: list[str] = []
+
+    def collect(value) -> None:
+        if isinstance(value, str):
+            if value.startswith("/") and value not in roots:
+                roots.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+
+    collect(public)
+    roots.sort(key=len, reverse=True)
+
+    def clean(value):
+        if isinstance(value, str):
+            value = scrub.text(value)
+            for root in roots:
+                if value == root:
+                    return "<external>"
+                if value.startswith(root.rstrip("/") + "/"):
+                    suffix = value[len(root.rstrip("/")):]
+                    return "<external>" + suffix
+            return value
+        if isinstance(value, dict):
+            return {clean(key) if isinstance(key, str) else key: clean(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return value
+
+    return clean(public)
 
 
 def _text(folder: Path, scrub: HomeScrubber, write) -> dict:
