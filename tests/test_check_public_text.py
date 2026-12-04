@@ -251,6 +251,43 @@ class TestBypassesFromSecondReview(unittest.TestCase):
             r.close()
 
 
+class TestFollowUps(unittest.TestCase):
+    """Findings left open by the approved review of the check."""
+
+    def caught(self, text, prose=True):
+        return any("[phrase]" in x for x in cpt.text_findings(text, str, prose=prose))
+
+    def test_snake_case_names_in_code_pass(self):
+        r = Repo(CLEAN)
+        try:
+            r.write({"scripts/x.py": "get_the_owner = 1\nour_tools = []\nthe_owner_id = 2\n"})
+            git(r.root, "add", "-A")
+            self.assertEqual(r.findings(), [])
+        finally:
+            r.close()
+
+    def test_emphasis_in_prose_still_fails(self):
+        self.assertTrue(self.caught("the _owner_"))
+        self.assertTrue(self.caught("the __owner__"))
+
+    def test_more_shapes_between_words(self):
+        for text in ("the `owner`", "the [owner][1]", "the <b>owner</b>", "the\u2013owner",
+                     "the\u2014owner", "the\u2011owner", "by owner\uff07s rule", "the\\ owner",
+                     "the owner-approved plan", "ow\u00adner of the \u00adowner"):
+            with self.subTest(text=text):
+                self.assertTrue(self.caught(text), text)
+
+    def test_a_range_checks_the_files_of_every_commit(self):
+        r = Repo(CLEAN)
+        try:
+            r.commit({"docs/p.md": f"{OWNER}\n"}, "Add a page")
+            r.commit({"docs/p.md": "fine\n"}, "Reword the page")
+            findings, _ = cpt.check(r.root, rev_range=["origin/main..HEAD"])
+            self.assertTrue(any("docs/p.md:1: [phrase]" in x and "commit " in x for x in findings), findings)
+        finally:
+            r.close()
+
+
 class TestPrePushHook(unittest.TestCase):
     """.githooks/pre-push refuses a push whose tree or pushed commit messages fail the check."""
 
@@ -316,6 +353,16 @@ class TestPrePushHook(unittest.TestCase):
         git(self.work, "checkout", "-q", "main")
         r = subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin", "side"],
                            capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        self.assertIn("[phrase]", r.stdout + r.stderr)
+
+    def test_text_added_then_removed_inside_a_push_is_refused(self):
+        self.assertEqual(self.push().returncode, 0)
+        (self.work / "README.md").write_text(f"# demo\nBy {OWNER}.\n", encoding="utf-8")
+        git(self.work, "commit", "-q", "-am", "Edit")
+        (self.work / "README.md").write_text("# demo\n", encoding="utf-8")
+        git(self.work, "commit", "-q", "-am", "Undo")
+        r = self.push()
         self.assertNotEqual(r.returncode, 0, r.stderr)
         self.assertIn("[phrase]", r.stdout + r.stderr)
 
