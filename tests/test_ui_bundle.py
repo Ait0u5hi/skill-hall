@@ -198,6 +198,37 @@ class Export(unittest.TestCase):
 class Withheld(unittest.TestCase):
     """A SKILL.md that is a link to a file outside the skill's folder: nothing read from that file is published."""
 
+    def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):
+        h = Home(self)
+        skill = h.skill("src", "alpha", files={"docs/notes.md": "tracked notes\n"})
+        h.git(skill.parent.parent, "init", "-q")
+        h.git(skill.parent.parent, "add", "-A")
+        h.git(skill.parent.parent, "commit", "-q", "-m", "skills")
+
+        outside = h.home / "private"
+        outside.mkdir()
+        secret = outside / "notes.md"
+        secret.write_text("PRIVATE-LINKED-PARENT\n")
+        (skill / "docs" / "notes.md").unlink()
+        (skill / "docs").rmdir()
+        os.symlink(outside, skill / "docs")
+        self.assertEqual(bundle_module._read_for_diff(skill / "docs" / "notes.md", skill),
+                         (None, None))
+
+        h.config({"sources": ["~/src"]})
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+        catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
+        bundle = json.loads((out / "bundle.json").read_text(encoding="utf-8"))
+        inst = next(i for i in catalog["instances"] if i["path"].endswith("/alpha"))
+        files = bundle["files"][inst["id"]]
+        self.assertFalse(any(item["path"].startswith("docs") for item in files["items"]))
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(b"PRIVATE-LINKED-PARENT", path.read_bytes(), str(path))
+
+
     def test_the_front_matter_of_a_file_outside_the_folder_is_not_published(self):
         h = Home(self)
         h.skill("src", "alpha")

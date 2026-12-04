@@ -420,13 +420,20 @@ def _files(folder: Path, ignore: list[str], root: Path | None, scrub: HomeScrubb
     except OSError:
         return {"basis": None, "items": [], "total": 0, "truncated": False}
     items = []
-    for rel in rels[:FILES_CAP]:
+    kept: list[str] = []
+    for rel in rels:
         try:
             st = os.lstat(folder / rel)
         except OSError:
             continue
+        if not _inside(folder / rel, folder):
+            if not stat.S_ISLNK(st.st_mode) or os.path.isdir(folder / rel):
+                continue
+        kept.append(rel)
+        if len(items) >= FILES_CAP:
+            continue
         items.append({"path": scrub.text(rel), "bytes": st.st_size, "link": stat.S_ISLNK(st.st_mode)})
-    return {"basis": basis, "items": items, "total": len(rels), "truncated": len(rels) > FILES_CAP}
+    return {"basis": basis, "items": items, "total": len(kept), "truncated": len(kept) > FILES_CAP}
 
 
 def _read_for_diff(path: Path, folder: Path) -> tuple[list[str] | None, int | None]:
@@ -436,8 +443,15 @@ def _read_for_diff(path: Path, folder: Path) -> tuple[list[str] | None, int | No
         st = os.lstat(path)
     except OSError:
         return None, None
+    if not _inside(path, folder):
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                return [f"link to {os.readlink(path)}\n"], st.st_size
+            except OSError:
+                return None, st.st_size
+        return None, None
     if stat.S_ISLNK(st.st_mode):
-        if _inside(path, folder) and os.path.isfile(path):
+        if os.path.isfile(path):
             st = os.stat(path)
         else:
             try:
