@@ -270,6 +270,8 @@ def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str,
     catalog = _withhold(catalog, {i["id"] for i in catalog["instances"]
                                   if not _inside(real(i["path"]) / "SKILL.md", real(i["path"]))})
     by_id = {i["id"]: i for i in catalog["instances"]}
+    public = _public_catalog(catalog, scrub)
+    public_path = {i["id"]: i["path"] for i in public["instances"]}
     texts: dict[str, dict] = {}
     files: dict[str, dict] = {}
     for inst in catalog["instances"]:
@@ -290,8 +292,10 @@ def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str,
             a, b = real(ref_inst["path"]), real(other["path"])
             body = _diff(a, git_root(a), b, git_root(b), cfg.ignore, scrub)
             body.update({"skill": skill["name"],
-                         "reference": {"variant": ref["variant"], "instance": ref_inst["id"], "path": ref_inst["path"]},
-                         "copy": {"variant": variant["variant"], "instance": other["id"], "path": other["path"]}})
+                         "reference": {"variant": ref["variant"], "instance": ref_inst["id"],
+                                       "path": public_path[ref_inst["id"]]},
+                         "copy": {"variant": variant["variant"], "instance": other["id"],
+                                  "path": public_path[other["id"]]}})
             data = _json(body)
             key = "|".join((skill["name"], ref_inst["id"], other["id"]))
             rel = f"diffs/{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:32]}.json"
@@ -300,7 +304,7 @@ def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str,
                 "file": rel, "files_changed": sum(1 for f in body["files"] if f["status"] != "same"),
                 "truncated": body["truncated"]}
 
-    write("catalog.json", _json(_public_catalog(catalog, scrub)))
+    write("catalog.json", _json(public))
     write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
                                 "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
                                                          "files": FILES_CAP}}))

@@ -223,6 +223,25 @@ class Withheld(unittest.TestCase):
             if head:
                 self.assertNotIn(head.encode(), text, str(path))
 
+    def test_a_diff_between_external_copies_does_not_publish_their_paths(self):
+        h = Home(self)
+        repos = [h.root / "private-a", h.root / "private-b"]
+        for n, repo in enumerate(repos):
+            alpha = repo / "skills" / "alpha"
+            alpha.mkdir(parents=True)
+            (alpha / "SKILL.md").write_text(f"---\nname: alpha\ndescription: d\n---\n\nBody {n}.\n", encoding="utf-8")
+        h.config({"sources": [str(repo / "skills") for repo in repos]})
+
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        diffs = sorted((out / "diffs").glob("*.json"))
+        self.assertTrue(diffs, "the two copies of alpha should have a diff")
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            text = path.read_bytes()
+            for repo in repos:
+                self.assertNotIn(str(repo).encode(), text, str(path))
+
     def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):
         h = Home(self)
         skill = h.skill("src", "alpha", files={"docs/notes.md": "tracked notes\n"})
