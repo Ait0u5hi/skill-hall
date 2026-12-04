@@ -1,0 +1,34 @@
+# skill-hall configuration. Copy to ~/.config/skill-hall/config.yaml (or $XDG_CONFIG_HOME/skill-hall/config.yaml)
+# and replace the example paths. Every key is optional; with no file at all, only the agent tools' folders are read.
+# Paths are absolute or start with ~/. Any key not shown here is refused. Field by field: docs/catalog.md.
+
+# The skills folders you maintain, in order of precedence. Where two sources hold a skill of the same name, the
+# copy in the earlier source is the reference the others are compared with. Point at the skills folder itself, not
+# the repository root, so a repository's test fixtures are not read as skills.
+sources:
+  - ~/src/team-skills/skills          # flat (the default): <name>/SKILL.md
+  - path: ~/src/skill-library/skills
+    layout: tiers                     # tiers: <tier>/<name>/SKILL.md, and the tier is recorded
+
+# Copies that are meant to differ from the reference, registered by location: the copy stays registered when its
+# content changes again, and the difference still shows in the catalog.
+known_forks:
+  - path: ~/.agents/skills/release-notes
+    reason: generated from the team copy with internal links removed
+
+# Per agent tool: switch it off, or replace the folders it reads for its own and shared skills (Claude Code's synced
+# and plugin folders are kept). Ids: claude-code, codex, pi, zed, opencode, antigravity.
+agents:
+  antigravity:
+    enabled: false
+  codex:
+    folders:
+      - ~/.agents/skills
+      - ~/work/codex-skills
+
+# Extra patterns left out of every copy's content hash, on top of git's own ignore rules (or, outside git, the
+# default list: __pycache__/, *.pyc, .DS_Store, .git/, node_modules/, .venv/). A pattern ending in / is a folder
+# name at any depth; any other is a file name or a relative path.
+ignore:
+  - "*.log"
+  - scratch/

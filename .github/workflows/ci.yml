@@ -1,0 +1,35 @@
+# Runs the same command as a local check: make ci (decision records, the public-text check, every
+# test, the installed command).
+# No network beyond installing the hash-pinned requirements.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    # GitHub-hosted: this repository is public, and a self-hosted runner would run code from any
+    # pull request on the machine that hosts it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Do not leave the job token in .git/config; fetch main too, so the public-text check
+          # can read the change's commits (origin/main..HEAD).
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: make ci
+        run: make ci PYTHON="$(command -v python3)"

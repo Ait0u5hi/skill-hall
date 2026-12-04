@@ -1,0 +1,198 @@
+"""The user configuration (ADR 0001): sources, known forks, agent-tool folder overrides, ignore patterns.
+
+Default location: $XDG_CONFIG_HOME/skill-hall/config.yaml (~/.config/skill-hall/config.yaml). A missing default
+file is an empty configuration; a missing file named with --config, or any invalid content, is a usage error.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from .paths import HomeScrubber, encodable, expand_user_path
+
+AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity")
+LAYOUTS = ("flat", "tiers")
+TOP_KEYS = ("sources", "known_forks", "agents", "ignore")
+
+
+class ConfigError(Exception):
+    """The configuration cannot be used; the command exits 2."""
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """yaml.safe_load, except that a mapping naming one key twice is an error instead of the last one winning."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        merges = 0
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                merges += 1
+                if merges > 1:
+                    raise yaml.constructor.ConstructorError(
+                        None, None, "the key '<<' is given twice; to merge several mappings, give a list: <<: [*a, *b]",
+                        key_node.start_mark)
+                continue  # `<<: *name` merges another mapping in; a key given beside it overrides it, as YAML says
+            key = self.construct_object(key_node, deep=deep)
+            try:
+                if key in seen:
+                    raise yaml.constructor.ConstructorError(None, None, f"the key {key!r} is given twice",
+                                                            key_node.start_mark)
+                seen.add(key)
+            except TypeError:  # an unhashable key; the base class reports it
+                pass
+        return super().construct_mapping(node, deep)
+
+
+@dataclass(frozen=True)
+class Source:
+    """A skills folder (not a repository root). flat: <name>/SKILL.md; tiers: <tier>/<name>/SKILL.md."""
+
+    path: Path
+    layout: str = "flat"
+
+
+@dataclass(frozen=True)
+class KnownFork:
+    """An intended copy that differs from the reference, registered by location so later edits stay registered."""
+
+    path: Path
+    reason: str
+
+
+@dataclass(frozen=True)
+class AgentOverride:
+    enabled: bool = True
+    folders: tuple[Path, ...] | None = None  # None keeps the agent tool's documented folders
+
+
+@dataclass
+class Config:
+    path: Path
+    found: bool
+    sources: list[Source] = field(default_factory=list)
+    known_forks: list[KnownFork] = field(default_factory=list)
+    agents: dict[str, AgentOverride] = field(default_factory=dict)
+    ignore: list[str] = field(default_factory=list)
+
+
+def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
+    shown = HomeScrubber(home).path(path)
+    if not path.is_file():
+        if explicit:
+            raise ConfigError(f"config file not found: {shown}")
+        return Config(path=path, found=False)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"cannot read {shown}: {exc.__class__.__name__}") from None
+    try:
+        data = yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506 - a SafeLoader subclass
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{shown} is not valid YAML: {_yaml_problem(exc)}") from None
+    except Exception as exc:  # YAML that Python cannot build, such as an impossible date
+        raise ConfigError(f"{shown} cannot be read: {exc.__class__.__name__}") from None
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{shown}: the top level must be a mapping")
+    unknown = sorted(str(k) for k in data if k not in TOP_KEYS)
+    if unknown:
+        raise ConfigError(f"{shown}: unknown key(s) {', '.join(unknown)}; known: {', '.join(TOP_KEYS)}")
+
+    cfg = Config(path=path, found=True)
+    for i, item in enumerate(_list(data, "sources")):
+        where = f"sources[{i}]"
+        if isinstance(item, str):
+            cfg.sources.append(Source(_path(item, home, where)))
+            continue
+        if not isinstance(item, dict):
+            raise ConfigError(f"{where}: a path, or a mapping with 'path' and an optional 'layout'")
+        _no_extra(item, ("path", "layout"), where)
+        layout = item.get("layout", "flat")
+        if layout not in LAYOUTS:
+            raise ConfigError(f"{where}.layout: {layout!r} is not one of {', '.join(LAYOUTS)}")
+        cfg.sources.append(Source(_path(item.get("path"), home, where + ".path"), layout))
+    seen_sources: set[Path] = set()
+    for i, src in enumerate(cfg.sources):
+        if src.path in seen_sources:
+            raise ConfigError(f"sources[{i}]: {HomeScrubber(home).path(src.path)} is listed twice")
+        seen_sources.add(src.path)
+
+    for i, item in enumerate(_list(data, "known_forks")):
+        where = f"known_forks[{i}]"
+        if not isinstance(item, dict):
+            raise ConfigError(f"{where}: a mapping with 'path' and 'reason'")
+        _no_extra(item, ("path", "reason"), where)
+        reason = item.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ConfigError(f"{where}.reason: say why this copy is meant to differ")
+        cfg.known_forks.append(KnownFork(_path(item.get("path"), home, where + ".path"), reason.strip()))
+
+    agents = data.get("agents")
+    if agents is None:
+        agents = {}
+    if not isinstance(agents, dict):
+        raise ConfigError("agents: a mapping from agent tool id to its settings")
+    for tool, item in agents.items():
+        where = f"agents.{tool}"
+        if tool not in AGENT_TOOL_IDS:
+            raise ConfigError(f"{where}: unknown agent tool; known: {', '.join(AGENT_TOOL_IDS)}")
+        if item is None:
+            item = {}
+        if not isinstance(item, dict):
+            raise ConfigError(f"{where}: a mapping with 'enabled' and/or 'folders'")
+        _no_extra(item, ("enabled", "folders"), where)
+        enabled = item.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ConfigError(f"{where}.enabled: true or false")
+        folders = None
+        if "folders" in item:
+            raw = item["folders"]
+            if not isinstance(raw, list):
+                raise ConfigError(f"{where}.folders: a list of paths")
+            folders = tuple(_path(p, home, f"{where}.folders[{j}]") for j, p in enumerate(raw))
+        cfg.agents[tool] = AgentOverride(enabled, folders)
+
+    for i, pattern in enumerate(_list(data, "ignore")):
+        if not isinstance(pattern, str) or not pattern.strip():
+            raise ConfigError(f"ignore[{i}]: a non-empty glob pattern")
+        cfg.ignore.append(pattern.strip())
+    return cfg
+
+
+def _list(data: dict, key: str) -> list:
+    value = data.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ConfigError(f"{key}: a list")
+    return value
+
+
+def _no_extra(item: dict, allowed: tuple[str, ...], where: str) -> None:
+    extra = sorted(str(k) for k in item if k not in allowed)
+    if extra:
+        raise ConfigError(f"{where}: unknown key(s) {', '.join(extra)}; known: {', '.join(allowed)}")
+
+
+def _path(raw: object, home: Path, where: str) -> Path:
+    if not isinstance(raw, str) or not raw.strip():
+        raise ConfigError(f"{where}: a non-empty path")
+    if not encodable(raw):
+        raise ConfigError(f"{where}: holds a character no path can hold (NUL, or half of a UTF-16 pair such as \\ud800)")
+    path = expand_user_path(raw, home)
+    if path is None:
+        raise ConfigError(f"{where}: {raw!r} must be absolute or start with ~/")
+    return path
+
+
+def _yaml_problem(exc: yaml.YAMLError) -> str:
+    mark = getattr(exc, "problem_mark", None)
+    problem = getattr(exc, "problem", None) or exc.__class__.__name__
+    if mark is not None:
+        return f"{problem} at line {mark.line + 1}, column {mark.column + 1}"
+    return str(problem)
