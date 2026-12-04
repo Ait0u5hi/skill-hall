@@ -1,0 +1,512 @@
+"""The web view's files: what `skill-hall ui` serves and `skill-hall site` writes.
+
+Everything the page shows is made here, once, in Python: catalog.json; each distinct SKILL.md text, named by its
+hash and capped; the files of each copy; and the differences between each fork and its skill's reference variant,
+as unified diffs, capped. Every text is scrubbed of the home path. Content is read only from files whose real path
+lies inside the skill's own folder: a link that leads outside it is shown as a link, never followed, so a skill
+cannot pull a private file into a page that may be published. When SKILL.md itself is such a link, its front
+matter is withheld as well as its text. The manifest lists every file written, and the server serves nothing else
+(ADR 0008).
+
+`build_bundle` fills a folder for `skill-hall site`, keeping the folder itself: it builds in a marked working folder
+inside the target and moves the files into place only when complete, so a run that fails or is stopped while it
+builds leaves the target as it was. It replaces only a folder that is empty or holds exactly an earlier export.
+`write_bundle` writes into a new or empty folder (each `skill-hall ui` run has its own).
+
+A folder this tool makes to work in holds a mark file (WORK_MARK) and has a name of a fixed form, and only a folder
+with both (or an empty one with that name, from a run stopped before it marked it) is ever removed as a leftover, so a
+folder of the user's that happens to share the name is left alone.
+"""
+
+from __future__ import annotations
+
+import copy
+import difflib
+import filecmp
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import tempfile
+import threading
+from pathlib import Path
+
+from .catalog import _clean
+from .config import Config
+from .paths import HomeScrubber, expand_user_path
+from .scan import file_set
+
+SCHEMA = "skill-hall/ui-bundle@0"
+WEB = Path(__file__).parent / "web"
+WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "icon.svg")
+TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
+DIFF_READ_CAP = 256 * 1024  # a file larger than this is compared by size, not by lines
+DIFF_LINES_CAP = 4000  # lines of one fork's diff
+DIFF_INPUT_LINES = 2000  # a file with more lines than this, on either side, is compared by size (difflib is quadratic)
+FILES_CAP = 500  # files listed per copy
+MANIFEST = "manifest.json"
+
+# The page's Content Security Policy. A meta element ignores frame-ancestors, report-uri and sandbox (and logs a
+# console message for them), so the copy in index.html leaves those out; the server sends the whole policy.
+POLICY = (
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "require-trusted-types-for 'script'",
+)
+META_IGNORED = ("frame-ancestors", "report-uri", "sandbox")
+
+
+def header_policy() -> str:
+    return "; ".join(POLICY)
+
+
+def meta_policy() -> str:
+    return "; ".join(d for d in POLICY if d.split(" ", 1)[0] not in META_IGNORED)
+
+
+WITHHELD = "SKILL.md is a link to a file outside the skill's folder; its front matter and text are not copied here"
+WORK_MARK = ".skill-hall-work"  # the file that marks a folder this tool made and may remove
+WORK_TEXT = b"skill-hall made this folder to work in and removes it; a later run removes it if this one was stopped.\n"
+WORK_FOLDER = re.compile(r"^\.skill-hall-(?:new|old)-[a-z0-9_]{8}$")  # mkdtemp adds 8 characters of [a-z0-9_]
+
+
+class BundleError(Exception):
+    """The output folder cannot be used; the command exits 2."""
+
+
+def build_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str, dict]:
+    """Write the bundle into the folder out, keeping the folder itself, and return its manifest.
+
+    out must be missing, empty or an earlier export; anything else is refused untouched. The bundle is built in a
+    marked folder inside out. Then the earlier export's files move into a second marked folder, manifest.json is
+    replaced in one step, and the new files move in, so at every moment out's manifest lists every file out holds
+    (a run killed outright leaves an export, perhaps incomplete, that the next run replaces). If a file cannot move,
+    the moves made so far are undone and BundleError names it. Ctrl-C and SIGTERM wait while the files move, and once
+    they have moved the run has done its work: a stop that arrives after that is dropped. Marked folders that a
+    stopped run left in out are removed first."""
+    out = Path(os.path.realpath(out))
+    state, leftovers = _check_out(out)
+    made = False
+    work = old = None
+    try:
+        if state == "missing":
+            out.mkdir(parents=True)
+            made = True
+        for leftover in leftovers:
+            remove_marked_folder(leftover)
+        work = marked_folder(out, ".skill-hall-new-")
+        manifest = write_bundle(catalog, cfg, home, work / "export")
+        old = marked_folder(out, ".skill-hall-old-")
+        _swap(out, work / "export", old, keep={work.name, old.name})
+    except BaseException:
+        for folder in (work, old):
+            if folder is not None:
+                remove_marked_folder(folder)
+        if made:
+            try:
+                out.rmdir()  # only if still empty
+            except OSError:
+                pass
+        raise
+    try:
+        remove_marked_folder(work)
+        remove_marked_folder(old)
+    except KeyboardInterrupt:
+        pass  # the new export is in place; the next run removes the marked folders left
+    return manifest
+
+
+def marked_folder(parent: Path, prefix: str) -> Path:
+    """A new folder in parent (mode 0700) holding the mark file, so that a later run can tell it from the user's."""
+    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    (folder / WORK_MARK).write_bytes(WORK_TEXT)
+    return folder
+
+
+def is_marked_folder(path: Path, name: re.Pattern) -> bool:
+    """Whether path is a folder this tool made: its name fits, it is a folder and not a link, and it holds the mark
+    file, or nothing at all (a run stopped between making the folder and marking it)."""
+    try:
+        if not name.match(path.name) or path.is_symlink() or not path.is_dir():
+            return False
+        mark = path / WORK_MARK
+        return (mark.is_file() and not mark.is_symlink()) or not any(path.iterdir())
+    except OSError:
+        return False
+
+
+def remove_marked_folder(path: Path) -> None:
+    """Remove a folder that marked_folder made, the mark last, so that a removal cut short leaves it marked. A folder
+    without the mark is removed only if it is empty: its contents are never ours to delete."""
+    mark = path / WORK_MARK
+    try:
+        if mark.is_symlink() or not mark.is_file():
+            path.rmdir()  # fails, leaving it as it is, unless the folder is empty
+            return
+        entries = [e for e in path.iterdir() if e.name != WORK_MARK]
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink()
+        except OSError:
+            pass
+    try:
+        mark.unlink(missing_ok=True)
+        path.rmdir()
+    except OSError:
+        pass
+
+
+def _swap(out: Path, new: Path, old: Path, keep: set[str]) -> None:
+    """Move what out holds (but manifest.json and the folders named in keep) into old, replace out's manifest.json with
+    new's, then move the rest of new into out. If a move fails, the moves made so far are undone, newest first, and
+    BundleError names the file that could not move. Ctrl-C and SIGTERM wait until this ends."""
+    done: list[tuple[Path, Path]] = []
+
+    def move(src: Path, dst: Path) -> None:
+        os.replace(src, dst)
+        done.append((src, dst))
+
+    held = _hold_signals()
+    try:
+        try:
+            if os.path.lexists(out / MANIFEST):
+                shutil.copyfile(out / MANIFEST, old / MANIFEST)  # kept, so that replacing it can be undone
+            for entry in sorted(out.iterdir()):
+                if entry.name != MANIFEST and entry.name not in keep:
+                    move(entry, old / entry.name)
+            move(new / MANIFEST, out / MANIFEST)
+            for entry in sorted(new.iterdir()):
+                move(entry, out / entry.name)
+        except OSError as exc:
+            whole = _undo(done, out / MANIFEST, old / MANIFEST)
+            what = Path(os.fsdecode(exc.filename)).name if exc.filename else "a file"
+            left = "is left as it was" if whole else "may be incomplete; the next run replaces it"
+            raise BundleError(f"could not move {what} ({exc.strerror or exc}), so {out} {left}") from exc
+    finally:
+        _release_signals(held)
+
+
+def _undo(done: list[tuple[Path, Path]], manifest: Path, kept: Path) -> bool:
+    """Make each move in done the other way, newest first, then put back the manifest kept aside. Whether all went."""
+    whole = True
+    for src, dst in reversed(done):
+        try:
+            os.replace(dst, src)
+        except OSError:
+            whole = False
+    if os.path.lexists(kept):
+        try:
+            os.replace(kept, manifest)
+        except OSError:
+            whole = False
+    return whole
+
+
+def _hold_signals():
+    """Make Ctrl-C and SIGTERM wait until _release_signals. Where the platform has no signal mask, or off the main
+    thread (which receives them), nothing is held."""
+    if not hasattr(signal, "pthread_sigmask") or threading.current_thread() is not threading.main_thread():
+        return None
+    return signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+
+
+def _release_signals(held) -> None:
+    """Release what _hold_signals held. A Ctrl-C or SIGTERM that arrived meanwhile is handled as the mask is restored,
+    raising KeyboardInterrupt there; it is dropped, since by then every file has moved, or every move has been undone
+    and the error says why."""
+    if held is None:
+        return
+    try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+    except KeyboardInterrupt:
+        pass
+
+
+def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str, dict]:
+    """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
+    manifest.json, written last, holds it under "files", with this tool's schema."""
+    scrub = HomeScrubber(home)
+    out.mkdir(exist_ok=True)
+    if any(out.iterdir()):
+        raise BundleError(f"{out} is not empty")
+    manifest: dict[str, dict] = {}
+
+    def write(rel: str, data: bytes) -> None:
+        target = out / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+        manifest[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+    def real(path_text: str) -> Path:
+        return expand_user_path(path_text, home) or Path(path_text)
+
+    roots: list[Path] = []
+    for src in catalog["sources"]:
+        root = (src.get("git") or {}).get("root")
+        if root and Path(os.path.realpath(real(root))) not in roots:
+            roots.append(Path(os.path.realpath(real(root))))
+
+    def git_root(folder: Path) -> Path | None:
+        holding = [r for r in roots if r == folder or r in folder.parents]
+        return max(holding, key=lambda r: len(r.parts)) if holding else None
+
+    catalog = _withhold(catalog, {i["id"] for i in catalog["instances"]
+                                  if not _inside(real(i["path"]) / "SKILL.md", real(i["path"]))})
+    by_id = {i["id"]: i for i in catalog["instances"]}
+    texts: dict[str, dict] = {}
+    files: dict[str, dict] = {}
+    for inst in catalog["instances"]:
+        folder = real(inst["path"])
+        texts[inst["id"]] = _text(folder, scrub, write)
+        files[inst["id"]] = _files(folder, cfg.ignore, git_root(folder), scrub)
+
+    diffs: dict[str, dict] = {}
+    for skill in catalog["skills"]:
+        if len(skill["variants"]) < 2:
+            continue
+        ref = next(v for v in skill["variants"] if v["reference"])
+        ref_inst = by_id[ref["instances"][0]]
+        for variant in skill["variants"]:
+            if variant["reference"]:
+                continue
+            other = by_id[variant["instances"][0]]
+            a, b = real(ref_inst["path"]), real(other["path"])
+            body = _diff(a, git_root(a), b, git_root(b), cfg.ignore, scrub)
+            body.update({"skill": skill["name"],
+                         "reference": {"variant": ref["variant"], "instance": ref_inst["id"], "path": ref_inst["path"]},
+                         "copy": {"variant": variant["variant"], "instance": other["id"], "path": other["path"]}})
+            data = _json(body)
+            key = "|".join((skill["name"], ref_inst["id"], other["id"]))
+            rel = f"diffs/{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:32]}.json"
+            write(rel, data)
+            diffs.setdefault(skill["name"], {})[variant["variant"]] = {
+                "file": rel, "files_changed": sum(1 for f in body["files"] if f["status"] != "same"),
+                "truncated": body["truncated"]}
+
+    write("catalog.json", _json(catalog))
+    write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
+                                "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
+                                                         "files": FILES_CAP}}))
+    for name in WEB_FILES:
+        data = (WEB / name).read_bytes()
+        if name == "index.html":
+            data = data.replace(b"__META_POLICY__", html.escape(meta_policy(), quote=True).encode("utf-8"))
+        write(name, data)
+    (out / MANIFEST).write_text(json.dumps({"schema": SCHEMA, "files": manifest}, indent=1, sort_keys=True) + "\n",
+                                encoding="utf-8")
+    return manifest
+
+
+def _check_out(out: Path) -> tuple[str, list[Path]]:
+    """("missing", "empty" or "export"; the marked folders a stopped run left in out). An export is a folder whose
+    manifest.json names this tool's schema and lists every file there but itself, with no folder but texts and diffs;
+    a stopped run's marked folders do not count. Anything else is refused untouched."""
+    if not out.exists():
+        return "missing", []
+    if not out.is_dir():
+        raise BundleError(f"{out} exists and is not a folder")
+    entries = list(out.iterdir())
+    leftovers = [e for e in entries if is_marked_folder(e, WORK_FOLDER)]
+    rest = [e for e in entries if e not in leftovers]
+    if not rest:
+        return "empty", leftovers
+    refuse = BundleError(f"{out} is not empty and holds no earlier skill-hall export (or holds other files too); "
+                         "choose an empty folder")
+    try:
+        on_disk = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise refuse from None
+    if not isinstance(on_disk, dict) or on_disk.get("schema") != SCHEMA or not isinstance(on_disk.get("files"), dict):
+        raise refuse
+    listed = on_disk["files"]
+    for entry in rest:
+        if entry.is_dir() and not entry.is_symlink():
+            if entry.name not in ("texts", "diffs"):
+                raise refuse
+            for child in entry.iterdir():
+                if child.is_dir() or f"{entry.name}/{child.name}" not in listed:
+                    raise refuse
+        elif entry.name != MANIFEST and entry.name not in listed:
+            raise refuse
+    return "export", leftovers
+
+
+def _withhold(catalog: dict, outside: set[str]) -> dict:
+    """The catalog with nothing read from a SKILL.md that is a link out of its folder: no description, front matter
+    or parse error text (the name stays: it is what the agent tools list)."""
+    if not outside:
+        return catalog
+    catalog = copy.deepcopy(catalog)
+    for inst in catalog["instances"]:
+        if inst["id"] in outside:
+            inst["description"] = ""  # the catalog's own form for no description
+            inst["frontmatter"] = {}
+            if inst.get("parse_error"):
+                inst["parse_error"] = WITHHELD
+            inst["withheld"] = WITHHELD
+    for finding in catalog["findings"]:
+        if finding["kind"] == "PARSE" and set(finding.get("instances") or []) & outside:
+            finding["message"] = WITHHELD
+    return catalog
+
+
+def _whole(value):
+    """Every string made encodable: a byte that is not UTF-8 in a file name, or half of a UTF-16 pair, is U+FFFD."""
+    if isinstance(value, str):
+        return _clean(value)
+    if isinstance(value, dict):
+        return {_whole(k) if isinstance(k, str) else k: _whole(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_whole(v) for v in value]
+    return value
+
+
+def _json(value) -> bytes:
+    return (json.dumps(_whole(value), indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    """Whether path, links resolved, lies inside folder (also resolved)."""
+    try:
+        Path(os.path.realpath(path)).relative_to(os.path.realpath(folder))
+        return True
+    except ValueError:
+        return False
+
+
+def _text(folder: Path, scrub: HomeScrubber, write) -> dict:
+    path = folder / "SKILL.md"
+    if not _inside(path, folder):
+        return {"file": None, "lines": 0, "bytes": 0, "truncated": False, "withheld": WITHHELD}
+    try:
+        raw = path.read_bytes() if os.stat(path).st_size <= 50 * 1024 * 1024 else b""
+    except OSError:
+        return {"file": None, "lines": 0, "bytes": 0, "truncated": False}
+    size = len(raw)
+    text = scrub.text(raw.decode("utf-8", errors="replace").removeprefix("﻿"))
+    data = text.encode("utf-8")
+    truncated = len(data) > TEXT_CAP
+    if truncated:
+        cut = data[:TEXT_CAP]
+        newline = cut.rfind(b"\n")
+        data = cut[: newline + 1] if newline > 0 else cut
+        data = data.decode("utf-8", errors="ignore").encode("utf-8")
+    rel = f"texts/{hashlib.sha256(data).hexdigest()}.txt"
+    write(rel, data)
+    return {"file": rel, "lines": data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1),
+            "bytes": size, "truncated": truncated}
+
+
+def _files(folder: Path, ignore: list[str], root: Path | None, scrub: HomeScrubber) -> dict:
+    try:
+        rels, basis = file_set(folder, ignore, root)
+    except OSError:
+        return {"basis": None, "items": [], "total": 0, "truncated": False}
+    items = []
+    for rel in rels[:FILES_CAP]:
+        try:
+            st = os.lstat(folder / rel)
+        except OSError:
+            continue
+        items.append({"path": scrub.text(rel), "bytes": st.st_size, "link": stat.S_ISLNK(st.st_mode)})
+    return {"basis": basis, "items": items, "total": len(rels), "truncated": len(rels) > FILES_CAP}
+
+
+def _read_for_diff(path: Path, folder: Path) -> tuple[list[str] | None, int | None]:
+    """(lines, size): lines is None for a binary or large file; (None, None) when the file is absent. A link is read
+    through only when it leads to a file inside the skill's folder; otherwise its target text stands for it."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None, None
+    if stat.S_ISLNK(st.st_mode):
+        if _inside(path, folder) and os.path.isfile(path):
+            st = os.stat(path)
+        else:
+            try:
+                return [f"link to {os.readlink(path)}\n"], st.st_size
+            except OSError:
+                return None, st.st_size
+    if not stat.S_ISREG(st.st_mode) or st.st_size > DIFF_READ_CAP:
+        return None, st.st_size
+    try:
+        raw = path.read_bytes()
+        return raw.decode("utf-8").splitlines(keepends=True), st.st_size
+    except (OSError, UnicodeDecodeError):
+        return None, st.st_size
+
+
+def _diff(ref: Path, ref_root: Path | None, other: Path, other_root: Path | None, ignore: list[str],
+          scrub: HomeScrubber) -> dict:
+    """Unified diffs between two copies of a skill, file by file, over the files their variant hashes cover."""
+    ref_rels, _ = file_set(ref, ignore, ref_root)
+    other_rels, _ = file_set(other, ignore, other_root)
+    out_files = []
+    used = 0
+    truncated = False
+    for rel in sorted(set(ref_rels) | set(other_rels)):
+        a_lines, a_size = _read_for_diff(ref / rel, ref) if rel in ref_rels else (None, None)
+        b_lines, b_size = _read_for_diff(other / rel, other) if rel in other_rels else (None, None)
+        entry = {"path": scrub.text(rel), "status": "", "lines": []}
+        if rel not in other_rels:
+            entry["status"] = "removed"
+        elif rel not in ref_rels:
+            entry["status"] = "added"
+        too_long = len(a_lines or []) > DIFF_INPUT_LINES or len(b_lines or []) > DIFF_INPUT_LINES
+        if (rel in ref_rels and a_lines is None) or (rel in other_rels and b_lines is None) or too_long:
+            if a_size == b_size and _inside(ref / rel, ref) and _inside(other / rel, other) \
+                    and _same_bytes(ref / rel, other / rel):
+                entry["status"] = "same"
+            else:
+                entry["status"] = entry["status"] or ("changed" if too_long and a_lines is not None
+                                                      and b_lines is not None else "binary")
+                entry["sizes"] = [a_size, b_size]
+            out_files.append(entry)
+            continue
+        if used >= DIFF_LINES_CAP:  # no room left: say whether it differs, without running difflib
+            entry["status"] = entry["status"] or ("same" if a_lines == b_lines else "changed")
+            if entry["status"] != "same":
+                truncated = True
+                entry["truncated"] = True
+            out_files.append(entry)
+            continue
+        lines = list(difflib.unified_diff(a_lines or [], b_lines or [], fromfile=f"reference/{rel}",
+                                          tofile=f"copy/{rel}", n=3))
+        if not lines:
+            entry["status"] = "same"
+            out_files.append(entry)
+            continue
+        entry["status"] = entry["status"] or "changed"
+        room = DIFF_LINES_CAP - used  # above zero: a full diff skipped difflib above
+        if len(lines) > room:
+            truncated = True
+            entry["truncated"] = True
+            lines = lines[:room]
+        entry["lines"] = [scrub.text(line.rstrip("\n")) for line in lines]
+        used += len(entry["lines"])
+        out_files.append(entry)
+    return {"files": out_files, "truncated": truncated}
+
+
+def _same_bytes(a: Path, b: Path) -> bool:
+    try:
+        return filecmp.cmp(a, b, shallow=False)  # reads in blocks, not whole files
+    except OSError:
+        return False

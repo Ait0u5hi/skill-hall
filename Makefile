@@ -8,9 +8,9 @@ PYTHON ?= $(firstword $(foreach p,python3.13 python3.12 python3.11,$(shell comma
 VENV := .venv
 VPY := $(VENV)/bin/python
 
-.PHONY: ci adrs public venv test selftest smoke clean
+.PHONY: ci adrs public venv test selftest test-js smoke e2e clean
 
-ci: adrs public test smoke
+ci: adrs public test test-js smoke
 	@echo "ci: every check passed"
 
 # Every decision record has its required sections, judges at least two options against every
@@ -42,10 +42,45 @@ test: venv
 
 selftest: test
 
+# The web view's own logic, under Node's built-in test runner (tested with Node 22). Nothing is installed.
+test-js:
+	node --test tests/js/*.test.mjs
+
 # The installed command answers.
 smoke: venv
 	$(VENV)/bin/skill-hall --version
 	$(VENV)/bin/skill-hall catalog --help > /dev/null
+	$(VENV)/bin/skill-hall ui --help > /dev/null
+	$(VENV)/bin/skill-hall site --help > /dev/null
+
+# End to end, kept out of `make ci`: Playwright drives Chromium against `skill-hall ui` and against the `site`
+# export served with no headers, on a fixture home that holds a hostile skill, with axe-core for accessibility.
+# Test-time only and never shipped: Playwright goes into a repo-local environment from requirements-e2e.txt
+# (pinned by hash), and axe-core's npm tarball into .cache-e2e/, checked against its SHA-256. Chromium comes from
+# Playwright's own browser cache; when it is missing, the run says how to fetch it.
+E2E_VENV := .venv-e2e
+E2E_CACHE := .cache-e2e
+AXE_VERSION := 4.14.0
+AXE_SHA256 := 2277b0a3ef47af9b52497faa3e71598e86e0a0e5e6eb295207a5657ede4709af
+AXE_TGZ := $(E2E_CACHE)/axe-core-$(AXE_VERSION).tgz
+AXE_JS := $(E2E_CACHE)/axe-core-$(AXE_VERSION)/axe.min.js
+
+e2e: venv $(E2E_VENV)/.ready $(AXE_JS)
+	$(E2E_VENV)/bin/python tests/e2e/e2e_ui.py --skill-hall $(VENV)/bin/skill-hall --axe $(AXE_JS)
+
+$(E2E_VENV)/.ready: requirements-e2e.txt
+	rm -rf $(E2E_VENV)
+	$(PYTHON) -m venv $(E2E_VENV)
+	$(E2E_VENV)/bin/python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-e2e.txt
+	touch $@
+
+$(AXE_JS):
+	mkdir -p $(E2E_CACHE)
+	curl -fsSL --max-time 120 -o $(AXE_TGZ).part https://registry.npmjs.org/axe-core/-/axe-core-$(AXE_VERSION).tgz
+	echo "$(AXE_SHA256)  $(AXE_TGZ).part" | sha256sum --check --quiet
+	mv $(AXE_TGZ).part $(AXE_TGZ)
+	rm -rf $(E2E_CACHE)/axe-core-$(AXE_VERSION) && mkdir -p $(E2E_CACHE)/axe-core-$(AXE_VERSION)
+	tar -xzf $(AXE_TGZ) -C $(E2E_CACHE)/axe-core-$(AXE_VERSION) --strip-components=1 package/axe.min.js package/LICENSE
 
 clean:
-	rm -rf $(VENV) build dist
+	rm -rf $(VENV) $(E2E_VENV) $(E2E_CACHE) build dist

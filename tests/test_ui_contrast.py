@@ -1,0 +1,136 @@
+"""ADR 0009, criterion 1: every text pair the page uses meets 4.5:1 and every control border 3:1, in light and dark,
+measured from the values in the shipped stylesheet (WCAG 2.2 relative luminance; a translucent background is
+blended over both the page and the panel first, and the worse result counts)."""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+CSS = Path(__file__).resolve().parents[1] / "src" / "skill_hall" / "web" / "style.css"
+COLOR = r"(#[0-9a-fA-F]{6}|rgba?\([^)]*\))"
+
+# Each text colour token, and every background it is drawn on in the stylesheet.
+TEXT_ON = {
+    "text": ["bg", "panel", "tint", "red-bg", "green-bg", "blue-bg"],
+    "text-2": ["bg", "panel", "tint"],
+    "muted": ["bg", "panel"],
+    "accent": ["bg", "panel", "tint"],
+    "accent-strong": ["bg", "panel", "tint"],
+    "red": ["red-bg"], "amber": ["amber-bg"], "orange": ["orange-bg"], "purple": ["purple-bg"],
+    "blue": ["blue-bg"], "green": ["green-bg"],
+}
+# Borders that mark a control (fields, selects, buttons, page links) and the focus ring.
+CONTROL_ON = {"muted": ["bg", "panel"], "accent": ["bg", "panel"]}
+
+
+def tokens(css: str) -> dict[str, tuple[str, str]]:
+    root = re.search(r":root\s*\{(.*?)\n\}", css, re.S).group(1)
+    return {m.group(1): (m.group(2), m.group(3))
+            for m in re.finditer(rf"--([\w-]+):\s*light-dark\(\s*{COLOR}\s*,\s*{COLOR}\s*\)", root)}
+
+
+def rgba(value: str) -> tuple[float, float, float, float]:
+    if value.startswith("#"):
+        return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16), 1.0)
+    parts = [p.strip() for p in value[value.index("(") + 1:-1].split(",")]
+    return (float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]) if len(parts) > 3 else 1.0)
+
+
+def over(top: tuple, base: tuple) -> tuple:
+    a = top[3]
+    return tuple(top[i] * a + base[i] * (1 - a) for i in range(3)) + (1.0,)
+
+
+def luminance(c: tuple) -> float:
+    def channel(v: float) -> float:
+        v = v / 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2])
+
+
+def ratio(fg: tuple, bg: tuple) -> float:
+    hi, lo = sorted((luminance(fg), luminance(bg)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def worst(values: dict, fg: str, bg: str, scheme: int) -> float:
+    """The lowest ratio of fg on bg, with a translucent bg blended over the page and over the panel."""
+    bases = [rgba(values[b][scheme]) for b in ("bg", "panel")]
+    back = rgba(values[bg][scheme])
+    grounds = [over(back, base) for base in bases] if back[3] < 1 else [back]
+    front = rgba(values[fg][scheme])
+    return min(ratio(over(front, g) if front[3] < 1 else front, g) for g in grounds)
+
+
+class Contrast(unittest.TestCase):
+    def setUp(self) -> None:
+        self.css = CSS.read_text(encoding="utf-8")
+        self.values = tokens(self.css)
+
+    def test_the_measure_matches_the_numbers_in_adr_0009(self):
+        self.assertEqual(round(ratio(rgba("#737373"), rgba("#141414")), 2), 3.89)  # muted as copied, dark: fails
+        self.assertEqual(round(ratio(rgba("#8a8a8a"), rgba("#141414")), 2), 5.34)  # muted after the fix
+        self.assertEqual(round(ratio(rgba("#737373"), rgba("#ffffff")), 2), 4.74)
+
+    def test_every_text_pair_meets_4_5_to_1_in_light_and_dark(self):
+        failures = []
+        for fg, grounds in TEXT_ON.items():
+            for bg in grounds:
+                for scheme, name in ((0, "light"), (1, "dark")):
+                    r = worst(self.values, fg, bg, scheme)
+                    if r < 4.5:
+                        failures.append(f"{fg} on {bg} ({name}): {r:.2f}")
+        self.assertEqual(failures, [])
+
+    def test_every_control_border_meets_3_to_1_in_light_and_dark(self):
+        failures = []
+        for fg, grounds in CONTROL_ON.items():
+            for bg in grounds:
+                for scheme, name in ((0, "light"), (1, "dark")):
+                    r = worst(self.values, fg, bg, scheme)
+                    if r < 3:
+                        failures.append(f"{fg} on {bg} ({name}): {r:.2f}")
+        self.assertEqual(failures, [])
+        self.assertRegex(self.css, r"select, input\[type=\"search\"\], button \{[^}]*border: 1px solid var\(--muted\)")
+
+    def test_text_is_drawn_only_in_measured_colours(self):
+        used = set(re.findall(r"(?<![-\w])color\s*:\s*var\(--([\w-]+)\)", self.css))
+        self.assertTrue(used)
+        self.assertEqual(used - set(TEXT_ON), set(), "a text colour that no pair measures")
+        for decorative in ("line", "border"):
+            self.assertNotIn(decorative, used, f"--{decorative} carries no meaning and is never text")
+
+    def test_every_colour_is_given_for_both_schemes(self):
+        names = set(re.findall(r"--([\w-]+):\s*(?:light-dark|#|rgba?)", re.search(r":root\s*\{(.*?)\n\}", self.css, re.S).group(1)))
+        colours = {n for n in names if not n.startswith(("font", "text-", "radius", "target"))} | {"text-2"}
+        self.assertEqual(colours - set(self.values), set(), "a colour without a light and a dark value")
+        for needed in {"bg", "panel", "tint", *TEXT_ON, *(b for bs in TEXT_ON.values() for b in bs)}:
+            self.assertIn(needed, self.values)
+
+    def test_rules_drawn_on_shaded_rows_use_a_colour_measured_there(self):
+        # Text the accessibility check in the end-to-end run cannot see (generated ::before content) or that sits on
+        # a shaded row: the colour each rule uses must pass on every background named here.
+        drawn_on = {
+            ".lines > span::before": ["panel", "tint"],
+            ".diff .meta": ["panel"],
+            ".diff .hunk": ["blue-bg"],
+            '.nav a[aria-current="page"]': ["tint"],
+            ".measures td:nth-child(2)": ["panel"],
+        }
+        for selector, grounds in drawn_on.items():
+            rule = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", self.css)
+            self.assertIsNotNone(rule, selector)
+            colour = re.search(r"(?<![-\w])color\s*:\s*var\(--([\w-]+)\)", rule.group(1)).group(1)
+            for bg in grounds:
+                for scheme in (0, 1):
+                    self.assertGreaterEqual(worst(self.values, colour, bg, scheme), 4.5, f"{selector} on {bg}")
+
+    def test_a_failing_pair_would_be_reported(self):
+        planted = dict(self.values, muted=("#737373", "#737373"))
+        self.assertLess(worst(planted, "muted", "panel", 1), 4.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

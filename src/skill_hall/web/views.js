@@ -1,0 +1,567 @@
+// The views. Each takes the page context and returns { title, node }. Every string from the catalog or a skill
+// reaches the page as a text node through el() (dom.js); links are hash routes made by hashLink.
+
+import { clear, el, hashLink } from "./dom.js";
+import {
+  KIND_ORDER, SORTS, countOf, counts, diffRows, diffStats, emptyQuery, estimateTokens, filterRows, findingsFor,
+  formatValue, loadedBy, nextStep, offered, own, paginate, rankFindings, sharedBy, skillRows, sortRows, splitFrontmatter,
+  splitLines, tiersOf, toolName,
+} from "./model.js";
+
+const MEASURES = [
+  ["Usage", "skill-use events (ADR 0005), once the usage log is built"],
+  ["With/without", "with/without runs on caliper (ADR 0006)"],
+  ["Cost per call", "the scorecard, from skill-use events and the running cost total an agent tool reports"],
+  ["Lint", "lint, which runs skills-ref first (ADR 0002)"],
+  ["Scan", "the security scanner's results (SkillSpector, per the product brief)"],
+];
+
+const ROLE_WORDS = {
+  user: "user skills",
+  synced: "synced from claude.ai",
+  plugin: "plugin",
+  shared: "shared skills folder",
+  global: "global skills",
+};
+const DEPTH_WORDS = {
+  children: "in its own folders",
+  grandchildren: "two levels down",
+  nested: "at any depth",
+};
+
+export function render(ctx) {
+  switch (ctx.route.view) {
+    case "overview": return overview(ctx);
+    case "skills": return skillsView(ctx);
+    case "skill": return skillView(ctx);
+    case "diff": return diffView(ctx);
+    case "tools": return toolsView(ctx);
+    case "sources": return sourcesView(ctx);
+    default: return notFound();
+  }
+}
+
+// ---------- Small pieces ----------
+
+function heading(text) {
+  return el("h1", { tabindex: "-1" }, text);
+}
+
+function badge(kind) {
+  return el("span", { class: ["badge", `k-${String(kind).toLowerCase()}`] }, kind);
+}
+
+function sharedTag(n) {
+  return el("span", { class: "badge shared" }, `shared by ${n} agent tools`);
+}
+
+function codeList(paths) {
+  if (!paths || paths.length === 0) return null;
+  return el("ul", {}, paths.map((p) => el("li", {}, el("code", {}, p))));
+}
+
+function shownFor(ctx) {
+  return ctx.tool ? toolName(ctx.idx, ctx.tool) : "";
+}
+
+function table({ caption, columns, rows }) {
+  const head = el("thead", {}, el("tr", {}, columns.map((c) => el("th", { scope: "col", class: c.num ? "num" : null }, c.label))));
+  const body = el("tbody", {}, rows.map((row) => el("tr", {}, columns.map((c) =>
+    el("td", { class: c.num ? "num" : null, data: { label: c.label } }, c.cell(row))))));
+  return el("div", { class: "table-wrap" },
+    el("table", { class: "stack" }, caption ? el("caption", { class: "visually-hidden" }, caption) : null, head, body));
+}
+
+function facts(pairs) {
+  return el("dl", { class: "facts" }, pairs.filter(Boolean).map(([term, value]) => [el("dt", {}, term), el("dd", {}, value)]));
+}
+
+function findingLinks(ctx, f) {
+  const links = [];
+  if (f.name && ctx.idx.skills.has(f.name)) links.push(hashLink({ view: "skill", name: f.name }, `Open ${f.name}`));
+  if (f.kind === "DUPLICATE") links.push(hashLink({ view: "tools" }, "See the agent tools' folders"));
+  if (f.kind === "UNREADABLE") links.push(hashLink({ view: "sources" }, "See the sources"));
+  if (links.length === 0) return null;
+  return el("p", { class: "note" }, links.flatMap((link, i) => (i ? [" · ", link] : [link])));
+}
+
+function loading(text) {
+  return el("p", { class: "note", role: "status" }, text);
+}
+
+function notFound() {
+  return {
+    title: "Not found",
+    node: el("div", {}, heading("No such page"), el("p", {}, hashLink({ view: "overview" }, "Go to the overview"))),
+  };
+}
+
+// ---------- Overview ----------
+
+function overview(ctx) {
+  const c = counts(ctx.idx, ctx.tool);
+  const who = shownFor(ctx);
+  const count = (label, value, key) => el("div", {}, el("dt", {}, label), el("dd", { data: { count: key } }, String(value)));
+  const node = el("div", {},
+    heading("Overview"),
+    el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, ctx.tool
+      ? `What ${who} loads, read from the folders it uses on this machine.`
+      : "Every skill copy in the configured sources and in the folders each agent tool reads."),
+    el("dl", { class: "counts" },
+      count("Skills", c.skills, "skills"),
+      count(ctx.tool ? `Copies ${who} loads` : "Copies (folders)", c.copies, "copies"),
+      count("Variants", c.variants, "variants"),
+      count("Duplicates", c.duplicates, "duplicates"),
+      count("Forks", c.forks, "forks"),
+      count("Parse errors", c.parse, "parse"),
+      count("Unreadable", c.unreadable, "unreadable")),
+    nextStepCard(ctx),
+    attention(ctx));
+  return { title: "Overview", node };
+}
+
+function nextStepCard(ctx) {
+  const step = nextStep(ctx.idx, ctx.tool);
+  const card = el("section", { class: "card next", "aria-labelledby": "next-step" }, el("h2", { id: "next-step" }, "Next step"));
+  if (!step) {
+    card.append(el("p", { class: "all-clear", data: { state: "all-clear" } }, ctx.tool
+      ? `All clear for ${shownFor(ctx)}: no duplicate, fork, parse or reading problem.`
+      : "All clear: no duplicate, fork, parse or reading problem."));
+    return card;
+  }
+  card.append(
+    el("p", {}, badge(step.finding.kind), " ", el("strong", { data: { step: "title" } }, step.title)),
+    el("p", {}, step.action),
+    codeList(step.where),
+    findingLinks(ctx, step.finding));
+  return card;
+}
+
+function attention(ctx) {
+  const ranked = rankFindings(findingsFor(ctx.idx, ctx.tool));
+  const section = el("section", { "aria-labelledby": "attention" },
+    el("h2", { id: "attention" }, `Needs attention (${ranked.length})`));
+  if (ranked.length === 0) {
+    section.append(el("p", { class: "all-clear" }, "Nothing needs attention."));
+    return section;
+  }
+  section.append(el("ol", { class: "attention" }, ranked.map((f) => el("li", { data: { kind: f.kind } },
+    el("div", {}, badge(f.kind), f.agent_tool ? el("span", { class: "note" }, ` in ${toolName(ctx.idx, f.agent_tool)}`) : null),
+    el("p", { class: "what" }, f.message),
+    codeList(f.paths),
+    findingLinks(ctx, f)))));
+  return section;
+}
+
+// ---------- Skills ----------
+
+function skillsView(ctx) {
+  let query = { ...emptyQuery(), ...(ctx.route.query || {}) };
+  const rows = skillRows(ctx.idx, ctx.tool);
+  const results = el("div", {});
+  const status = el("p", { class: "note", role: "status", "aria-live": "polite", data: { count: "skills-list" } });
+
+  const draw = () => {
+    const shown = sortRows(filterRows(rows, query), query.sort);
+    const page = paginate(shown, query.page);
+    query.page = page.page;
+    clear(status).append(`${page.total} of ${countOf(rows.length, "skill")} shown`);
+    clear(results).append(
+      page.total === 0 ? el("p", {}, "No skill matches these filters.") : skillTable(page.items),
+      pager(query, page));
+  };
+  const change = (patch) => {
+    query = { ...query, ...patch, page: 1 };
+    ctx.replaceRoute({ view: "skills", query });
+    draw();
+  };
+
+  const sources = ctx.idx.catalog.sources;
+  const filters = el("div", { class: "filters", role: "search", "aria-label": "Filter the skills" },
+    el("label", { for: "f-q" }, "Search names and descriptions",
+      el("input", { id: "f-q", type: "search", value: query.q, autocomplete: "off", spellcheck: "false",
+        on: { input: (e) => change({ q: e.target.value }) } })),
+    choose("f-source", "Source", [["", "All sources"], ...sources.map((s) => [String(s.index), `${s.index}. ${s.path}`])],
+      query.source, (v) => change({ source: v })),
+    choose("f-finding", "Finding", [["", "Any"], ...KIND_ORDER.filter((k) => k !== "UNREADABLE").map((k) => [k, k]), ["none", "No finding"]],
+      query.finding, (v) => change({ finding: v })),
+    choose("f-tier", "Tier", [["", "All tiers"], ...tiersOf(rows).map((t) => [t, t])], query.tier, (v) => change({ tier: v })),
+    choose("f-sort", "Sort", Object.entries(SORTS), query.sort, (v) => change({ sort: v })),
+  );
+  draw();
+  return {
+    title: "Skills",
+    node: el("div", {},
+      heading("Skills"),
+      el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, ctx.tool
+        ? `Skills ${shownFor(ctx)} loads. The agent tool is chosen with the switch at the top.`
+        : "Every skill on this machine. The switch at the top narrows this list to one agent tool."),
+      filters, status, results),
+  };
+}
+
+function choose(id, label, options, current, onChange) {
+  return el("label", { for: id }, label,
+    el("select", { id, on: { change: (e) => onChange(e.target.value) } },
+      offered(options, current, "none in this list").map(([value, text]) =>
+        el("option", { value, selected: value === current }, text))));
+}
+
+function skillTable(items) {
+  return table({
+    caption: "Skills",
+    columns: [
+      { label: "Skill", cell: (r) => [
+        hashLink({ view: "skill", name: r.name }, r.name),
+        r.findings.length || r.shared ? el("span", { class: "tags" }, r.findings.map(badge), r.shared ? sharedTag(r.shared) : null) : null,
+        r.description ? el("span", { class: "sub" }, r.description.length > 160 ? `${r.description.slice(0, 157)}...` : r.description) : null,
+      ] },
+      { label: "Agent tools", num: true, cell: (r) => String(r.tools.length) },
+      { label: "Copies", num: true, cell: (r) => String(r.copies) },
+      { label: "Variants", num: true, cell: (r) => String(r.variants) },
+      { label: "Tier", cell: (r) => r.tiers.join(", ") || "none" },
+      { label: "Body, est. tokens", num: true, cell: (r) => String(r.bodyTokens) },
+    ],
+    rows: items,
+  });
+}
+
+function pager(query, page) {
+  if (page.pages <= 1) return null;
+  const at = (n) => hashLink({ view: "skills", query: { ...query, page: n } }, n < page.page ? "Previous page" : "Next page");
+  return el("nav", { class: "pager", "aria-label": "Pages" },
+    page.page > 1 ? at(page.page - 1) : el("span", { class: "off" }, "Previous page"),
+    el("span", { data: { page: String(page.page) } }, `Page ${page.page} of ${page.pages}`),
+    page.page < page.pages ? at(page.page + 1) : el("span", { class: "off" }, "Next page"));
+}
+
+// ---------- One skill ----------
+
+function skillView(ctx) {
+  const { idx } = ctx;
+  const skill = idx.skills.get(ctx.route.name);
+  if (!skill) {
+    return {
+      title: "Skill not found",
+      node: el("div", {}, heading("No skill by that name"),
+        el("p", {}, "This catalog has no skill named ", el("code", {}, ctx.route.name), "."),
+        el("p", {}, hashLink({ view: "skills" }, "Go to the skills"))),
+    };
+  }
+  const insts = skill.instances.map((id) => idx.instances.get(id)).filter(Boolean);
+  const reference = insts.find((i) => i.variant === skill.reference_variant) || insts[0];
+  const skillFindings = rankFindings(findingsFor(idx, ctx.tool).filter((f) => f.name === skill.name));
+  const shared = sharedBy(idx, skill);
+  const preferred = (ctx.tool && insts.find((i) => loadedBy(i, ctx.tool))) || reference;
+
+  const copyArea = el("div", {});
+  const showCopy = (inst) => {
+    clear(copyArea).append(...copySections(ctx, skill, inst));
+  };
+  const picker = insts.length > 1
+    ? el("p", {}, el("label", { class: "field", for: "copy-pick" }, el("span", {}, "Copy shown below"),
+      el("select", { id: "copy-pick", on: { change: (e) => showCopy(idx.instances.get(e.target.value) || reference) } },
+        insts.map((i) => el("option", { value: i.id, selected: i === preferred }, i.path)))))
+    : null;
+  showCopy(preferred);
+
+  const node = el("div", {},
+    el("p", { class: "crumb" }, hashLink({ view: "skills" }, "All skills")),
+    heading(skill.name),
+    el("p", { class: "lede" }, reference && reference.withheld ? `No description shown: ${reference.withheld}.`
+      : reference && reference.description ? reference.description : "No description."),
+    skillFindings.length || shared
+      ? el("div", { class: "tags" }, skillFindings.map((f) => badge(f.kind)), shared ? sharedTag(shared) : null)
+      : null,
+    el("p", { data: { shown: ctx.tool || "all" } }, loadLine(ctx, skill, insts)),
+    skillFindings.length ? el("ul", {}, skillFindings.map((f) => el("li", {}, f.message))) : null,
+    el("h2", {}, `Copies (${insts.length}) and variants (${skill.variants.length})`),
+    skill.variants.map((v, n) => variantCard(ctx, skill, v, n)),
+    el("h2", {}, "Size"),
+    sizeFacts(ctx, reference),
+    el("h2", {}, "Measures"),
+    measures(),
+    el("h2", {}, "One copy in full"),
+    picker,
+    copyArea);
+  return { title: skill.name, node };
+}
+
+function loadLine(ctx, skill, insts) {
+  if (ctx.tool) {
+    const who = shownFor(ctx);
+    const loaded = insts.filter((i) => loadedBy(i, ctx.tool));
+    if (loaded.length === 0) return `${who} does not load this skill.`;
+    const names = [...new Set(loaded.flatMap((i) => i.reached_by.filter((r) => r.agent_tool === ctx.tool).map((r) => r.listed_as)))];
+    return `${who} loads ${loaded.length} of ${countOf(insts.length, "copy", "copies")}, listed as ${names.join(", ")}.`;
+  }
+  if (skill.agent_tools.length === 0) return "No agent tool loads this skill; it is listed because it sits in a source.";
+  return `Loaded by ${skill.agent_tools.map((id) => toolName(ctx.idx, id)).join(", ")}.`;
+}
+
+function variantCard(ctx, skill, variant, n) {
+  const { idx, bundle } = ctx;
+  const diff = own(own(bundle.diffs, skill.name), variant.variant);
+  const short = `${variant.variant.slice(0, 19)}...`;
+  return el("section", { class: "card variant" },
+    el("h3", {}, `Variant ${n + 1}`, variant.reference ? el("span", { class: "badge reference" }, "reference") : null,
+      variant.registered_forks.length ? el("span", { class: "badge registered" }, "registered fork") : null),
+    el("p", { class: "note" }, el("code", { title: variant.variant }, short),
+      variant.reference ? " The copies below are compared with this one." : null),
+    !variant.reference && diff ? el("p", {},
+      hashLink({ view: "diff", name: skill.name, variant: variant.variant }, "Compare with the reference"),
+      ` (${diff.files_changed} ${diff.files_changed === 1 ? "file differs" : "files differ"}${diff.truncated ? ", diff cut short" : ""})`) : null,
+    variant.registered_forks.length ? el("ul", {}, variant.registered_forks.map((r) => el("li", {}, `Registered in known_forks: ${r.reason}`))) : null,
+    el("ul", { class: "copies" }, variant.instances.map((id) => copyItem(ctx, idx.instances.get(id)))));
+}
+
+function copyItem(ctx, inst) {
+  if (!inst) return null;
+  const aliases = inst.seen_at.filter((p) => p !== inst.path);
+  const reach = inst.reached_by.map((r) => {
+    const mark = ctx.tool && r.agent_tool === ctx.tool ? " (the agent tool shown)" : "";
+    const kept = r.loaded ? "" : ", not loaded: the tool keeps another copy of this name";
+    return `${toolName(ctx.idx, r.agent_tool)} as ${r.listed_as}${kept}${mark}`;
+  });
+  const placed = inst.sources.map((s) => {
+    const source = ctx.idx.sources.get(s.source);
+    return `source ${s.source}${source ? ` (${source.path})` : ""}${s.tier ? `, tier ${s.tier}` : ""}`
+      + `${s.in_layout ? "" : ", below where the layout puts skills"}`;
+  });
+  return el("li", {},
+    el("code", {}, inst.path),
+    aliases.length ? el("span", { class: "sub" }, "Also reached at: ", aliases.join(", ")) : null,
+    el("span", { class: "sub" }, reach.length ? `Loaded by ${reach.join("; ")}.` : "No agent tool reaches this copy."),
+    placed.length ? el("span", { class: "sub" }, `In ${placed.join("; ")}.`) : null,
+    el("span", { class: "sub" }, `${countOf(inst.files, "file")}, ${countOf(inst.bytes, "byte")}, hashed from ${inst.hash_basis === "git" ? "git's file list" : "a walk of the folder"}.`),
+    inst.parse_error ? el("span", { class: "sub" }, badge("PARSE"), ` ${inst.parse_error}`) : null);
+}
+
+function sizeFacts(ctx, inst) {
+  if (!inst) return null;
+  const text = own(ctx.bundle.texts, inst.id) || {};
+  return el("div", {},
+    facts([
+      ["SKILL.md", `${countOf(text.lines || 0, "line")}, ${countOf(inst.skill_md_bytes, "byte")}`],
+      ["Listing (name and description)", `about ${inst.listing_tokens_estimate} tokens, an estimate`],
+      ["Body", `about ${inst.body_tokens_estimate} tokens, an estimate`],
+      ["Whole folder", `${countOf(inst.files, "file")}, ${countOf(inst.bytes, "byte")}, about ${estimateTokens(inst.bytes)} tokens, an estimate`],
+    ]),
+    el("p", { class: "note" }, `For the reference copy. ${ctx.idx.catalog.estimates}`));
+}
+
+function measures() {
+  return el("div", { class: "measures" }, table({
+    caption: "Measures",
+    columns: [
+      { label: "Measure", cell: (m) => m[0] },
+      { label: "Value", cell: () => "not measured yet" },
+      { label: "Filled by", cell: (m) => m[1] },
+    ],
+    rows: MEASURES,
+  }));
+}
+
+function copySections(ctx, skill, inst) {
+  const textBox = el("div", {}, loading("Loading the text..."));
+  fillText(ctx, inst, textBox);
+  const files = own(ctx.bundle.files, inst.id) || { items: [], total: 0, truncated: false, basis: null };
+  const front = Object.entries(inst.frontmatter || {});
+  return [
+    el("p", { class: "note" }, "Copy at ", el("code", {}, inst.path)),
+    el("h3", {}, "Front matter"),
+    inst.parse_error && !inst.withheld ? el("p", {}, badge("PARSE"), ` ${inst.parse_error}`) : null,
+    inst.withheld ? el("p", { class: "note" }, `Not shown: ${inst.withheld}.`) : front.length
+      ? table({ caption: "Front matter", columns: [
+        { label: "Key", cell: (kv) => el("code", {}, kv[0]) },
+        { label: "Value", cell: (kv) => formatValue(kv[1]) },
+      ], rows: front })
+      : el("p", { class: "note" }, "No front matter could be read."),
+    el("h3", {}, "SKILL.md"),
+    textBox,
+    el("h3", {}, `Files (${files.total})`),
+    el("p", { class: "note" }, files.basis === "git"
+      ? "The files git lists for this folder, which the variant hash covers."
+      : "The files found by walking the folder, less the ignore list, which the variant hash covers."),
+    files.items.length
+      ? table({ caption: "Files", columns: [
+        { label: "Path", cell: (f) => el("code", {}, f.path) },
+        { label: "Bytes", num: true, cell: (f) => String(f.bytes) },
+        { label: "Kind", cell: (f) => (f.link ? "link" : "file") },
+      ], rows: files.items })
+      : null,
+    files.truncated ? el("p", { class: "note" }, `Only the first ${files.items.length} of ${files.total} files are listed.`) : null,
+  ];
+}
+
+function fillText(ctx, inst, box) {
+  const text = own(ctx.bundle.texts, inst.id);
+  if (!text || !text.file) {
+    clear(box).append(el("p", { class: "note" }, text && text.withheld ? `Not shown: ${text.withheld}.` : "The text could not be read."));
+    return;
+  }
+  ctx.getText(text.file).then((body) => {
+    if (!ctx.current()) return;
+    const lines = splitLines(body);
+    const front = splitFrontmatter(lines);
+    clear(box).append(
+      el("p", { class: "note" }, `${countOf(lines.length, "line")}; the shaded lines are the front matter.`,
+        text.truncated ? ` Cut at ${ctx.bundle.caps.text_bytes} bytes; the file has ${text.bytes}.` : ""),
+      el("pre", { class: "lines", "aria-label": "SKILL.md, numbered" },
+        lines.map((line, i) => el("span", { class: i <= front.end ? "fm" : null }, line))));
+  }).catch((err) => {
+    if (ctx.current()) clear(box).append(el("p", { class: "note" }, `The text could not be loaded: ${err.message}`));
+  });
+}
+
+// ---------- A diff between a copy and the reference ----------
+
+function diffView(ctx) {
+  const { idx, bundle } = ctx;
+  const skill = idx.skills.get(ctx.route.name);
+  const variant = skill && skill.variants.find((v) => v.variant === ctx.route.variant);
+  const entry = variant && own(own(bundle.diffs, skill.name), variant.variant);
+  if (!entry) {
+    return {
+      title: "No differences",
+      node: el("div", {}, heading("No differences recorded"),
+        el("p", {}, "This catalog has no differences for that copy."),
+        skill ? el("p", {}, hashLink({ view: "skill", name: skill.name }, `Back to ${skill.name}`)) : null),
+    };
+  }
+  const box = el("div", {}, loading("Loading the differences..."));
+  ctx.getJSON(entry.file).then((d) => {
+    if (ctx.current()) clear(box).append(...diffBody(ctx, d));
+  }).catch((err) => {
+    if (ctx.current()) clear(box).append(el("p", { class: "note" }, `The differences could not be loaded: ${err.message}`));
+  });
+  return {
+    title: `Differences in ${skill.name}`,
+    node: el("div", {},
+      el("p", { class: "crumb" }, hashLink({ view: "skill", name: skill.name }, `Back to ${skill.name}`)),
+      heading(`Differences in ${skill.name}`),
+      box),
+  };
+}
+
+function diffBody(ctx, d) {
+  const changed = d.files.filter((f) => f.status !== "same");
+  const same = d.files.length - changed.length;
+  const out = [
+    facts([
+      ["Reference", el("code", {}, d.reference.path)],
+      ["This copy", el("code", {}, d.copy.path)],
+    ]),
+  ];
+  if (ctx.tool) {
+    const ref = ctx.idx.instances.get(d.reference.instance);
+    const copy = ctx.idx.instances.get(d.copy.instance);
+    const r = ref && loadedBy(ref, ctx.tool);
+    const c = copy && loadedBy(copy, ctx.tool);
+    const which = r && c ? "both" : r ? "the reference" : c ? "this copy" : "neither copy";
+    out.push(el("p", { data: { shown: ctx.tool } }, `${shownFor(ctx)} loads ${which}.`));
+  }
+  out.push(el("p", {}, `${changed.length} ${changed.length === 1 ? "file differs" : "files differ"}; ${same} ${same === 1 ? "is" : "are"} the same.`,
+    d.truncated ? ` The diff is cut at ${ctx.bundle.caps.diff_lines} lines.` : ""));
+  for (const f of changed) {
+    const stats = diffStats(f);
+    out.push(el("div", { class: "file-head" },
+      el("h3", {}, f.path),
+      el("span", { class: "badge registered" }, f.status),
+      f.status === "binary" ? null : el("span", { class: "note" }, `${stats.adds} added, ${stats.dels} removed`)));
+    if (f.status === "binary" || (f.lines.length === 0 && f.sizes)) {
+      const [a, b] = f.sizes || [null, null];
+      out.push(el("p", { class: "note" }, `Binary, or too large or too long to compare line by line; sizes ${a === null ? "absent" : `${a} bytes`} and ${b === null ? "absent" : `${b} bytes`}.`));
+    } else {
+      out.push(el("pre", { class: "diff", "aria-label": `Changes to ${f.path}` },
+        diffRows(f.lines).map((row) => el("span", { class: row.kind }, row.text))));
+    }
+    if (f.truncated) out.push(el("p", { class: "note" }, "The diff of this file is cut short."));
+  }
+  return out;
+}
+
+// ---------- Agent tools ----------
+
+function toolsView(ctx) {
+  const { idx } = ctx;
+  const list = ctx.tool ? [idx.tools.get(ctx.tool)].filter(Boolean) : idx.catalog.agent_tools;
+  return {
+    title: "Agent tools",
+    node: el("div", {},
+      heading("Agent tools"),
+      el("p", { class: "lede", data: { shown: ctx.tool || "all" } },
+        "What each agent tool loads from the folders it reads on this machine, and what this version cannot read."),
+      list.map((t) => toolCard(ctx, t))),
+  };
+}
+
+function toolCard(ctx, tool) {
+  const dups = ctx.idx.catalog.findings.filter((f) => f.kind === "DUPLICATE" && f.agent_tool === tool.id);
+  return el("section", { class: "card", "aria-labelledby": `tool-${tool.id}`, data: { tool: tool.id } },
+    el("h2", { id: `tool-${tool.id}` }, tool.name),
+    facts([
+      ["Skills listed from disk", el("span", { data: { count: "loads" } }, String(tool.loads))],
+      ["Listing text", `about ${tool.listing_tokens_estimate} tokens for names and descriptions, an estimate`],
+      ["Duplicates", el("span", { data: { count: "tool-duplicates" } }, String(dups.length))],
+      ["Two skills of one name", tool.duplicate_rule],
+    ]),
+    dups.length ? el("ul", {}, dups.map((f) => el("li", {}, hashLink({ view: "skill", name: f.name }, f.name),
+      ` listed as ${(f.listed_as || []).join(", ")}`))) : null,
+    el("h3", {}, "Folders read"),
+    table({
+      caption: `Folders ${tool.name} reads`,
+      columns: [
+        { label: "Folder", cell: (f) => el("code", {}, f.path) },
+        { label: "Kind", cell: (f) => (f.plugin ? `${ROLE_WORDS[f.role] || f.role} ${f.plugin}` : ROLE_WORDS[f.role] || f.role) },
+        { label: "Skills sit", cell: (f) => DEPTH_WORDS[f.depth] || f.depth },
+        { label: "Shown as", cell: (f) => (f.prefix ? `${f.prefix}:name` : "name") },
+        { label: "On this machine", cell: (f) => (f.exists ? "yes" : "no") },
+      ],
+      rows: tool.folders,
+    }),
+    el("h3", {}, "Not read from disk"),
+    el("ul", {}, tool.not_read.map((n) => el("li", {}, n))),
+    tool.notes.length ? [el("h3", {}, "Notes"), el("ul", {}, tool.notes.map((n) => el("li", {}, n)))] : null,
+    el("h3", {}, "Pages followed"),
+    el("ul", {}, tool.docs.map((d) => el("li", {}, el("code", {}, d.url), ` (read ${d.checked}): ${d.says}`))));
+}
+
+// ---------- Sources ----------
+
+function sourcesView(ctx) {
+  const { idx } = ctx;
+  const who = shownFor(ctx);
+  const loadedIn = (index) => {
+    const names = new Set();
+    for (const inst of idx.catalog.instances) {
+      if (inst.sources.some((s) => s.source === index && s.in_layout) && loadedBy(inst, ctx.tool)) names.add(inst.name);
+    }
+    return names.size;
+  };
+  const columns = [
+    { label: "#", num: true, cell: (s) => String(s.index) },
+    { label: "Folder", cell: (s) => [el("code", {}, s.path), s.exists ? null : el("span", { class: "sub" }, badge("UNREADABLE"), " not found")] },
+    { label: "Layout", cell: (s) => `${s.kind}, ${s.layout}` },
+    { label: "Git", cell: (s) => gitCell(s.git) },
+    { label: "Skills", num: true, cell: (s) => String(s.skills) },
+  ];
+  if (ctx.tool) columns.push({ label: `Loaded by ${who}`, num: true, cell: (s) => String(loadedIn(s.index)) });
+  const list = idx.catalog.sources;
+  return {
+    title: "Sources",
+    node: el("div", {},
+      heading("Sources"),
+      el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, list.length
+        ? "The skills folders named in the configuration, in order of precedence: the first one holds the reference copy."
+        : "The configuration names no source; only the agent tools' folders were read."),
+      el("p", { class: "note" }, `Configuration: ${idx.catalog.config.path}${idx.catalog.config.found ? "" : " (not found)"}`),
+      list.length ? table({ caption: "Sources", columns, rows: list }) : null),
+  };
+}
+
+function gitCell(git) {
+  if (!git) return "not in a git repository";
+  const state = git.dirty === true ? "uncommitted changes" : git.dirty === false ? "no uncommitted changes" : "status unknown";
+  return [el("code", {}, git.root), el("span", { class: "sub" }, git.head ? `commit ${git.head.slice(0, 12)}, ${state}` : `no commits, ${state}`)];
+}

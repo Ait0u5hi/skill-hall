@@ -24,6 +24,10 @@ def default_state_dir(env: Mapping[str, str], home: Path) -> Path:
     return xdg_dir(env, "XDG_STATE_HOME", home, ".local/state") / "skill-hall"
 
 
+def default_cache_dir(env: Mapping[str, str], home: Path) -> Path:
+    return xdg_dir(env, "XDG_CACHE_HOME", home, ".cache") / "skill-hall" / "ui"
+
+
 class HomeScrubber:
     """Rewrites the home folder to ~ in paths and in any free text (descriptions, error messages).
 

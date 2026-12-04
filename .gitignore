@@ -4,3 +4,6 @@ __pycache__/
 .venv/
 build/
 dist/
+# The end-to-end run's environment and downloads (make e2e).
+.venv-e2e/
+.cache-e2e/

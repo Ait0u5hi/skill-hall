@@ -1,0 +1,358 @@
+/* skill-hall web view. Values per ADR 0009; tests/test_ui_contrast.py measures every text and control pair.
+   Each colour is given once as light-dark(light, dark): the page follows the system, and the theme button
+   pins one scheme by setting data-theme on the root element. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#fafafa, #0a0a0a);
+  --panel: light-dark(#ffffff, #141414);
+  --line: light-dark(#e5e5e5, #262626);        /* rules that carry no meaning; never text */
+  --border: light-dark(#d4d4d4, #404040);      /* panel edges that carry no meaning; never text */
+  --text: light-dark(#171717, #ededed);
+  --text-2: light-dark(#525252, #a3a3a3);
+  --muted: light-dark(#737373, #8a8a8a);       /* also the border of every control */
+  --accent: light-dark(#4f46e5, #818cf8);
+  --accent-strong: light-dark(#4338ca, #a5b4fc);
+  --tint: light-dark(#eef2ff, #1e1b4b);
+
+  --red: light-dark(#991b1b, #fca5a5);
+  --red-bg: light-dark(#fee2e2, rgba(239, 68, 68, 0.15));
+  --amber: light-dark(#92400e, #fcd34d);
+  --amber-bg: light-dark(#fef3c7, rgba(245, 158, 11, 0.15));
+  --orange: light-dark(#9a3412, #fdba74);
+  --orange-bg: light-dark(#ffedd5, rgba(249, 115, 22, 0.15));
+  --purple: light-dark(#6b21a8, #d8b4fe);
+  --purple-bg: light-dark(#f3e8ff, rgba(168, 85, 247, 0.15));
+  --blue: light-dark(#1e40af, #93c5fd);
+  --blue-bg: light-dark(#dbeafe, rgba(59, 130, 246, 0.15));
+  --green: light-dark(#166534, #86efac);
+  --green-bg: light-dark(#dcfce7, rgba(34, 197, 94, 0.15));
+
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --target: 32px;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--text-base)/1.5 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+a { color: var(--accent); text-underline-offset: 2px; }
+a:hover { color: var(--accent-strong); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+code, pre, kbd { font-family: var(--font-mono); font-size: var(--text-sm); }
+
+h1 { font-size: var(--text-xl); line-height: 1.25; margin: 8px 0 12px; }
+h2 { font-size: var(--text-lg); margin: 28px 0 10px; }
+h3 { font-size: var(--text-base); margin: 18px 0 8px; }
+h1:focus { outline: none; }
+
+p { margin: 0 0 12px; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ---------- Top bar: navigation, the agent-tool switch, the theme button, the status and trust lines ---------- */
+
+.top {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 16px;
+}
+
+/* Pinned only where it fits in two rows (about 105 px at 900 px and wider); narrower, it scrolls away so it never
+   covers a third of a phone screen. The scroll padding, larger than the bar, keeps a focused element from landing
+   under it when focus moves back up the page (WCAG 2.2, 2.4.11); make e2e checks both. */
+@media (min-width: 900px) {
+  .top { position: sticky; top: 0; z-index: 10; }
+  html { scroll-padding-top: 10rem; }
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.brand { font-weight: 700; margin-right: 4px; }
+
+.nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+
+.nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-decoration: none;
+}
+.nav a:hover { background: var(--tint); color: var(--text); }
+.nav a[aria-current="page"] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+
+.field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.field > span { color: var(--text-2); font-size: var(--text-sm); }
+.field select { flex: 1 1 12em; }
+
+select, input, button { font: inherit; color: var(--text); }
+
+select, input[type="search"], button {
+  min-height: var(--target);
+  padding: 0 10px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  max-width: 100%;
+}
+
+/* A select is as wide as its longest option unless told otherwise; a long path must not widen the page. */
+select { min-width: 0; text-overflow: ellipsis; }
+
+button { cursor: pointer; }
+button:hover { background: var(--tint); }
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  max-width: 1200px;
+  margin: 6px auto 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* ---------- Page ---------- */
+
+main { display: block; max-width: 1200px; margin: 0 auto; padding: 16px; }
+main:focus { outline: none; }
+
+.lede { color: var(--text-2); max-width: 70ch; }
+.sub { display: block; color: var(--text-2); font-size: var(--text-sm); }
+.note { color: var(--text-2); font-size: var(--text-sm); }
+.crumb { margin: 0 0 4px; }
+
+/* Links that stand alone (not inside a sentence) get a target of at least 24 px. */
+.crumb a, .note a, .attention a, .variant a, .copies a { display: inline-flex; align-items: center; min-height: 24px; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  margin: 0 0 12px;
+}
+
+.next { border-left: 4px solid var(--accent); }
+.next h2 { margin-top: 0; }
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.counts > div {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+.counts dt { color: var(--text-2); font-size: var(--text-sm); }
+.counts dd { margin: 0; font-size: var(--text-xl); font-weight: 650; }
+
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 12px; }
+.facts dt { color: var(--text-2); }
+.facts dd { margin: 0; }
+
+.attention { list-style: none; margin: 0; padding: 0; }
+.attention > li {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin: 0 0 8px;
+}
+.attention .what { margin: 6px 0 4px; }
+.attention ul { margin: 4px 0 0; padding-left: 20px; }
+
+.all-clear {
+  background: var(--green-bg);
+  color: var(--green);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-weight: 600;
+}
+.all-clear::before { content: "\2713\00a0"; }
+
+/* Status is said in words; the shape (outline, dashed, solid) repeats it, colour only adds to it. */
+.badge {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.badge + .badge { margin-left: 4px; }
+.k-duplicate { color: var(--red); background: var(--red-bg); }
+.k-fork { color: var(--amber); background: var(--amber-bg); border-style: dashed; }
+.k-parse { color: var(--orange); background: var(--orange-bg); border-style: dotted; border-width: 2px; }
+.k-unreadable { color: var(--purple); background: var(--purple-bg); border-style: double; border-width: 3px; line-height: 18px; }
+.shared { color: var(--blue); background: var(--blue-bg); border-radius: var(--radius-sm); }
+.reference { color: var(--green); background: var(--green-bg); border-radius: var(--radius-sm); }
+.registered { color: var(--text-2); background: var(--panel); border-style: dashed; }
+.check-pass { color: var(--green); background: var(--green-bg); }
+.check-fail { color: var(--red); background: var(--red-bg); }
+
+.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px; }
+.tags .badge + .badge { margin-left: 0; }
+
+/* ---------- Tables; under 600 px each row becomes a stack of labelled cells ---------- */
+
+.table-wrap { margin: 0 0 12px; }
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+tr:last-child > td { border-bottom: 0; }
+th { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td a { display: inline-block; min-height: 24px; }
+td .badge { margin-top: 2px; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 0 0 12px; }
+.filters label { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; font-size: var(--text-sm); color: var(--text-2); }
+.filters select { max-width: 24em; }
+.filters input[type="search"] { min-width: 16em; }
+
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 16px; }
+.pager a, .pager .off {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 12px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  text-decoration: none;
+}
+.pager .off { color: var(--text-2); border-style: dashed; }
+
+/* ---------- Skill text and diffs ---------- */
+
+.lines, .diff {
+  margin: 0 0 12px;
+  padding: 8px 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+/* Line numbers come from a CSS counter, so they are not part of the copied text. */
+.lines { counter-reset: line; }
+.lines > span {
+  display: grid;
+  grid-template-columns: 3.5em minmax(0, 1fr);
+  column-gap: 12px;
+  padding-right: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lines > span::before {
+  counter-increment: line;
+  content: counter(line);
+  text-align: right;
+  color: var(--text-2);
+}
+.lines > span.fm { background: var(--tint); }
+
+.diff > span { display: block; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff .add { background: var(--green-bg); }
+.diff .del { background: var(--red-bg); }
+.diff .hunk { background: var(--blue-bg); color: var(--text); }
+.diff .meta { color: var(--text-2); }
+
+.file-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin: 18px 0 6px; }
+.file-head h3 { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); }
+
+.variant h3 { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 0; }
+.copies { list-style: none; margin: 8px 0 0; padding: 0; }
+.copies > li { border-top: 1px solid var(--line); padding: 8px 0; }
+.copies > li:first-child { border-top: 0; }
+
+.measures td:nth-child(2) { color: var(--text-2); font-style: italic; }
+
+@media (max-width: 600px) {
+  .top { padding: 8px 12px; }
+  .controls { margin-left: 0; }
+  main { padding: 12px; }
+  .filters input[type="search"] { min-width: 0; width: 100%; }
+  .filters label { flex: 1 1 100%; }
+  .filters select { max-width: 100%; width: 100%; }
+
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+  table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.stack tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
+  table.stack tr:last-child { border-bottom: 0; }
+  table.stack td {
+    display: grid;
+    grid-template-columns: 7.5em minmax(0, 1fr);
+    gap: 8px;
+    border: 0;
+    padding: 3px 10px;
+    text-align: left;
+  }
+  table.stack td::before { content: attr(data-label); color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts dd { margin-bottom: 6px; }
+}
