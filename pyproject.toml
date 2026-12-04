@@ -1,0 +1,28 @@
+[build-system]
+requires = ["flit_core >=3.12,<5"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "skill-hall"
+version = "0.1.0.dev0"
+description = "The measurement layer for a team's agent skills: a catalog of every skill across agent tools, with forks and duplicate names."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = ["PyYAML>=6.0"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+[project.scripts]
+skill-hall = "skill_hall.cli:main"
+
+[tool.flit.module]
+name = "skill_hall"

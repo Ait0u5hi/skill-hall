@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+# The repo-local environment and build output (make venv, make clean).
+.venv/
+build/
+dist/

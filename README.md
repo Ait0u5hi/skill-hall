@@ -11,16 +11,36 @@ SkillSpector, caliper); skill-hall reads and joins what they produce.
 
 ## Status
 
-Design stage: there is no release and no code to install yet. The first pieces planned are a
-read-only skill catalog (every skill from every source, with drifted copies and duplicate names
-flagged) and a local web view of it.
+Early development, no release yet. The read-only skill catalog works today (below); the other
+commands are planned.
 
-## Planned commands (v0.1)
+## What works today
+
+`skill-hall catalog` lists every skill on one machine: the skills folders you name in the
+configuration, and the folders Claude Code, Codex, Pi, Zed, OpenCode and Antigravity load skills
+from. It records where every copy lives, which agent tool loads which copy, whether copies differ,
+and an estimate of each skill's size in tokens. It writes `catalog.json` and `CATALOG.md`, and
+reports four kinds of finding: DUPLICATE (an agent tool reads two different copies under one
+name), FORK (copies of one skill differ and the difference is not registered), PARSE and
+UNREADABLE. It only reads; nothing is installed, changed or sent. Every path it writes is
+home-relative.
+
+```
+make venv                              # a repo-local .venv with the hash-pinned requirements and this package
+.venv/bin/skill-hall catalog           # reads ~/.config/skill-hall/config.yaml if present
+.venv/bin/skill-hall catalog --check   # exit 1 on a DUPLICATE or an unregistered FORK
+```
+
+- [docs/catalog.md](docs/catalog.md): what it reads, how copies are compared, each finding, and
+  every field of `catalog.json`.
+- [docs/config.example.yaml](docs/config.example.yaml): a configuration to start from.
+
+## Commands (v0.1)
 
 | Command | What it does |
 |---|---|
 | `skill-hall usage` | Records which skill ran, in which agent tool, chosen by the agent or typed by a person; never prompt text |
-| `skill-hall catalog` | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
+| `skill-hall catalog` | Works today: lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall scorecard` | One row per skill: usage, reach, cost per call, lint, scan and the latest with/without result |
 | `skill-hall eval` | Runs a skill's tasks with and without it, through caliper, with a pre-registered method |
 
@@ -35,10 +55,12 @@ flagged) and a local web view of it.
 
 ## Contributing
 
-`make ci` runs every check: decision records have their required sections and give no
-convenience reasons, the text reads for an outside reader (`scripts/check_public_text.py`), and
-the checkers' own tests. It needs Python 3.10 or newer and nothing else (the CLI itself will need
-3.11, ADR 0003).
+`make ci` builds the repo-local `.venv` (Python 3.11 or newer, ADR 0003; PyYAML is the one
+run-time dependency, installed as a hash-pinned wheel), checks that every decision record has its
+sections and rests on no convenience reason, checks that the text reads for an outside reader
+(`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
+the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
+same `make ci` on every pull request.
 
 This repository is public from its first commit, so every push is checked first. To run the same
 checks on your pushes, opt in to the versioned pre-push hook, which runs the public-text check and a
@@ -49,6 +71,7 @@ git config core.hooksPath .githooks
 git config leakgate.path /path/to/leak-gate.sh
 ```
 
-To report a security problem, see [SECURITY.md](SECURITY.md).
+To report a security problem, see [SECURITY.md](SECURITY.md). Licensed under the Apache License
+2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
 
 Formerly the working name skill-ops.
