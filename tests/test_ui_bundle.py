@@ -24,6 +24,7 @@ from skill_hall import bundle as bundle_module
 from skill_hall.bundle import DIFF_LINES_CAP, FILES_CAP, TEXT_CAP, WEB_FILES, meta_policy
 from skill_hall.catalog import build_catalog
 from skill_hall.config import load_config
+from skill_hall.paths import HomeScrubber
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -200,12 +201,10 @@ class Withheld(unittest.TestCase):
 
     def test_external_source_paths_and_git_metadata_are_not_published(self):
         h = Home(self)
-        repo = h.root / "private-repo"
-        alpha = h.skill(str(repo.relative_to(h.home)), "alpha") if repo.is_relative_to(h.home) else None
-        if alpha is None:
-            alpha = repo / "skills" / "alpha"
-            alpha.mkdir(parents=True)
-            (alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
+        repo = h.root / "private-repo"  # outside the home folder
+        alpha = repo / "skills" / "alpha"
+        alpha.mkdir(parents=True)
+        (alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
         h.git(repo, "init", "-q")
         h.git(repo, "add", "-A")
         h.git(repo, "commit", "-q", "-m", "external skills")
@@ -215,13 +214,12 @@ class Withheld(unittest.TestCase):
         done = h.run("site", "--out", str(out))
         self.assertEqual(done.returncode, 0, done.stderr)
         head = h.git(repo, "rev-parse", "HEAD")
+        self.assertTrue(head)
 
         for path in sorted(p for p in out.rglob("*") if p.is_file()):
             text = path.read_bytes()
             self.assertNotIn(str(repo).encode(), text, str(path))
-            self.assertNotIn(str(repo / "skills").encode(), text, str(path))
-            if head:
-                self.assertNotIn(head.encode(), text, str(path))
+            self.assertNotIn(head.encode(), text, str(path))
 
     def test_a_diff_between_external_copies_does_not_publish_their_paths(self):
         h = Home(self)
@@ -242,6 +240,56 @@ class Withheld(unittest.TestCase):
             for repo in repos:
                 self.assertNotIn(str(repo).encode(), text, str(path))
 
+    def test_external_paths_in_links_and_free_text_are_labelled_and_other_text_is_kept(self):
+        h = Home(self)
+        private = h.root / "srv-private"  # outside the home folder
+        target = h.root / "elsewhere" / "secret-target"  # under no folder the catalog names
+        target.mkdir(parents=True)
+        for n in range(2):
+            (target / f"t{n}").write_text("t\n", encoding="utf-8")
+        copies = []
+        for n in range(2):
+            alpha = private / f"copy{n}" / "alpha"
+            alpha.mkdir(parents=True)
+            (alpha / "SKILL.md").write_text(
+                "---\nname: alpha\ndescription: /deploy runs it\nargument-hint: /usr/share/x\n---\n\n"
+                f"Body {n}. Run {private}/bin/tool.\n", encoding="utf-8")
+            os.symlink(target / f"t{n}", alpha / "ref.md")  # outside, and different in each copy
+            copies.append(alpha)
+        # A repository under the home folder keeps its commit id: the home path is never part of it.
+        mine = h.skill("work/repo/skills", "beta")
+        h.git(h.home / "work" / "repo", "init", "-q")
+        h.git(h.home / "work" / "repo", "add", "-A")
+        h.git(h.home / "work" / "repo", "commit", "-q", "-m", "mine")
+        home_head = h.git(h.home / "work" / "repo", "rev-parse", "HEAD")
+        h.config({"sources": [str(c.parent) for c in copies] + [str(mine.parent)],
+                  "known_forks": [{"path": str(copies[1]), "reason": f"patched copy kept at {copies[1]} for ops"}]})
+
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            text = path.read_bytes()
+            self.assertNotIn(str(private).encode(), text, str(path))
+            self.assertNotIn(str(h.root).encode(), text, str(path))
+
+        catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
+        alphas = [i for i in catalog["instances"] if i["name"] == "alpha"]
+        self.assertEqual({i["description"] for i in alphas}, {"/deploy runs it"})
+        self.assertEqual({i["frontmatter"]["argument-hint"] for i in alphas}, {"/usr/share/x"})
+        self.assertEqual(len({i["path"] for i in alphas}), 2, "the two copies stay told apart")
+        self.assertTrue(all(i["path"].startswith("<external-") for i in alphas))
+        reasons = [r["reason"] for s in catalog["skills"] for v in s["variants"] for r in v["registered_forks"]]
+        self.assertEqual(len(reasons), 1)
+        self.assertRegex(reasons[0], r"^patched copy kept at <external-\d+>(/alpha)? for ops$")
+        heads = {s["git"]["head"] for s in catalog["sources"] if s["git"]}
+        self.assertEqual(heads, {home_head})
+        diff = json.loads(next((out / "diffs").glob("*.json")).read_text(encoding="utf-8"))
+        lines = [line for f in diff["files"] for line in f["lines"]]
+        self.assertNotIn("secret-target", "\n".join(lines))
+        ref = next(f for f in diff["files"] if f["path"] == "ref.md")
+        self.assertEqual(ref["status"], "changed", "links to different places differ, though both are withheld")
+
     def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):
         h = Home(self)
         skill = h.skill("src", "alpha", files={"docs/notes.md": "tracked notes\n"})
@@ -256,7 +304,7 @@ class Withheld(unittest.TestCase):
         (skill / "docs" / "notes.md").unlink()
         (skill / "docs").rmdir()
         os.symlink(outside, skill / "docs")
-        self.assertEqual(bundle_module._read_for_diff(skill / "docs" / "notes.md", skill),
+        self.assertEqual(bundle_module._read_for_diff(skill / "docs" / "notes.md", skill, HomeScrubber(h.home)),
                          (None, None))
 
         h.config({"sources": ["~/src"]})

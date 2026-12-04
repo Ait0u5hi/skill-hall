@@ -2,7 +2,8 @@
 
 Everything the page shows is made here, once, in Python: catalog.json; each distinct SKILL.md text, named by its
 hash and capped; the files of each copy; and the differences between each fork and its skill's reference variant,
-as unified diffs, capped. Every text is scrubbed of the home path. Content is read only from files whose real path
+as unified diffs, capped. Every text is scrubbed of the home path, and of each folder outside it that the
+catalog names as a path (ExportScrubber). Content is read only from files whose real path
 lies inside the skill's own folder: a link that leads outside it is shown as a link, never followed, so a skill
 cannot pull a private file into a page that may be published. When SKILL.md itself is such a link, its front
 matter is withheld as well as its text. The manifest lists every file written, and the server serves nothing else
@@ -240,7 +241,7 @@ def _release_signals(held) -> None:
 def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str, dict]:
     """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
     manifest.json, written last, holds it under "files", with this tool's schema."""
-    scrub = HomeScrubber(home)
+    scrub = ExportScrubber(home, _external_paths(catalog, HomeScrubber(home)))
     out.mkdir(exist_ok=True)
     if any(out.iterdir()):
         raise BundleError(f"{out} is not empty")
@@ -395,49 +396,76 @@ def _inside(path: Path, folder: Path) -> bool:
         return False
 
 
-def _public_catalog(catalog: dict, scrub: HomeScrubber) -> dict:
-    """A copy of catalog metadata safe to publish: no absolute source or git paths."""
-    public = copy.deepcopy(catalog)
+class ExportScrubber(HomeScrubber):
+    """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>, wherever
+    either appears in a text. Only paths the catalog holds as paths are replaced: free text that merely starts with
+    a slash (a description such as "/deploy runs it") is kept as written."""
 
-    for source in public.get("sources", []):
-        git = source.get("git")
-        if isinstance(git, dict):
-            git["root"] = "<external>"
-            git["head"] = None
+    def __init__(self, home: Path, external: list[str]) -> None:
+        super().__init__(home)
+        labelled = sorted(enumerate(external, 1), key=lambda pair: len(pair[1]), reverse=True)
+        self._external = [(re.compile(re.escape(path) + r"(?![\w\-]|\.[\w\-])"), f"<external-{n}>")
+                          for n, path in labelled]
 
-    roots: list[str] = []
-
-    def collect(value) -> None:
-        if isinstance(value, str):
-            if value.startswith("/") and value not in roots:
-                roots.append(value)
-        elif isinstance(value, dict):
-            for item in value.values():
-                collect(item)
-        elif isinstance(value, list):
-            for item in value:
-                collect(item)
-
-    collect(public)
-    roots.sort(key=len, reverse=True)
-
-    def clean(value):
-        if isinstance(value, str):
-            value = scrub.text(value)
-            for root in roots:
-                if value == root:
-                    return "<external>"
-                if value.startswith(root.rstrip("/") + "/"):
-                    suffix = value[len(root.rstrip("/")):]
-                    return "<external>" + suffix
-            return value
-        if isinstance(value, dict):
-            return {clean(key) if isinstance(key, str) else key: clean(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [clean(item) for item in value]
+    def text(self, value: str) -> str:
+        value = super().text(value)
+        for pattern, label in self._external:
+            value = pattern.sub(label, value)
         return value
 
-    return clean(public)
+
+def _external_paths(catalog: dict, home: HomeScrubber) -> list[str]:
+    """The folders outside the home folder that the catalog's path fields name, in catalog order. Configured and
+    agent-tool folders and repository roots stand for what lies below them; any other path (a copy reached through
+    a link to somewhere else) is covered by its parent folder."""
+    anchors: list[str] = []
+
+    def outside(value) -> str | None:
+        if not isinstance(value, str):
+            return None
+        value = home.text(value).rstrip("/")
+        return value if value.startswith("/") else None
+
+    def add(value) -> None:
+        if value and value not in anchors:
+            anchors.append(value)
+
+    def covered(value: str) -> bool:
+        return any(value == a or value.startswith(a + "/") for a in anchors)
+
+    config_path = outside((catalog.get("config") or {}).get("path"))
+    add(config_path and os.path.dirname(config_path))
+    folders = [source.get("path") for source in catalog.get("sources", [])]
+    folders += [folder.get("path") for tool in catalog.get("agent_tools", []) for folder in tool.get("folders", [])]
+    for source in catalog.get("sources", []):
+        add(outside((source.get("git") or {}).get("root")))
+    for folder in folders:
+        folder = outside(folder)
+        add(folder)
+        # Its parent too: a configured folder such as /srv/repo/skills sits in a repository (or project) whose
+        # other files a known_forks reason or a skill's text may name, git or not.
+        add(folder and os.path.dirname(folder))
+    loose = []
+    for inst in catalog.get("instances", []):
+        loose += [inst.get("path"), *inst.get("seen_at", []), *(r.get("via") for r in inst.get("reached_by", []))]
+    for finding in catalog.get("findings", []):
+        loose += finding.get("paths") or []
+    for value in loose:
+        value = outside(value)
+        if value and not covered(value):
+            add(os.path.dirname(value))
+    return [a for a in anchors if a and a != "/"]
+
+
+def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
+    """A copy of the catalog safe to publish: every folder outside the home folder as <external-N>, and no commit
+    id for a repository outside it."""
+    public = copy.deepcopy(catalog)
+    for source in public.get("sources", []):
+        git = source.get("git")
+        if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.text(git["root"]).startswith("<external-"):
+            git["head"] = None
+    return scrub.scrub(public)
 
 
 def _text(folder: Path, scrub: HomeScrubber, write) -> dict:
@@ -485,7 +513,23 @@ def _files(folder: Path, ignore: list[str], root: Path | None, scrub: HomeScrubb
     return {"basis": basis, "items": items, "total": len(kept), "truncated": len(kept) > FILES_CAP}
 
 
-def _read_for_diff(path: Path, folder: Path) -> tuple[list[str] | None, int | None]:
+def _link_text(path: Path, scrub: HomeScrubber) -> str:
+    """A link's target as a diff line. An absolute target that names no folder the export already labels is
+    withheld: it would publish a path from outside the home folder."""
+    target = scrub.text(os.readlink(path))
+    if target.startswith("/"):
+        target = "a path outside the home folder (withheld)"
+    return f"link to {target}\n"
+
+
+def _link_target(path: Path) -> str | None:
+    try:
+        return os.readlink(path) if os.path.islink(path) else None
+    except OSError:
+        return None
+
+
+def _read_for_diff(path: Path, folder: Path, scrub: HomeScrubber) -> tuple[list[str] | None, int | None]:
     """(lines, size): lines is None for a binary or large file; (None, None) when the file is absent. A link is read
     through only when it leads to a file inside the skill's folder; otherwise its target text stands for it."""
     try:
@@ -495,7 +539,7 @@ def _read_for_diff(path: Path, folder: Path) -> tuple[list[str] | None, int | No
     if not _inside(path, folder):
         if stat.S_ISLNK(st.st_mode):
             try:
-                return [f"link to {os.readlink(path)}\n"], st.st_size
+                return [_link_text(path, scrub)], st.st_size
             except OSError:
                 return None, st.st_size
         return None, None
@@ -504,7 +548,7 @@ def _read_for_diff(path: Path, folder: Path) -> tuple[list[str] | None, int | No
             st = os.stat(path)
         else:
             try:
-                return [f"link to {os.readlink(path)}\n"], st.st_size
+                return [_link_text(path, scrub)], st.st_size
             except OSError:
                 return None, st.st_size
     if not stat.S_ISREG(st.st_mode) or st.st_size > DIFF_READ_CAP:
@@ -525,8 +569,8 @@ def _diff(ref: Path, ref_root: Path | None, other: Path, other_root: Path | None
     used = 0
     truncated = False
     for rel in sorted(set(ref_rels) | set(other_rels)):
-        a_lines, a_size = _read_for_diff(ref / rel, ref) if rel in ref_rels else (None, None)
-        b_lines, b_size = _read_for_diff(other / rel, other) if rel in other_rels else (None, None)
+        a_lines, a_size = _read_for_diff(ref / rel, ref, scrub) if rel in ref_rels else (None, None)
+        b_lines, b_size = _read_for_diff(other / rel, other, scrub) if rel in other_rels else (None, None)
         entry = {"path": scrub.text(rel), "status": "", "lines": []}
         if rel not in other_rels:
             entry["status"] = "removed"
@@ -552,6 +596,11 @@ def _diff(ref: Path, ref_root: Path | None, other: Path, other_root: Path | None
             continue
         lines = list(difflib.unified_diff(a_lines or [], b_lines or [], fromfile=f"reference/{rel}",
                                           tofile=f"copy/{rel}", n=3))
+        if not lines and rel in ref_rels and rel in other_rels \
+                and _link_target(ref / rel) != _link_target(other / rel):
+            # Two links whose targets differ but read the same once withheld: still a change.
+            lines = [f"--- reference/{rel}\n", f"+++ copy/{rel}\n", "@@ -1 +1 @@\n",
+                     "-" + (a_lines or [""])[0], "+" + (b_lines or [""])[0]]
         if not lines:
             entry["status"] = "same"
             out_files.append(entry)
