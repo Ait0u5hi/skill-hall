@@ -1,0 +1,166 @@
+# The web view: `skill-hall ui` and `skill-hall site`
+
+`skill-hall ui` shows the catalog ([catalog.md](catalog.md)) as a web page on this machine.
+`skill-hall site --out DIR` writes the same page as static files that any web host can serve. Both
+run the catalog first, so the page is a scan taken when the command started, and it says when
+("Scanned ...").
+
+Decision records: [ADR 0008](adr/0008-ui-stack.md) (plain ES modules over the catalog's JSON,
+served by the command or written out) and [ADR 0009](adr/0009-look.md) (colours, type and the
+contrast they are held to).
+
+## Running it
+
+```
+.venv/bin/skill-hall ui                  # prints "Open http://127.0.0.1:8765/s/<token>/"
+.venv/bin/skill-hall ui --port 0         # any free port
+.venv/bin/skill-hall site --out ./site   # a folder for a static host
+```
+
+- `ui` listens on 127.0.0.1 only. Any other `--bind` exits 2 before anything is read, and names
+  an SSH tunnel instead. On the machine you sit at, run
+  `ssh -L 8765:127.0.0.1:8765 <the machine with the skills>`, then open the printed address there.
+- The printed address carries a token made for this run. A request without it gets 401, so
+  another local user, or a page in another tab, cannot read the catalog by finding the port.
+  Ctrl-C stops the server (exit 0).
+- `ui` listens before it writes anything, so a busy port stops it at once (exit 2). Each run then
+  writes the page's files to a folder of its own under `$XDG_CACHE_HOME/skill-hall/ui/` (or
+  `--cache DIR`), readable by this user only (folders 0700, files 0600; a cache folder it has to
+  create is 0700 too). It removes that folder when it stops, on Ctrl-C or SIGTERM, and removes the
+  folders of earlier runs whose process has ended. Two runs never share files. A run's folder is
+  named `run-<process id>-<8 random characters>` and holds a mark file, `.skill-hall-work`; only a
+  folder with both (or an empty one with such a name) is ever removed, so a folder of yours in the
+  cache folder is left alone.
+- `site --out DIR` fills a missing or empty folder, or replaces an earlier export: a folder whose
+  `manifest.json` names this tool's schema and lists every file there. Anything else exits 2 and
+  is left untouched.
+- DIR itself is kept, and nothing beside it is written, so `--out .` works and DIR's parent may be
+  read-only. The export is built in a hidden folder inside DIR (`.skill-hall-new-*`, marked like a
+  run folder) and moves into place only when complete, so a run that fails while it builds (exit 2)
+  or is stopped then (exit 130) leaves DIR as it was.
+- The move takes a moment at the end. Ctrl-C and SIGTERM wait for it, and once the files have
+  moved the run has done its work: it reports the files written and exits 0. If a file cannot move
+  (a folder in the earlier export that this user cannot write to, say), the moves made so far are
+  undone, and the run exits 2 naming that file, with DIR as it was.
+- A run killed outright during the move can leave an incomplete export, which the next run
+  replaces. The next run also removes the hidden folders a stopped run left.
+- `--config PATH` works as it does for `catalog`.
+
+## What it shows
+
+- **Overview**: the counts (skills, copies, variants and each kind of finding), the one next step,
+  and every finding ranked: DUPLICATE, then FORK, then PARSE, then UNREADABLE. With nothing to fix,
+  it says so.
+- **Skills**: search, filters (source, finding, tier), sorting (name, findings, copies, size,
+  agent tools) and pages of 200. The filters live in the address, so a filtered list can be
+  bookmarked. A skill that one folder gives to several agent tools carries a "shared by N agent
+  tools" tag.
+- **A skill's page**: the description and front matter; its findings; each variant with its copies
+  (where each lives, which agent tool loads it and under what name, which source holds it); the
+  size in lines, bytes and estimated tokens (labelled as estimates); the measures panel; the
+  SKILL.md text with line numbers, the front matter shaded; and the files.
+- **A diff**: each fork against the reference variant (the copy in the first source, in
+  configuration order), made by the command with Python's difflib.
+- **Agent tools**: for each agent tool, the folders it reads, the skills it lists from disk, its
+  duplicates, and what cannot be read from disk (for Claude Code: skills that claude.ai supplies
+  to a session, and built-in skills), so its counts are a floor.
+- **Sources**: each configured source, its git revision and whether it has uncommitted changes,
+  and how many skills it holds.
+- The **agent tool** switch at the top narrows every view to one agent tool. The browser remembers
+  it, and the theme (system, light or dark).
+
+The measures panel reads "not measured yet" for usage, with/without, cost per call, lint and scan,
+and names the record that will fill each one.
+
+On screens 900 px and wider the top bar stays pinned; narrower, it scrolls away with the page.
+
+## What keeps it safe
+
+A skill's text comes from whoever wrote it, so the page treats every string from the catalog or a
+skill as text, never as markup or code.
+
+- Every string reaches the page through `textContent`, and elements come from a fixed list (no
+  script, style, iframe, object, embed, base, meta, link, form, img or svg). The one place a link
+  target is set builds `#/...` routes from encoded names. A unit test (`tests/test_ui_sinks.py`)
+  fails if any shipped script:
+  - uses an HTML or code sink (`innerHTML`, `setHTMLUnsafe`, `eval` called or passed, and the
+    like);
+  - sets an `on*` handler, or a URL property (`href`, `src`, `host`, `pathname` and the rest)
+    anywhere else;
+  - navigates through `location` or the Navigation API, or gives a timer anything but an inline
+    function;
+  - uses `Object.assign`, `Object.defineProperty`, `Reflect` or attribute nodes, each of which sets
+    a name the search cannot see;
+  - outside `dom.js`, sets a property by a computed name or calls `createElement`.
+
+  The test reads text, not the program, so it guards against slips rather than proving the page
+  safe; the browser's Trusted Types rule below is the check that holds at run time.
+- The server sends, on every answer (errors included):
+  - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
+    img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none';
+    frame-ancestors 'none'; require-trusted-types-for 'script'`
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+    `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
+- It answers GET and HEAD only (405 for other methods it knows, 501 for the rest). It checks the
+  Host header against the address it listens on (400 otherwise, which stops a DNS-rebinding
+  page). It serves only the files listed in the page's manifest, compared after percent-decoding
+  (404 for anything else, so `/../`, `%2e%2e` and absolute paths never reach the disk). A listed
+  file that can no longer be read also gets 404, with the same headers. It logs no request lines,
+  since they carry the token.
+- The export carries the same policy in a meta element, without the directives a meta element
+  ignores (`frame-ancestors`, `report-uri`, `sandbox`). A host that can send headers should send
+  the full policy as well, so that `frame-ancestors 'none'` applies.
+- Routes are hash routes (`#/skill/<name>`), so a static host needs no rewrite rules.
+
+What goes into the files:
+
+- `catalog.json`, as the catalog writes it, with every path home-relative (`~/...`).
+- Each distinct SKILL.md text once, named by its hash, cut at 256 KB.
+- Each fork's diff against its reference, cut at 4,000 lines, and each copy's file list, cut at
+  500 entries. A file that is binary, larger than 256 KB or longer than 2,000 lines on either side
+  is compared by size, not line by line (a line diff's cost grows with the square of the length).
+- Nothing read through a link that leads outside the skill's own folder: such a file is listed as
+  a link (its target's path shown) and its text is withheld. When SKILL.md itself is such a link,
+  its description, front matter and any parse error text are withheld too (the description reads
+  as empty, and the skill's page says why); the skill's name stays, since it is what the agent
+  tools list.
+- The home folder's path is replaced by `~` in every file, the skills' texts included. A file name
+  that is not valid UTF-8 shows its odd bytes as U+FFFD.
+- `manifest.json`: this tool's schema and every file written, with its size and sha256. The server
+  serves nothing else, and `site` recognises an earlier export by it.
+
+An export holds the text of every skill it lists. Publishing it publishes them.
+
+## Tests
+
+- `make ci` runs the Python tests (server, bundle, sinks, contrast) and `node --test` over the
+  page's pure logic (`tests/js/`).
+- `make e2e` drives Chromium with Playwright against `skill-hall ui`, and against the export served
+  with no headers. Its fixture home holds every kind of finding, a skill whose name, description
+  and body are hostile markup, a skill named `__proto__`, a skill whose SKILL.md links outside its
+  folder, and 205 more skills to fill two pages.
+  The run fails on:
+  - any console error, dialog or policy violation, on any page the run loads;
+  - horizontal scroll at 390 px;
+  - a serious or critical axe-core finding, in light and dark, at desktop and 390 px widths;
+  - a focused element landing wholly under the pinned top bar as focus moves back up a page, or
+    the bar covering more than 15% of a phone screen once the page is scrolled;
+  - on the export, the meta policy failing to block `eval('1')` or a string assigned to
+    `innerHTML`.
+- Playwright, pinned by hash in `requirements-e2e.txt`, installs into `.venv-e2e/`. axe-core
+  4.14.0 is fetched into `.cache-e2e/` and checked against its sha256. Neither is shipped.
+- The browser is Playwright's Chromium build for that version. If it is missing, install it once
+  with `.venv-e2e/bin/python -m playwright install chromium` (Playwright keeps it in its own cache
+  folder; set `PLAYWRIGHT_BROWSERS_PATH` to keep it elsewhere).
+- The two policy probes run as page code: a test-only copy of the export loads `probe.js`. Code run
+  through Playwright's `page.evaluate` was not held to the page's `eval` rule in our runs
+  (observed with Playwright 1.63 and its Chromium; not checked in Playwright's documentation).
+- Planted faults, each of which must make the run fail:
+  - `.venv-e2e/bin/python tests/e2e/e2e_ui.py --skill-hall .venv/bin/skill-hall --axe <axe.min.js> --plant no-meta`:
+    the export without its meta policy; both probes must then report that the code ran.
+  - `--plant innerhtml`: one renderer (the overview's list of findings) switched to `innerHTML`.
+    Trusted Types must block it: the overview fails to draw, and the console and the policy report
+    the block.
+- `--real --shots DIR [--config PATH]` runs against your own configuration instead of the
+  fixture: it checks that each view's counts equal `catalog.json`, and saves screenshots at
+  desktop and 390 px widths, light and dark.

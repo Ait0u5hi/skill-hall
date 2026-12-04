@@ -35,6 +35,20 @@ make venv                              # a repo-local .venv with the hash-pinned
   every field of `catalog.json`.
 - [docs/config.example.yaml](docs/config.example.yaml): a configuration to start from.
 
+`skill-hall ui` shows the same catalog as a web page on 127.0.0.1: an overview with the one next
+step, a searchable list, a page per skill with its copies, diffs between them and its SKILL.md
+text, the agent tools and the sources. A switch narrows every view to one agent tool. Usage,
+with/without results, cost per call, lint and scan show as "not measured yet" until the parts
+that measure them are built. `skill-hall site --out DIR` writes the same page as static files.
+
+```
+.venv/bin/skill-hall ui                  # prints the address to open, with this run's token
+.venv/bin/skill-hall site --out ./site   # static files for any web host
+```
+
+- [docs/ui.md](docs/ui.md): running it (and reaching it from another machine through SSH), what
+  each view shows, what keeps a hostile skill's text from running, and how it is tested.
+
 ## Commands (v0.1)
 
 | Command | What it does |
@@ -50,8 +64,8 @@ make venv                              # a repo-local .venv with the hash-pinned
   it compares with other open tools.
 - [docs/adr/](docs/adr/): one decision record per part, each with criteria fixed before the
   options were scored: the tool and content split (0001), the skill format (0002), language and
-  packaging (0003), the installer (0004), usage events (0005), with/without tests (0006) and the
-  licence (0007).
+  packaging (0003), the installer (0004), usage events (0005), with/without tests (0006), the
+  licence (0007), the web view's stack (0008) and its look (0009).
 
 ## Contributing
 
@@ -60,7 +74,12 @@ run-time dependency, installed as a hash-pinned wheel), checks that every decisi
 sections and rests on no convenience reason, checks that the text reads for an outside reader
 (`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
-same `make ci` on every pull request.
+same `make ci` on every pull request. `make ci` also runs Node's test runner over the web page's
+logic (tested with Node 22).
+
+`make e2e`, kept apart from `make ci`, drives Chromium with Playwright against `skill-hall ui` and
+against a static export, with axe-core for accessibility; both tools are test-time only and pinned
+by hash ([docs/ui.md](docs/ui.md#tests)).
 
 This repository is public from its first commit, so every push is checked first. To run the same
 checks on your pushes, opt in to the versioned pre-push hook, which runs the public-text check and a
