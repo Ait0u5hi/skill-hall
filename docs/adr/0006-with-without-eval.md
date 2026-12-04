@@ -1,8 +1,10 @@
-# ADR 0006: Run with/without tests on caliper, adding a placebo arm, a blind pairwise judge and intervals
+# ADR 0006: One evaluator on caliper, for with/without and new-version tests, adding a placebo arm, a blind pairwise judge and intervals
 
 ## Status
 
-Proposed 2026-12-01. Accepted when the maintainer merges the change that adds it.
+Proposed 2026-12-01. Re-scored 2026-12-04 with a separate new-version admission gate as options D
+and E, after a maintainer asked for one evaluator for the product. Accepted when the maintainer merges the change
+that adds it.
 
 ## Context
 
@@ -30,6 +32,15 @@ What exists:
 - **Claude Code** has `claude plugin eval` with a with/without ablation (version 2.1.334, read 2026-12-01); its
   help says `--ablation` can "Run a no-plugin baseline arm and report the score delta". It ablates a plugin, in
   one agent tool.
+- **A separate new-version admission gate** answers a different question: is a new version of a
+  skill at least as good as the one in use? A bare-prompt gate can compare old and new skill bytes,
+  but it does not run the skill in an agent tool and does not show whether the agent loads or uses
+  it. That makes a bare-prompt gate unsuitable as the product evaluator. Its held-out and refusal
+  rules remain useful controls for a future implementation.
+
+So the product has two questions and, until this record, two evaluators: "does this skill help
+at all" (with against without) and "is this new version no worse" (new against old). The maintainer
+asked for one evaluator.
 
 What our method needs, fixed before any run is made: the prompt is
 the unit; repeats per prompt measure noise, not sample size; a placebo arm separates "this
@@ -56,10 +67,15 @@ effect.
   the pairwise judge and the statistics, reading caliper's results; we offer those parts upstream.
 - **B. Build our own runner.**
 - **C. Use an agent tool's own ablation command** (Claude Code's `claude plugin eval`).
+- **D. Move a separate new-version admission gate into skill-hall** and make it the product's evaluator.
+- **E. Keep a separate admission gate outside skill-hall** and have skill-hall call it.
+
+Options A to C were scored on 2026-12-01; D and E were added on 2026-12-04 against the same
+criteria, unchanged.
 
 | Criterion | A. Adapt caliper | B. Build our own | C. An agent tool's own ablation |
 |---|---|---|---|
-| 1. Neutral | Meets: six agent tools, five of the seven in scope among them (Claude Code, Codex, Pi, OpenCode, Antigravity); no Zed or kandev engine | Partly: we write an adapter per agent tool | Fails: Claude Code only |
+| 1. Neutral | Meets: six agent tools, five of our seven among them (Claude Code, Codex, Pi, OpenCode, Antigravity); no Zed or kandev engine | Partly: we write an adapter per agent tool | Fails: Claude Code only |
 | 2. Sound comparison | Partly: k repeats and an ablated arm built in; the placebo arm and prompt-level statistics are our layer | Meets: designed to it | Partly: a no-plugin baseline arm, the score delta and repeats per case (`--runs`, default 3), per its help; its help names no placebo arm and no interval |
 | 3. Blind pairwise | Partly: its judge grades each answer alone against `expect:`; the pairwise judge is our layer, reading both answers from its results | Meets: designed to it | Partly: an LLM grader scores each case (`--judge-model`, default haiku) and its help names a paid "baseline" grader; whether that grader compares the two arms, pairwise or blind, was not checked |
 | 4. Isolation | Partly: a fresh home and an empty working folder per attempt, but by default an attempt still loads the user's customizations, user skills and skills synced from claude.ai included (README); `--no-user-customizations` or `user_customizations: false` isolates it | Partly: ours to build and prove | Partly: its help names a sandbox and temporary scaffold folders per run; not checked further |
@@ -68,10 +84,31 @@ effect.
 | 7. Licence | Meets: MIT | Meets | Partly: a part of a commercial agent tool, not code we can change |
 | 8. Cost control | Meets: `--k` and the task list | Meets | Partly: `--runs`, `--case`, `--tag` and `--max-cost-usd` per its help, but a plugin or a skills directory is the unit, not one skill |
 
+| Criterion | D. Move a separate admission gate into skill-hall | E. Keep a separate gate outside skill-hall |
+|---|---|---|
+| 1. Neutral | Fails: a bare-prompt runner cannot see whether an agent loads or uses the skill | Fails: the same runner |
+| 2. Sound comparison | Partly: old and new versions can be pinned and graded on held-out rows, but there is no no-skill arm or placebo arm | Partly: the same |
+| 3. Blind pairwise | Partly: answers can be graded alone, but no blind pairwise comparison is built in | Partly: the same |
+| 4. Isolation | Partly: exact skill bytes can be pinned, but no agent home is exercised | Partly: the same |
+| 5. Maturity and reuse | Partly: a separate gate may be mature, but the public product interface is not yet proven | Fails: external users cannot reuse an implementation with no public interface |
+| 6. Upkeep | Fails: gate code and product code would share a version boundary without a public integration contract | Partly: no code moves, but skill-hall would follow another project's interface |
+| 7. Licence | Meets if the gate and its dependencies are licence-compatible | Meets if the gate is separately usable |
+| 8. Cost control | Partly: cheap one-answer checks are possible, but the held-out and repeat policy is implementation-specific | Partly: the same |
+
 ## Decision
 
-Option A: adapt caliper, pinned to an exact version and run with `CALIPER_TELEMETRY_DISABLED=1`
-(its `docs/telemetry.md`: collection "is on by default, after a one-time notice").
+Option A, as the product's one evaluator: `skill-hall eval` adapts caliper for both questions,
+"does this skill help" and "is this new version no worse". caliper is pinned to an exact version
+and run with `CALIPER_TELEMETRY_DISABLED=1` (its `docs/telemetry.md`: collection "is on by
+default, after a one-time notice").
+
+The separate admission-gate runner (options D and E) is not taken. It fails criterion 1, the one this
+evaluator exists for: a version admitted on answers from a bare chat prompt is admitted on
+evidence from a setting the skill never runs in, where nothing shows whether the agent loads it
+or how it uses its tools. Its rules are taken, because none of them depends on that runner; they
+are listed under "New-version tests" below. A split (the gate for new versions, caliper for
+with/without) is rejected for the same reason, and because one skill would then carry two
+dataset formats and two judges.
 
 - **Arms:** with the skill; without it (caliper's `--ablate`); and a placebo, the same skill folder
   with the same name and description and a body of unrelated text of the same length.
@@ -91,12 +128,32 @@ Option A: adapt caliper, pinned to an exact version and run with `CALIPER_TELEME
   a 95% interval over prompts (ties count half). Helps: the lower bound is above 50%. Hurts: the
   upper bound is below 50%. Anything else is "no detectable effect", reported as such, never
   re-cut after the fact.
-- **Also reported:** caliper's success rate per arm, and tool calls, tool errors, tokens and time
-  per arm, as Uber reports them.
+- **Also reported:** cost per arm first (time, model calls and tokens; money only where the
+  provider prices it, and a missing cost is shown as missing, never as zero), then caliper's
+  success rate per arm, and tool calls and tool errors per arm, as Uber reports them. A skill that
+  wins nothing but halves the cost is a result (amd/skillgauge's first run is such a case).
+- **Routing:** the same specs carry caliper's `activates:` assertions, so whether the agent picks
+  the skill is measured by this evaluator too, with no separate routing tool.
 - **Controls before the first real run:** a skill that does nothing must land inside the noise
   band, and a skill that holds the answer key must win with a lower bound above 50%.
 - The placebo arm and the pairwise judge are offered to caliper upstream; the layer stays ours
   until they land there.
+
+**New-version tests**
+
+- **Arms:** compare the new skill bytes with the version in use from the named library revision,
+  under the same spec, engine and judge.
+- **Protected regressions:** any protected prompt that passes in the version in use and fails in
+  the new version rejects the new version.
+- **Test result:** report significant gain or no-detectable gain only from pre-registered prompts.
+- **Admission:** admit the new version only if it introduces no protected or held-out regression
+  and reaches the pre-registered significance rule for gain. A no-detectable-gain result is
+  inconclusive and does not admit a benefit claim. A version that deliberately removes
+  functionality uses the same process plus a maintainer decision.
+- **Repeats:** k = 1 per arm is acceptable for new-version admission. With/without benefit tests
+  keep k at least 3.
+- **Judge:** pin the judge model and prompt to the result. A judge change requires independent
+  validation against labels a person adjudicated.
 
 ## What would change this
 
@@ -115,3 +172,6 @@ Option A: adapt caliper, pinned to an exact version and run with `CALIPER_TELEME
 - arXiv 2607.10113 (a survey of skill libraries citing SkillFlow-Bench), https://arxiv.org/abs/2607.10113
 - Claude Code 2.1.334, `claude plugin eval --help`, read 2026-12-01.
 - caliper `docs/telemetry.md`, read 2026-12-01.
+- promptfoo, https://github.com/promptfoo/promptfoo, licence MIT, read 2026-12-04.
+- amd/skillgauge, https://github.com/amd/skillgauge, `docs/usage.md` at commit 96d3037, read
+  2026-12-03.
