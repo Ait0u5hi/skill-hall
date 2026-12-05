@@ -322,6 +322,30 @@ class Runs(unittest.TestCase):
                 self.assertEqual(mode, 0o700 if path.is_dir() else 0o600, oct(mode))
 
 
+class Paths(unittest.TestCase):
+    """The local view shows a folder outside the home folder as it is; --as-published shows what `site` writes."""
+
+    def test_external_paths_are_shown_locally_and_labelled_as_published(self):
+        h = Home(self)
+        outside = h.root / "srv" / "skills"
+        (outside / "alpha").mkdir(parents=True)
+        (outside / "alpha" / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\n\nBody.\n",
+                                                    encoding="utf-8")
+        h.config({"sources": [str(outside)]})
+        cache = h.root / "cache"
+        local = UiRun(self, h, "--cache", str(cache))
+        status, data = local.get("catalog.json")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["path"] for s in json.loads(data)["sources"]], [str(outside)])
+        local.stop()
+        published = UiRun(self, h, "--cache", str(cache), "--as-published")
+        status, data = published.get("catalog.json")
+        self.assertEqual(status, 200)
+        self.assertNotIn(str(h.root).encode(), data)
+        (path,) = [s["path"] for s in json.loads(data)["sources"]]
+        self.assertRegex(path, r"^<external-\d+>$")
+
+
 class Command(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Home(self)

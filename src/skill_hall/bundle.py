@@ -238,10 +238,15 @@ def _release_signals(held) -> None:
         pass
 
 
-def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path) -> dict[str, dict]:
+def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path, publish: bool = True) -> dict[str, dict]:
     """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
-    manifest.json, written last, holds it under "files", with this tool's schema."""
-    scrub = ExportScrubber(home, _external_paths(catalog, HomeScrubber(home)))
+    manifest.json, written last, holds it under "files", with this tool's schema.
+
+    publish (the default, and what `site` writes) labels each folder outside the home folder and withholds link
+    targets outside them. publish=False is for the local view on this machine: paths outside the home folder are
+    shown as they are; the home folder is still ~."""
+    external = _external_paths(catalog, HomeScrubber(home)) if publish else []
+    scrub = ExportScrubber(home, external, withhold_links=publish)
     out.mkdir(exist_ok=True)
     if any(out.iterdir()):
         raise BundleError(f"{out} is not empty")
@@ -401,8 +406,9 @@ class ExportScrubber(HomeScrubber):
     either appears in a text. Only paths the catalog holds as paths are replaced: free text that merely starts with
     a slash (a description such as "/deploy runs it") is kept as written."""
 
-    def __init__(self, home: Path, external: list[str]) -> None:
+    def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
+        self.withhold_links = withhold_links
         labelled = sorted(enumerate(external, 1), key=lambda pair: len(pair[1]), reverse=True)
         self._external = [(re.compile(re.escape(path) + r"(?![\w\-]|\.[\w\-])"), f"<external-{n}>")
                           for n, path in labelled]
@@ -517,7 +523,7 @@ def _link_text(path: Path, scrub: HomeScrubber) -> str:
     """A link's target as a diff line. An absolute target that names no folder the export already labels is
     withheld: it would publish a path from outside the home folder."""
     target = scrub.text(os.readlink(path))
-    if target.startswith("/"):
+    if target.startswith("/") and getattr(scrub, "withhold_links", True):
         target = "a path outside the home folder (withheld)"
     return f"link to {target}\n"
 

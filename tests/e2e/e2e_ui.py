@@ -99,8 +99,10 @@ class StaticServer:
 
 
 class UiProcess:
-    def __init__(self, skill_hall: str, home: Path, cache: Path, config: str | None = None) -> None:
-        args = [skill_hall, "ui", "--port", "0", "--cache", str(cache)] + (["--config", config] if config else [])
+    def __init__(self, skill_hall: str, home: Path, cache: Path, config: str | None = None,
+                 as_published: bool = False) -> None:
+        args = [skill_hall, "ui", "--port", "0", "--cache", str(cache)] + (["--config", config] if config else []) \
+            + (["--as-published"] if as_published else [])
         env = {**(clean_env(home) if home else os.environ), "PYTHONUNBUFFERED": "1"}
         self.proc = subprocess.Popen(args, cwd=str(home or Path.cwd()), env=env, text=True,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -524,7 +526,8 @@ def real_run(args, r: Report) -> None:
     shots = Path(args.shots)
     shots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="skill-hall-ui-") as tmp:
-        ui = UiProcess(args.skill_hall, None, Path(tmp) / "cache", args.config)
+        # The screenshots may be shared: they show what `site` would publish, not this machine's paths.
+        ui = UiProcess(args.skill_hall, None, Path(tmp) / "cache", args.config, as_published=True)
         try:
             with urllib.request.urlopen(ui.url + "catalog.json", timeout=30) as resp:  # the file the page reads
                 catalog = json.loads(resp.read().decode("utf-8"))

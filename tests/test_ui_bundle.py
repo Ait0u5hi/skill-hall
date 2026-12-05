@@ -290,6 +290,36 @@ class Withheld(unittest.TestCase):
         ref = next(f for f in diff["files"] if f["path"] == "ref.md")
         self.assertEqual(ref["status"], "changed", "links to different places differ, though both are withheld")
 
+    def test_the_local_view_keeps_external_paths_unless_asked_to_show_what_is_published(self):
+        h = Home(self)
+        elsewhere = h.root / "elsewhere"  # outside the home folder
+        (elsewhere / "t").mkdir(parents=True)
+        copies = []
+        for n in range(2):
+            alpha = h.root / "srv" / f"copy{n}" / "alpha"
+            alpha.mkdir(parents=True)
+            (alpha / "SKILL.md").write_text(f"---\nname: alpha\ndescription: d\n---\n\nBody {n}.\n", encoding="utf-8")
+            os.symlink(elsewhere / "t" / f"f{n}", alpha / "ref.md")
+            copies.append(alpha)
+        h.config({"sources": [str(c.parent) for c in copies]})
+        cfg = load_config(h.home / ".config" / "skill-hall" / "config.yaml", h.home, explicit=True)
+        catalog = build_catalog(cfg, h.home)
+
+        def everything(out: Path) -> str:
+            return "\n".join(p.read_text(encoding="utf-8") for p in sorted(out.rglob("*")) if p.is_file())
+
+        local = h.root / "local"
+        bundle_module.write_bundle(catalog, cfg, h.home, local, publish=False)
+        text = everything(local)
+        self.assertIn(str(copies[0]), text)
+        self.assertIn(f"link to {elsewhere}/t/f0", text)
+        self.assertNotIn("<external-", text)
+
+        published = h.root / "published"
+        bundle_module.write_bundle(catalog, cfg, h.home, published)
+        self.assertNotIn(str(h.root), everything(published))
+
+
     def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):
         h = Home(self)
         skill = h.skill("src", "alpha", files={"docs/notes.md": "tracked notes\n"})

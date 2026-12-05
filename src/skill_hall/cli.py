@@ -52,6 +52,9 @@ def _parser() -> argparse.ArgumentParser:
     ui.add_argument("--cache", metavar="DIR", help="a folder for the page's files: each run writes its own folder "
                                                    "there, readable by this user only, and removes it when it stops "
                                                    "(default: $XDG_CACHE_HOME/skill-hall/ui/)")
+    ui.add_argument("--as-published", action="store_true",
+                    help="show exactly what `site` would publish: folders outside the home folder as <external-N> "
+                         "labels (use it before taking screenshots to share)")
 
     site = sub.add_parser(
         "site",
@@ -143,7 +146,7 @@ def _ui(args: argparse.Namespace) -> int:
         umask = os.umask(0o077)  # the run's files hold the skills' text: readable by this user only
         try:
             run = start_run_folder(root)
-            manifest = write_bundle(catalog, cfg, home, run / "export")
+            manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
