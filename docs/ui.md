@@ -127,19 +127,21 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   is compared by size, not line by line (a line diff's cost grows with the square of the length).
 - Nothing read through a link that leads outside the skill's own folder: such a file is listed as
   a link (its target's path shown, or withheld when it is an absolute path outside the home folder
-  and outside every labelled folder) and its text is withheld. When SKILL.md itself is such a link,
+  and outside every labelled folder, or a relative path that climbs out of the skill's folder) and
+  its text is withheld. When SKILL.md itself is such a link,
   its description, front matter and any parse error text are withheld too (the description reads
   as empty, and the skill's page says why); the skill's name stays, since it is what the agent
   tools list.
 - The home folder's path is replaced by `~` in every file, the skills' texts included. A file name
   that is not valid UTF-8 shows its odd bytes as U+FFFD.
 - A folder outside the home folder that the catalog names as a path (a configured source, an agent
-  tool's folder, a repository root, the parent folder of each of these, and the folder holding any
-  other copy) is replaced by a numbered label such as `<external-1>` in every file, so copies stay
+  tool's folder, a repository root, the parent folder of each of these unless it is a top-level
+  folder such as `/opt`, and the folder holding any other copy) is replaced by a numbered label such as `<external-1>` in every file, so copies stay
   told apart without their location. A repository outside the home folder has no commit id in the
   export. Text that only starts with a slash (a description such as `/deploy runs it`) is kept as
   written, and so is an absolute path written inside a skill's own text that names none of these
-  folders.
+  folders: `site` names each such path that exists on this machine in a warning (except under the
+  system's own folders: `/usr`, `/etc`, `/dev`, `/var` and the like), and still exits 0.
 - `manifest.json`: this tool's schema and every file written, with its size and sha256. The server
   serves nothing else, and `site` recognises an earlier export by it.
 
