@@ -176,7 +176,8 @@ def _site(args: argparse.Namespace) -> int:
     target = _user_path(args.out, home)
     try:
         catalog = build_catalog(cfg, home)
-        manifest = build_bundle(catalog, cfg, home, target)
+        notes: list[str] = []
+        manifest = build_bundle(catalog, cfg, home, target, notes=notes)
     except KeyboardInterrupt:  # only before the files move: once they have, the run is done (build_bundle)
         print(f"skill-hall site: stopped; {scrub.path(target)} is as it was", file=sys.stderr)
         return 130
@@ -186,6 +187,8 @@ def _site(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"skill-hall: cannot write to {scrub.path(target)}: {exc.strerror or exc}", file=sys.stderr)
         return 2
+    for note in notes:
+        print(f"skill-hall site: {note}", file=sys.stderr)
     print(f"skill-hall site: wrote {len(manifest)} files to {scrub.path(target)}. Serve the folder with any web "
           f"server and open index.html; the page uses hash addresses (#/skill/<name>).")
     return 0
