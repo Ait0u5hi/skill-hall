@@ -14,6 +14,7 @@ contrast they are held to).
 ```
 .venv/bin/skill-hall ui                  # prints "Open http://127.0.0.1:8765/s/<token>/"
 .venv/bin/skill-hall ui --port 0         # any free port
+.venv/bin/skill-hall ui --as-published   # exactly what `site` would publish (for screenshots to share)
 .venv/bin/skill-hall site --out ./site   # a folder for a static host
 ```
 
@@ -45,6 +46,10 @@ contrast they are held to).
 - A run killed outright during the move can leave an incomplete export, which the next run
   replaces. The next run also removes the hidden folders a stopped run left.
 - `--config PATH` works as it does for `catalog`.
+- `ui` runs on this machine, so it shows a folder outside the home folder as it is, and a link's
+  target in full. `ui --as-published` serves exactly the files `site` would write instead, with
+  those folders labelled (below): use it before taking a screenshot to share. The home folder is
+  `~` either way.
 
 ## What it shows
 
@@ -112,7 +117,7 @@ skill as text, never as markup or code.
   the full policy as well, so that `frame-ancestors 'none'` applies.
 - Routes are hash routes (`#/skill/<name>`), so a static host needs no rewrite rules.
 
-What goes into the files:
+What goes into the files `site` writes (and `ui --as-published` serves):
 
 - `catalog.json`, as the catalog writes it, with every path home-relative (`~/...`) or labelled
   when it lies outside the home folder (see below).
@@ -171,5 +176,5 @@ An export holds the text of every skill it lists. Publishing it publishes them.
     Trusted Types must block it: the overview fails to draw, and the console and the policy report
     the block.
 - `--real --shots DIR [--config PATH]` runs against your own configuration instead of the
-  fixture: it checks that each view's counts equal `catalog.json`, and saves screenshots at
+  fixture, through `ui --as-published` so that the screenshots hold no path outside the home folder: it checks that each view's counts equal `catalog.json`, and saves screenshots at
   desktop and 390 px widths, light and dark.
