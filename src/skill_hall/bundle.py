@@ -37,9 +37,9 @@ import threading
 from pathlib import Path
 from urllib.parse import unquote
 
-from .catalog import _clean
+from .catalog import Catalog, _clean
 from .config import Config
-from .paths import HomeScrubber, expand_user_path
+from .paths import NAME_ENDS, HomeScrubber, expand_user_path
 from .scan import file_set
 
 SCHEMA = "skill-hall/ui-bundle@0"
@@ -240,7 +240,7 @@ def _release_signals(held) -> None:
         pass
 
 
-def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path, publish: bool = True,
+def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: bool = True,
                  notes: list[str] | None = None) -> dict[str, dict]:
     """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
     manifest.json, written last, holds it under "files", with this tool's schema.
@@ -277,15 +277,15 @@ def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path, publish: boo
         holding = [r for r in roots if r == folder or r in folder.parents]
         return max(holding, key=lambda r: len(r.parts)) if holding else None
 
-    catalog = _withhold(catalog, {i["id"] for i in catalog["instances"]
-                                  if not _inside(real(i["path"]) / "SKILL.md", real(i["path"]))})
+    folders = catalog.folders
+    catalog = _withhold(catalog, {i for i, folder in folders.items() if not _inside(folder / "SKILL.md", folder)})
     by_id = {i["id"]: i for i in catalog["instances"]}
     public = _public_catalog(catalog, scrub)
     public_path = {i["id"]: i["path"] for i in public["instances"]}
     texts: dict[str, dict] = {}
     files: dict[str, dict] = {}
     for inst in catalog["instances"]:
-        folder = real(inst["path"])
+        folder = folders[inst["id"]]
         texts[inst["id"]] = _text(folder, scrub, write)
         files[inst["id"]] = _files(folder, cfg.ignore, git_root(folder), scrub)
 
@@ -299,7 +299,7 @@ def write_bundle(catalog: dict, cfg: Config, home: Path, out: Path, publish: boo
             if variant["reference"]:
                 continue
             other = by_id[variant["instances"][0]]
-            a, b = real(ref_inst["path"]), real(other["path"])
+            a, b = folders[ref_inst["id"]], folders[other["id"]]
             body = _diff(a, git_root(a), b, git_root(b), cfg.ignore, scrub)
             body.update({"skill": skill["name"],
                          "reference": {"variant": ref["variant"], "instance": ref_inst["id"],
@@ -423,26 +423,62 @@ COMMON_TOP_FOLDERS = frozenset(SYSTEM_FOLDERS + (
     "Applications", "Library", "System", "Users", "Volumes", "private"))
 
 
+WORD_ENDS = "\"'`()<>[]{}|,;=&!*?#"  # besides a space, what ends the word a path in a text could be the rest of
+
+
+def _path_may_start(text: str, at: int) -> bool:
+    """Whether a path can start at this place of a text, and is not the rest of a longer path or of a web address.
+    After a space, a quote, a bracket and the like it can, and after a colon (host:/x), a flag (-I/x) and file://."""
+    start = at
+    while start > 0 and at - start < 512 and not text[start - 1].isspace() and text[start - 1] not in WORD_ENDS:
+        start -= 1
+    before = text[start:at]
+    if not before or before.endswith(":") or re.fullmatch(r"file://[\w.\-]*", before):
+        return True
+    if before.startswith("-"):
+        return "/" not in before
+    return re.search(r"\\[nrt]\Z", before) is not None or re.search(r"[A-Za-z0-9./~]", before) is None
+
+
 class ExportScrubber(HomeScrubber):
-    """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>, wherever
-    either appears in a text. Only paths the catalog holds as paths are replaced: free text that merely starts with
-    a slash (a description such as "/deploy runs it") is kept as written."""
+    """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>. Only paths
+    the catalog holds as paths are replaced: free text that merely starts with a slash (a description such as
+    "/deploy runs it") is kept as written, and so is a longer path or a web address that holds a labelled path."""
 
     def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
         self.home = home
         self.withhold_links = withhold_links
         self.unlabelled: set[str] = set()  # paths outside home, on this machine, left as written (publish only)
-        labelled = sorted(enumerate(external, 1), key=lambda pair: len(pair[1]), reverse=True)
-        self._external = [(re.compile(re.escape(path) + r"(?![\w\-]|\.[\w\-])"), f"<external-{n}>")
-                          for n, path in labelled]
+        self._labels = {path: f"<external-{n}>" for n, path in enumerate(external, 1)}
+        self._longest_first = sorted(self._labels, key=len, reverse=True)
+        # One pass over a text, the longest path first, so that no replacement hides another path from its label.
+        every = sorted({*self._labels, *self._names}, key=len, reverse=True)
+        self._any = re.compile(f"(?:{'|'.join(map(re.escape, every))}){NAME_ENDS}") if every else None
+
+    def path(self, value: Path | str | None) -> str | None:
+        """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path further
+        in (a backup that mirrors it) is ~ as well."""
+        value = super().path(value)
+        for folder in self._longest_first if value and value.startswith("/") else ():
+            if value == folder or value.startswith(folder + "/"):
+                return self._labels[folder] + super().text(value[len(folder):])
+        return value
 
     def place(self, value: str) -> str:
-        """value with the home folder and every labelled folder rewritten, and nothing noted as published."""
-        value = super().text(value)
-        for pattern, label in self._external:
-            value = pattern.sub(label, value)
-        return value
+        """Free text with the home folder and every labelled folder rewritten, and nothing noted as published."""
+        out, done, at = [], 0, 0
+        while self._any is not None and (match := self._any.search(value, at)):
+            begin, new = match.start(), self._labels.get(match.group())
+            if new is None or not _path_may_start(value, begin):  # the home path, or a label's inside a longer path
+                new = "~"
+                match = next((m for p in self._patterns if (m := p.match(value, begin))), None)
+            if match is None:
+                at = begin + 1
+            else:
+                out += [value[done:begin], new]
+                done = at = match.end()
+        return "".join([*out, value[done:]])
 
     def text(self, value: str) -> str:
         value = self.place(value)
@@ -459,7 +495,7 @@ def _outside(value, home: HomeScrubber) -> str | None:
     """A catalog path outside the home folder, without a trailing slash; None for any other value."""
     if not isinstance(value, str):
         return None
-    value = HomeScrubber.text(home, value).rstrip("/")
+    value = HomeScrubber.path(home, value).rstrip("/")
     return value if value.startswith("/") else None
 
 
@@ -527,25 +563,16 @@ def _behind_links(path: str, walked: list[str], may_show, home: Path) -> str:
         return path
     start = max(starts, key=len)
 
-    def on_disk(folder: str, name: str) -> str:
-        """Where a name of the catalog is. The catalog writes ~ for the home folder's path inside a longer path too."""
-        place = os.path.join(folder, name)
-        if os.path.lexists(place) or "~" not in name:
-            return place
-        return os.path.join(folder, name.replace("~", str(home)))
-
     here = str(expand_user_path(start, home) or "/")
-    here = here if os.path.lexists(here) else here.replace("~", str(home))
     shown: list[str] = []
     linked = lost = False
     for name in path[len(start) + 1:].split("/"):
-        folder, here = os.path.realpath(here), on_disk(here, name)
-        place = os.path.join(folder, name)
+        place, here = os.path.join(os.path.realpath(here), name), os.path.join(here, name)
         if not lost and (not linked or may_show(place)):
             shown.append(name)
         elif shown[-1:] != ["..."]:
             shown.append("...")
-        linked = linked or os.path.realpath(here) != on_disk(folder, name)
+        linked = linked or os.path.islink(here)
         # A name that is not UTF-8 reads differently in the catalog, and may read like another's: show no more.
         lost = lost or "\ufffd" in name or not os.path.lexists(here)
     return "/".join([start, *shown])
@@ -563,7 +590,7 @@ def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
         copies = {i.get("path") for i in public.get("instances", [])}
 
         def may_show(place: str) -> bool:
-            place = HomeScrubber.text(scrub, place)
+            place = HomeScrubber.path(scrub, place)
             if place.startswith("~/"):
                 return True
             return place not in labels and (place in copies or _is_under(place, configured) or _is_under(place, copies))
@@ -575,9 +602,25 @@ def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
                 holder[key] = list(dict.fromkeys(_behind_links(p, walked, may_show, scrub.home) for p in holder[key]))
     for source in public.get("sources", []):
         git = source.get("git")
-        if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.text(git["root"]).startswith("<external-"):
+        if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.path(git["root"]).startswith("<external-"):
             git["head"] = None
-    return scrub.scrub(public)
+    shown = scrub.scrub(public)
+    for (holder, key), (target, _) in zip(_path_fields(public), _path_fields(shown)):
+        value = holder[key]
+        target[key] = [scrub.path(p) for p in value] if isinstance(value, list) else scrub.path(value)
+    return shown
+
+
+def _path_fields(catalog: dict):
+    """(holder, key) of every field of the catalog that holds a path, or a list of them: matched whole, not as text."""
+    holders = [(catalog.get("config"), "path")]
+    for source in catalog.get("sources", []):
+        holders += [(source, "path"), (source.get("git"), "root")]
+    holders += [(folder, "path") for tool in catalog.get("agent_tools", []) for folder in tool.get("folders", [])]
+    for inst in catalog.get("instances", []):
+        holders += [(inst, "path"), (inst, "seen_at"), *((r, "via") for r in inst.get("reached_by", []))]
+    holders += [(finding, "paths") for finding in catalog.get("findings", [])]
+    return [(holder, key) for holder, key in holders if holder and key in holder]
 
 
 def _text(folder: Path, scrub: HomeScrubber, write) -> dict:
@@ -651,13 +694,13 @@ def _link_text(path: Path, folder: Path, scrub: ExportScrubber) -> str:
     is withheld, since it would publish a path the export names nowhere else."""
     raw = os.readlink(path)
     if not scrub.withhold_links:
-        return f"link to {scrub.place(raw)}\n"
+        return f"link to {scrub.path(raw)}\n"
     lands, root = _leads_to(path, raw), os.path.realpath(folder)
     if lands == root or lands.startswith(root + "/"):
         here = os.path.realpath(os.path.dirname(path))
         shown = raw if _stays_inside(here, raw, root) else os.path.relpath(lands, here)
     else:
-        shown = scrub.place(lands)
+        shown = scrub.path(lands)
         if not re.fullmatch(r"(?:~|<external-\d+>)(?:/.*)?", shown, re.DOTALL):  # not "~ old/x", a folder beside home
             shown = "a path outside the home folder (withheld)"
     return f"link to {shown}\n"

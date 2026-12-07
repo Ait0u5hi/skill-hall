@@ -227,9 +227,10 @@ file over 50 MB; a `SKILL.md` over 50 MB. The run carries on past each one.
 ## Paths and privacy
 
 Every path the catalog writes is home-relative (`~/...`). The home path is also rewritten inside
-free text, such as a description or a message, both as given and as its real path. A folder whose
-name only starts with the home path (`<home>2`, `<home>.bak`) is a different folder and is written
-as it is, and so is any path outside the home folder. Bytes in a file or folder name that are not
+free text, such as a description or a message, both as given and as its real path. A path is compared
+whole: a folder whose name only starts with the home path (`<home>2`, `<home>.bak`, `<home> old`) is a
+different folder and is written as it is, and so is any path outside the home folder, also one that
+holds the home path further in (a backup that mirrors it). Bytes in a file or folder name that are not
 UTF-8 are shown as U+FFFD, and so is half of a UTF-16 pair given by an escape in front matter or in
 the configuration. Windows paths are not handled in this version.
 

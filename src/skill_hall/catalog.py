@@ -56,7 +56,16 @@ def _depth_ok(spec: FolderSpec, found: Found) -> bool:
     return True
 
 
-def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> dict:
+class Catalog(dict):
+    """The catalog as it is written, all text, and beside it the folder each instance id was read from. The text is for
+    showing: it cannot always be turned back into a path (a name that is not UTF-8)."""
+
+    def __init__(self, data: dict, folders: dict[str, Path]) -> None:
+        super().__init__(data)
+        self.folders = folders
+
+
+def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catalog:
     now = now or datetime.now(timezone.utc)
     scrub = HomeScrubber(home)
     walks: dict[Path, Walk] = {}
@@ -262,7 +271,7 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> dict:
             "check": "fail" if check_failures else "pass",
         },
     }
-    return _paths_to_text(catalog, scrub)
+    return Catalog(_paths_to_text(catalog, scrub), {i.id: i.real for i in ordered})
 
 
 def _git_root_for(real: Path, roots: list[Path]) -> Path | None:
