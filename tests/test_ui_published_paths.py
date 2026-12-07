@@ -1,0 +1,301 @@
+"""What `skill-hall site` publishes of the places skills live in, one kind of place per test.
+
+An export names the home folder as ~ and every folder outside it that the catalog holds as a path as a numbered
+label (<external-N>). test_ui_bundle.py checks this for configured sources that sit next to each other. The tests
+here cover the other places a path can come from: a repository root above the source, a configuration file kept
+outside the home folder, a copy reached through a link, an agent tool's folder that holds no skill, a folder whose
+name only starts like a labelled one, and the target of a link. Two more classes cover what must not be read at
+all: the parse error of a SKILL.md linked from outside its folder, and files behind a folder that became a link.
+Each test runs the command on a throwaway home whose parent folder stands for "outside the home folder", and fails
+if that parent's path reaches any file written.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import unittest
+from pathlib import Path
+
+from catalog_fixtures import Home
+
+LABEL = r"<external-\d+>"
+SKILL = "---\nname: {name}\ndescription: d\n---\n\n{body}"
+
+
+def write_skill(folder: Path, name: str = "alpha", body: str = "Body.\n") -> Path:
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(SKILL.format(name=name, body=body), encoding="utf-8")
+    return folder
+
+
+class Published(unittest.TestCase):
+    def export(self, h: Home, *args: str) -> Path:
+        """Run `site` and check that no file written holds the path of the folder above the home folder."""
+        out = h.root / "site"
+        done = h.run("site", *args, "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            data = path.read_bytes()
+            for spelling in {str(h.root), os.path.realpath(h.root)}:  # as given, and with links resolved
+                self.assertNotIn(spelling.encode(), data, str(path.relative_to(out)))
+        return out
+
+    @staticmethod
+    def catalog(out: Path) -> dict:
+        return json.loads((out / "catalog.json").read_text(encoding="utf-8"))
+
+    @staticmethod
+    def bundle(out: Path) -> dict:
+        return json.loads((out / "bundle.json").read_text(encoding="utf-8"))
+
+    def text_of(self, out: Path, inst: dict) -> str:
+        entry = self.bundle(out)["texts"][inst["id"]]
+        self.assertIsNotNone(entry["file"], "the copy's SKILL.md was not read")
+        return (out / entry["file"]).read_text(encoding="utf-8")
+
+    def diff_lines(self, out: Path, name: str, rel: str) -> list[str]:
+        (meta,) = self.bundle(out)["diffs"][name].values()
+        diff = json.loads((out / meta["file"]).read_text(encoding="utf-8"))
+        (entry,) = [f for f in diff["files"] if f["path"] == rel]
+        return entry["lines"]
+
+
+class Places(Published):
+    def test_a_repository_root_above_the_source_folder_is_labelled_and_loses_its_commit_id(self):
+        h = Home(self)
+        repo = h.root / "work" / "repo"
+        source = repo / "pkg" / "team" / "skills"  # two levels below the root: the source's parent is not the root
+        write_skill(source / "alpha", body=f"The rules are in {repo}/RULES.md.\n")
+        h.git(repo, "init", "-q")
+        h.git(repo, "add", "-A")
+        h.git(repo, "commit", "-q", "-m", "skills")
+        head = h.git(repo, "rev-parse", "HEAD")
+        h.config({"sources": [str(source)]})
+
+        out = self.export(h)
+        catalog = self.catalog(out)
+        (src,) = catalog["sources"]
+        self.assertRegex(src["git"]["root"], f"^{LABEL}$")
+        self.assertRegex(src["path"], f"^{LABEL}$")
+        self.assertIsNone(src["git"]["head"])
+        for path in out.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(head.encode(), path.read_bytes(), str(path.relative_to(out)))
+        (inst,) = catalog["instances"]
+        self.assertEqual(inst["path"], f"{src['path']}/alpha")
+        self.assertIn(f"The rules are in {src['git']['root']}/RULES.md.", self.text_of(out, inst))
+
+    def test_a_configuration_file_outside_the_home_folder_is_labelled(self):
+        h = Home(self)
+        h.skill("src", "alpha")
+        config = h.root / "shared-settings" / "config.yaml"
+        config.parent.mkdir()
+        config.write_text(json.dumps({"sources": ["~/src"]}), encoding="utf-8")  # JSON is valid YAML
+
+        out = self.export(h, "--config", str(config))
+        catalog = self.catalog(out)
+        self.assertRegex(catalog["config"]["path"], f"^{LABEL}/config\\.yaml$")
+        self.assertTrue(catalog["config"]["found"])
+        self.assertEqual([i["path"] for i in catalog["instances"]], ["~/src/alpha"])
+
+    def test_a_copy_reached_through_a_link_is_labelled_by_the_folder_that_holds_it(self):
+        h = Home(self)
+        kept = write_skill(h.root / "elsewhere" / "kept" / "alpha", body="Kept outside the home folder.\n")
+        h.link("src/alpha", kept)  # the source is under the home folder; the copy itself is not
+        h.config({"sources": ["~/src"]})
+
+        out = self.export(h)
+        (inst,) = self.catalog(out)["instances"]
+        self.assertRegex(inst["path"], f"^{LABEL}/alpha$")
+        self.assertEqual(inst["seen_at"], ["~/src/alpha"])
+        self.assertIn("Kept outside the home folder.", self.text_of(out, inst))
+        files = self.bundle(out)["files"][inst["id"]]
+        self.assertEqual([item["path"] for item in files["items"]], ["SKILL.md"])
+
+    def test_an_agent_tools_folder_outside_the_home_folder_is_labelled_though_it_holds_no_skill(self):
+        h = Home(self)
+        h.skill("src", "alpha")
+        tool_folder = h.root / "tools" / "codex" / "skills"
+        tool_folder.mkdir(parents=True)
+        h.config({"sources": ["~/src"], "agents": {"codex": {"folders": [str(tool_folder)]}}})
+
+        out = self.export(h)
+        (codex,) = [t for t in self.catalog(out)["agent_tools"] if t["id"] == "codex"]
+        (folder,) = codex["folders"]
+        self.assertRegex(folder["path"], f"^{LABEL}$")
+        self.assertTrue(folder["exists"])
+
+    def test_a_folder_whose_name_starts_like_a_labelled_one_is_another_folder(self):
+        h = Home(self)
+        ext = h.root / "ext"
+        source = ext / "skills"
+        write_skill(source / "alpha", body=(f"Old notes: {ext}/skills-old/notes.md\n"
+                                             f"Backup: {ext}/skills.bak/notes.md\n"
+                                             f"Second copy: {ext}/skills2/notes.md\n"
+                                             f"This skill: {source}/alpha/run.sh\n"
+                                             f"All of them are in {source}.\n"))
+        h.config({"sources": [str(source)]})
+
+        out = self.export(h)
+        catalog = self.catalog(out)
+        label = catalog["sources"][0]["path"]
+        self.assertRegex(label, f"^{LABEL}$")
+        (inst,) = catalog["instances"]
+        text = self.text_of(out, inst)
+        self.assertIn(f"This skill: {label}/alpha/run.sh\n", text)
+        self.assertIn(f"All of them are in {label}.\n", text)
+        parent = re.search(f"Old notes: ({LABEL})/skills-old/notes\\.md\n", text)
+        self.assertIsNotNone(parent, text)
+        self.assertIn(f"Backup: {parent.group(1)}/skills.bak/notes.md\n", text)
+        self.assertIn(f"Second copy: {parent.group(1)}/skills2/notes.md\n", text)
+
+
+class LinkTargets(Published):
+    """A link that leads out of the skill's folder is never read through; what a diff shows of its target depends on
+    where the target lies."""
+
+    def copies(self, h: Home, ext: Path) -> tuple[Path, Path]:
+        reference = write_skill(ext / "team" / "skills" / "alpha", body="Body.\n")
+        fork = write_skill(ext / "forks" / "skills" / "alpha", body="Body, changed.\n")
+        h.config({"sources": [str(reference.parent), str(fork.parent)]})
+        return reference, fork
+
+    def test_a_target_inside_a_labelled_folder_is_shown_under_its_label(self):
+        h = Home(self)
+        ext = h.root / "ext"
+        _, fork = self.copies(h, ext)
+        shared = ext / "team" / "shared.md"  # in the parent folder of a source, which the export labels
+        shared.write_text("PRIVATE-SHARED\n", encoding="utf-8")
+        os.symlink(shared, fork / "ref.md")
+
+        out = self.export(h)
+        lines = self.diff_lines(out, "alpha", "ref.md")
+        (added,) = [line for line in lines if line.startswith("+link to ")]
+        self.assertRegex(added, f"^\\+link to {LABEL}/shared\\.md$")
+        for path in out.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"PRIVATE-SHARED", path.read_bytes(), str(path.relative_to(out)))
+
+    def test_a_target_under_the_home_folder_is_shown_with_a_tilde(self):
+        h = Home(self)
+        _, fork = self.copies(h, h.root / "ext")
+        notes = h.home / "notes" / "plan.md"
+        notes.parent.mkdir()
+        notes.write_text("PRIVATE-PLAN\n", encoding="utf-8")
+        os.symlink(notes, fork / "ref.md")
+
+        out = self.export(h)
+        lines = self.diff_lines(out, "alpha", "ref.md")
+        self.assertIn("+link to ~/notes/plan.md", lines)
+        for path in out.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"PRIVATE-PLAN", path.read_bytes(), str(path.relative_to(out)))
+
+    def test_an_absolute_target_under_no_labelled_folder_is_withheld(self):
+        h = Home(self)
+        _, fork = self.copies(h, h.root / "ext")
+        target = h.root / "clients" / "customer-7c1e" / "plan.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("PRIVATE-PLAN\n", encoding="utf-8")
+        os.symlink(target, fork / "ref.md")
+
+        out = self.export(h)
+        lines = self.diff_lines(out, "alpha", "ref.md")
+        self.assertIn("+link to a path outside the home folder (withheld)", lines)
+        for path in out.rglob("*"):
+            if path.is_file():
+                data = path.read_bytes()
+                self.assertNotIn(b"customer-7c1e", data, str(path.relative_to(out)))
+                self.assertNotIn(b"PRIVATE-PLAN", data, str(path.relative_to(out)))
+
+
+class WithheldErrors(Published):
+    """A parse error can quote the file it comes from, so the error of a SKILL.md linked from outside is withheld."""
+
+    def test_a_parse_error_that_quotes_a_file_outside_the_folder_is_not_published(self):
+        h = Home(self)
+        h.skill("src", "alpha")
+        private = h.home / "private"
+        private.mkdir()
+        # YAML's error for a tag it cannot build names the tag, which here is text of the private file.
+        (private / "note.md").write_text("---\nname: pulled\ndescription: d\nkind: !PRIVATE-TAG-7f3a value\n---\n\n"
+                                         "Body.\n", encoding="utf-8")
+        (h.home / "src" / "pulled").mkdir()
+        os.symlink("../../private/note.md", h.home / "src" / "pulled" / "SKILL.md")
+        h.config({"sources": ["~/src"]})
+        done, plain = h.catalog()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("PRIVATE-TAG-7f3a", json.dumps(plain), "the fixture no longer makes the parser quote the file")
+
+        out = self.export(h)
+        for path in out.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"PRIVATE-TAG-7f3a", path.read_bytes(), str(path.relative_to(out)))
+        catalog = self.catalog(out)
+        inst = next(i for i in catalog["instances"] if i["path"] == "~/src/pulled")
+        self.assertIn("outside the skill's folder", inst["parse_error"])
+        (finding,) = [f for f in catalog["findings"] if f["kind"] == "PARSE"]
+        self.assertEqual(finding["instances"], [inst["id"]])
+        self.assertIn("outside the skill's folder", finding["message"])
+
+
+class LinkedParents(Published):
+    """A file that git still lists below a folder since replaced by a link is reached through that link."""
+
+    def test_a_fork_whose_folder_became_a_link_shows_nothing_of_the_files_behind_it(self):
+        h = Home(self)
+        h.skill("repo/team", "alpha", files={"docs/notes.md": "reference notes\n"})
+        fork = h.skill("repo/forks", "alpha", body="Changed.\n", files={"docs/notes.md": "fork notes\n"})
+        h.git(h.home / "repo", "init", "-q")
+        h.git(h.home / "repo", "add", "-A")
+        h.git(h.home / "repo", "commit", "-q", "-m", "skills")
+        private = h.home / "private"
+        private.mkdir()
+        (private / "notes.md").write_text("PRIVATE-BEHIND-THE-LINK\n", encoding="utf-8")
+        (fork / "docs" / "notes.md").unlink()
+        (fork / "docs").rmdir()
+        os.symlink(private, fork / "docs")  # git's index still lists docs/notes.md
+        h.config({"sources": ["~/repo/team", "~/repo/forks"]})
+
+        out = self.export(h)
+        for path in out.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"PRIVATE-BEHIND-THE-LINK", path.read_bytes(), str(path.relative_to(out)))
+        lines = self.diff_lines(out, "alpha", "docs/notes.md")
+        self.assertEqual(lines, [], "no line of either side: one side cannot be read")
+        fork_inst = next(i for i in self.catalog(out)["instances"] if i["path"] == "~/repo/forks/alpha")
+        files = self.bundle(out)["files"][fork_inst["id"]]
+        listed = [item["path"] for item in files["items"]]
+        self.assertIn("SKILL.md", listed)
+        self.assertNotIn("docs/notes.md", listed)
+        self.assertEqual(files["total"], len(listed), "the count covers only the files that are listed")
+
+    def test_two_copies_with_equal_files_behind_their_links_are_not_reported_as_the_same(self):
+        h = Home(self)
+        # Bytes that are not text: such a file is compared by size and bytes, never line by line.
+        copies = [h.skill("repo/team", "alpha", files={"docs/data.bin": b"\xff\x00 reference"}),
+                  h.skill("repo/forks", "alpha", body="Changed.\n", files={"docs/data.bin": b"\xff\x00 fork"})]
+        h.git(h.home / "repo", "init", "-q")
+        h.git(h.home / "repo", "add", "-A")
+        h.git(h.home / "repo", "commit", "-q", "-m", "skills")
+        for n, copy in enumerate(copies):
+            private = h.home / f"private{n}"
+            private.mkdir()
+            (private / "data.bin").write_bytes(b"\xff\x00 the same private bytes")
+            (copy / "docs" / "data.bin").unlink()
+            (copy / "docs").rmdir()
+            os.symlink(private, copy / "docs")
+        h.config({"sources": ["~/repo/team", "~/repo/forks"]})
+
+        out = self.export(h)
+        (meta,) = self.bundle(out)["diffs"]["alpha"].values()
+        diff = json.loads((out / meta["file"]).read_text(encoding="utf-8"))
+        (entry,) = [f for f in diff["files"] if f["path"] == "docs/data.bin"]
+        self.assertNotEqual(entry["status"], "same", "saying so would compare two files outside the folders")
+        self.assertEqual(entry["lines"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
