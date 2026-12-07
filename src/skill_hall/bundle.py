@@ -455,47 +455,57 @@ class ExportScrubber(HomeScrubber):
         return value
 
 
-def _external_paths(catalog: dict, home: HomeScrubber) -> list[str]:
-    """The folders outside the home folder that the catalog's path fields name, in catalog order. Configured and
-    agent-tool folders and repository roots stand for what lies below them; any other path (a copy reached through
-    a link to somewhere else) is covered by its parent folder."""
-    anchors: list[str] = []
+def _outside(value, home: HomeScrubber) -> str | None:
+    """A catalog path outside the home folder, without a trailing slash; None for any other value."""
+    if not isinstance(value, str):
+        return None
+    value = HomeScrubber.text(home, value).rstrip("/")
+    return value if value.startswith("/") else None
 
-    def outside(value) -> str | None:
-        if not isinstance(value, str):
-            return None
-        value = home.text(value).rstrip("/")
-        return value if value.startswith("/") else None
 
-    def add(value) -> None:
-        if value and value not in anchors:
-            anchors.append(value)
+def _is_under(value: str, folders) -> bool:
+    return any(value.startswith(folder + "/") for folder in folders)
 
-    def covered(value: str) -> bool:
-        return any(value == a or value.startswith(a + "/") for a in anchors)
 
-    config_path = outside((catalog.get("config") or {}).get("path"))
-    add(config_path and os.path.dirname(config_path))
-    folders = [source.get("path") for source in catalog.get("sources", [])]
-    folders += [folder.get("path") for tool in catalog.get("agent_tools", []) for folder in tool.get("folders", [])]
+def _configured_folders(catalog: dict, home: HomeScrubber) -> list[str]:
+    """The folders outside the home folder that the user or an agent tool names: the configuration file's folder,
+    repository roots, the walked folders, and the parent of each. They stand for what lies below them."""
+    config_path = _outside((catalog.get("config") or {}).get("path"), home)
+    found = [config_path and os.path.dirname(config_path)]
     for source in catalog.get("sources", []):
-        add(outside((source.get("git") or {}).get("root")))
-    for folder in folders:
-        folder = outside(folder)
-        add(folder)
+        found.append(_outside((source.get("git") or {}).get("root"), home))
+    for folder in _walked_folders(catalog):
+        folder = _outside(folder, home)
         # Its parent too: a configured folder such as /srv/repo/skills sits in a repository (or project) whose
         # other files a known_forks reason or a skill's text may name, git or not.
-        add(folder and _project_folder(folder))
+        found += [folder, folder and _project_folder(folder)]
+    return [a for a in dict.fromkeys(found) if a and a != "/"]
+
+
+def _walked_folders(catalog: dict) -> list[str]:
+    folders = [source.get("path") for source in catalog.get("sources", [])]
+    folders += [folder.get("path") for tool in catalog.get("agent_tools", []) for folder in tool.get("folders", [])]
+    return [folder for folder in folders if isinstance(folder, str)]
+
+
+def _external_paths(catalog: dict, home: HomeScrubber) -> list[str]:
+    """Every folder outside the home folder that an export labels, in catalog order: the configured ones, then, for
+    each copy found elsewhere (through a link), the folder that holds it. Such a copy says nothing of the folders
+    around it, so each has its own folder labelled, also below another's; only a skill inside a listed skill's folder
+    is shown inside that one."""
+    configured = _configured_folders(catalog, home)
+    copies = {c for c in (_outside(i.get("path"), home) for i in catalog.get("instances", [])) if c}
     loose = []
     for inst in catalog.get("instances", []):
         loose += [inst.get("path"), *inst.get("seen_at", []), *(r.get("via") for r in inst.get("reached_by", []))]
     for finding in catalog.get("findings", []):
         loose += finding.get("paths") or []
+    anchors = list(configured)
     for value in loose:
-        value = outside(value)
-        if value and not covered(value):
-            add(_project_folder(value) or value)
-    return [a for a in anchors if a and a != "/"]
+        value = _outside(value, home)
+        if value and value not in configured and not _is_under(value, configured) and not _is_under(value, copies):
+            anchors.append(_project_folder(value) or value)
+    return [a for a in dict.fromkeys(anchors) if a and a != "/"]
 
 
 def _project_folder(path: str) -> str | None:
@@ -507,44 +517,62 @@ def _project_folder(path: str) -> str | None:
     return parent
 
 
-def _behind_links(path: str, walked: list[str], scrub: ExportScrubber) -> str:
+def _behind_links(path: str, walked: list[str], may_show, home: Path) -> str:
     """A path the walk reached, with "..." for each run of names behind a folder link that the export may not show.
 
     The walk starts at one of the walked folders. Up to and including the first link, every name is in that folder and
-    is shown. Behind it, a name is shown when its own place, links resolved, is below the home folder or below a
-    labelled folder, as that place would be shown anywhere else in the export."""
+    is shown. Behind it, a name is shown when may_show accepts its own place, links resolved."""
     starts = [w.rstrip("/") for w in walked if path.startswith(w.rstrip("/") + "/")]
     if not starts:
         return path
     start = max(starts, key=len)
-    here = str(expand_user_path(start, scrub.home) or start)
+
+    def on_disk(folder: str, name: str) -> str:
+        """Where a name of the catalog is. The catalog writes ~ for the home folder's path inside a longer path too."""
+        place = os.path.join(folder, name)
+        if os.path.lexists(place) or "~" not in name:
+            return place
+        return os.path.join(folder, name.replace("~", str(home)))
+
+    here = str(expand_user_path(start, home) or "/")
+    here = here if os.path.lexists(here) else here.replace("~", str(home))
     shown: list[str] = []
     linked = lost = False
     for name in path[len(start) + 1:].split("/"):
-        place = scrub.place(os.path.join(os.path.realpath(here), name))
-        if lost or (linked and not re.fullmatch(r"(?:~|<external-\d+>)/.+", place, re.DOTALL)):
-            if shown[-1:] != ["..."]:
-                shown.append("...")
-        else:
+        folder, here = os.path.realpath(here), on_disk(here, name)
+        place = os.path.join(folder, name)
+        if not lost and (not linked or may_show(place)):
             shown.append(name)
-        here = os.path.join(here, name)
-        linked = linked or os.path.islink(here)
-        lost = lost or not os.path.lexists(here)  # a name that is not UTF-8 reads differently here: show no more
+        elif shown[-1:] != ["..."]:
+            shown.append("...")
+        linked = linked or os.path.realpath(here) != on_disk(folder, name)
+        # A name that is not UTF-8 reads differently in the catalog, and may read like another's: show no more.
+        lost = lost or "\ufffd" in name or not os.path.lexists(here)
     return "/".join([start, *shown])
 
 
 def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
     """A copy of the catalog safe to publish: every folder outside the home folder as <external-N>, no commit id for a
-    repository outside it, and no name of a folder that only a link leads to."""
+    repository outside it, and the paths a copy or a problem was reached by as _behind_links shortens them. Behind a
+    link, a name is shown below the home folder, below a configured folder, and for a listed copy and what is in it."""
     public = copy.deepcopy(catalog)
     if scrub.withhold_links:
-        walked = [s["path"] for s in public.get("sources", [])]
-        walked += [folder["path"] for tool in public.get("agent_tools", []) for folder in tool.get("folders", [])]
+        walked = _walked_folders(public)
+        labels = set(_external_paths(public, scrub))
+        configured = _configured_folders(public, scrub)
+        copies = {i.get("path") for i in public.get("instances", [])}
+
+        def may_show(place: str) -> bool:
+            place = HomeScrubber.text(scrub, place)
+            if place.startswith("~/"):
+                return True
+            return place not in labels and (place in copies or _is_under(place, configured) or _is_under(place, copies))
+
         holders = [(i, "seen_at") for i in public.get("instances", [])]
         holders += [(f, "paths") for f in public.get("findings", [])]
         for holder, key in holders:
             if holder.get(key):  # two paths may read the same once shortened
-                holder[key] = list(dict.fromkeys(_behind_links(p, walked, scrub) for p in holder[key]))
+                holder[key] = list(dict.fromkeys(_behind_links(p, walked, may_show, scrub.home) for p in holder[key]))
     for source in public.get("sources", []):
         git = source.get("git")
         if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.text(git["root"]).startswith("<external-"):

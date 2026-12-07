@@ -321,6 +321,42 @@ class SourceLinks(Published):
                 self.assertEqual(len(seen), 1, seen)
                 self.assertRegex(seen[0], f"^{LABEL}/way/{'' if target.endswith('5e1a') else '[.]{3}/'}gamma$")
 
+    def test_another_skill_behind_the_link_makes_no_folder_public_whatever_its_name(self):
+        for other in ("beta", "zeta"):  # sorted before and after the folder that stays private
+            for below in ("deals-5e1a", "deals-5e1a/customer-7c1e-b/inner-deals-5e1a"):
+                with self.subTest(other=other, below=below):
+                    h = Home(self)
+                    source = self.outside(h)
+                    top = h.root / "customer-7c1e"
+                    write_skill(top / other, other)
+                    write_skill(top / below / "delta", "delta")
+                    os.symlink("../../../customer-7c1e", source / "way")
+                    seen, _ = self.seen(h, "delta", source)
+                    self.assertRegex(" ".join(seen), f"^{LABEL}/way/[.]{{3}}/delta$")
+                    seen, _ = self.seen(h, other, source)
+                    self.assertRegex(" ".join(seen), f"^{LABEL}/way/{other}$")
+
+    def test_a_skill_inside_a_listed_skill_is_shown_inside_it(self):
+        h = Home(self)
+        source = self.outside(h)
+        write_skill(h.root / "customer-7c1e" / "deals-5e1a" / "gamma" / "parts" / "inner", "inner")
+        os.symlink("../../../customer-7c1e", source / "way")
+        h.config({"sources": [str(source)]})
+        (inner,) = [i for i in self.catalog(self.export(h))["instances"] if i["name"] == "inner"]
+        self.assertRegex(inner["path"], f"^{LABEL}/gamma/parts/inner$")
+        self.assertRegex(" ".join(inner["seen_at"]), f"^{LABEL}/way/[.]{{3}}/gamma/parts/inner$")
+
+    def test_a_source_below_a_copy_of_the_home_path_keeps_its_names(self):
+        h = Home(self)
+        source = Path(f"{h.root}/mirror{h.home}/skills")
+        write_skill(source / "group" / "sub" / "alpha")
+        h.config({"sources": [str(source)]})
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (inst,) = self.catalog(out)["instances"]
+        self.assertRegex(" ".join(inst["seen_at"]), f"^{LABEL}/group/sub/alpha$")
+
     def test_a_source_under_the_home_folder_is_no_different(self):
         h = Home(self)
         self.outside(h)
@@ -364,6 +400,8 @@ class SourceLinks(Published):
             os.symlink(b"../../../customer-7c1e", os.fsencode(source) + b"/w\xff")
         except OSError:
             self.skipTest("this file system takes only UTF-8 names")
+        self.seen(h, "gamma", source)
+        (source / "w\ufffd").mkdir()  # a real folder of the name the catalog shows for the link
         self.seen(h, "gamma", source)
 
     def test_what_an_export_names_anyway_stays(self):
