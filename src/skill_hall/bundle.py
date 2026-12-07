@@ -570,24 +570,29 @@ def _leads_to(path: Path, raw: str) -> str:
     return os.path.realpath(target) if name in ("", ".", "..") else os.path.join(os.path.realpath(parent), name)
 
 
+def _stays_inside(here: str, raw: str, root: str) -> bool:
+    """Whether a target read from the folder `here` is inside `root` at every step before its last part, with .. and
+    linked folders resolved. A way that leaves and comes back (../../client/../x/alpha/a.md, or through a linked
+    folder that leads out) would name what it passes. An absolute target starts outside."""
+    if os.path.isabs(raw):
+        return False
+    parts = raw.split("/")
+    steps = (os.path.realpath(os.path.join(here, *parts[:n])) for n in range(1, len(parts)))
+    return all(step == root or step.startswith(root + "/") for step in steps)
+
+
 def _link_text(path: Path, folder: Path, scrub: ExportScrubber) -> str:
     """A link's target as a diff line: in full in the local view, and in an export by where it leads. Inside the
-    skill's folder it is shown as written; under the home folder or a labelled folder, as ~/... or under the label;
-    anywhere else it is withheld, since it would publish a path the export names nowhere else."""
+    skill's folder it is shown as written, or as the short relative path when the written one is absolute or leaves
+    the folder on the way; under the home folder or a labelled folder, as ~/... or under the label; anywhere else it
+    is withheld, since it would publish a path the export names nowhere else."""
     raw = os.readlink(path)
     if not scrub.withhold_links:
         return f"link to {scrub.place(raw)}\n"
     lands, root = _leads_to(path, raw), os.path.realpath(folder)
     if lands == root or lands.startswith(root + "/"):
         here = os.path.realpath(os.path.dirname(path))
-        parts = [] if os.path.isabs(raw) else raw.split("/")
-        depth = 0 if here == root else len(os.path.relpath(here, root).split("/"))
-        for part in parts:
-            depth += -1 if part == ".." else part not in ("", ".")
-            if depth < 0:
-                break
-        # As written only if it never leaves the folder: ../../client/../x/alpha/a.md would name what it passes.
-        shown = raw if parts and depth >= 0 else os.path.relpath(lands, here)
+        shown = raw if _stays_inside(here, raw, root) else os.path.relpath(lands, here)
     else:
         shown = scrub.place(lands)
         if not re.fullmatch(r"(?:~|<external-\d+>)(?:/.*)?", shown, re.DOTALL):  # not "~ old/x", a folder beside home

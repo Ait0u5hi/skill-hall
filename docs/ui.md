@@ -128,7 +128,8 @@ What goes into the files `site` writes (and `ui --as-published` serves):
 - Nothing read through a link that leads outside the skill's own folder: such a file is listed as
   a link and its text is withheld. What is shown of a link's target depends on where it leads, not
   on how it is written (relative or absolute, with `..` or through a linked folder): inside the
-  skill's own folder it is shown as written, under the home folder as `~/...`, under a labelled
+  skill's own folder it is shown as written (or as the short relative path, when the written one is
+  absolute or leaves the folder on the way), under the home folder as `~/...`, under a labelled
   folder (below) by its label, and anywhere else it is withheld. When SKILL.md itself is such a link,
   its description, front matter and any parse error text are withheld too (the description reads
   as empty, and the skill's page says why); the skill's name stays, since it is what the agent

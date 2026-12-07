@@ -256,6 +256,25 @@ class LinkTargets(Published):
         target = "../../../../customer-7c1e/../ext/forks/skills/alpha/missing.md"
         self.assertEqual(self.shown(h, fork, target), "missing.md")
 
+    def test_a_target_that_leaves_through_a_linked_folder_and_returns_names_nothing_on_the_way(self):
+        for link, target in (("../../../..", "way/ext/forks/skills/alpha/docs/missing.md"),
+                             ("../../../../customer-7c1e", "way/plans/../../ext/forks/skills/alpha/docs/missing.md"),
+                             ("../../../../customer-7c1e", "docs/../way/../ext/forks/skills/alpha/docs/missing.md")):
+            with self.subTest(target=target):
+                h = Home(self)
+                _, fork = self.copies(h, h.root / "ext")
+                (h.root / "customer-7c1e" / "plans").mkdir(parents=True)
+                (fork / "docs").mkdir()
+                os.symlink(link, fork / "way")
+                self.assertEqual(self.shown(h, fork, target), "docs/missing.md")
+
+    def test_a_target_through_a_linked_folder_that_stays_inside_is_shown_as_written(self):
+        h = Home(self)
+        _, fork = self.copies(h, h.root / "ext")
+        (fork / "docs").mkdir()
+        os.symlink("docs", fork / "hop")
+        self.assertEqual(self.shown(h, fork, "hop/../hop/missing.md"), "hop/../hop/missing.md")
+
 
 class WrittenPaths(Published):
     """`site` names an outside path it publishes as written. It finds the usual spellings, and nothing that is not one."""
