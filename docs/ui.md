@@ -126,8 +126,11 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   500 entries. A file that is binary, larger than 256 KB or longer than 2,000 lines on either side
   is compared by size, not line by line (a line diff's cost grows with the square of the length).
 - Nothing read through a link that leads outside the skill's own folder: such a file is listed as
-  a link (its target's path shown, or withheld when it is an absolute path outside the home folder
-  and outside every labelled folder) and its text is withheld. When SKILL.md itself is such a link,
+  a link and its text is withheld. What is shown of a link's target depends on where it leads, not
+  on how it is written (relative or absolute, with `..` or through a linked folder): inside the
+  skill's own folder it is shown as written (or as the short relative path, when the written one is
+  absolute or leaves the folder on the way), under the home folder as `~/...`, under a labelled
+  folder (below) by its label, and anywhere else it is withheld. When SKILL.md itself is such a link,
   its description, front matter and any parse error text are withheld too (the description reads
   as empty, and the skill's page says why); the skill's name stays, since it is what the agent
   tools list.
@@ -136,10 +139,14 @@ What goes into the files `site` writes (and `ui --as-published` serves):
 - A folder outside the home folder that the catalog names as a path (a configured source, an agent
   tool's folder, a repository root, the parent folder of each of these, and the folder holding any
   other copy) is replaced by a numbered label such as `<external-1>` in every file, so copies stay
-  told apart without their location. A repository outside the home folder has no commit id in the
-  export. Text that only starts with a slash (a description such as `/deploy runs it`) is kept as
+  told apart without their location. A common top-level folder that is only such a parent (`/opt`,
+  `/srv`, `/mnt`, `/Users` and the like) is not labelled; one with a name of its own (`/acme`) is.
+  A repository outside the home folder has no commit id in the export. Text that only starts with a slash (a description such as `/deploy runs it`) is kept as
   written, and so is an absolute path written inside a skill's own text that names none of these
-  folders.
+  folders. `site` warns about such paths when they exist on this machine (except under the system's
+  own folders: `/usr`, `/etc`, `/dev`, `/var` and the like), and still exits 0. The warning knows the
+  usual ways to write a path, not every way: no warning does not mean that no such path is published,
+  so read your skills' texts before you publish them.
 - `manifest.json`: this tool's schema and every file written, with its size and sha256. The server
   serves nothing else, and `site` recognises an earlier export by it.
 
