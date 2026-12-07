@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed 2026-12-01. Accepted when the maintainer merges the change that adds it.
+Proposed 2026-12-01. Amended 2026-12-07 with the first adapter (Claude Code), a cost record and a
+review of Claude Code's own telemetry (see "Review 2026-12-07" under Decision). Accepted when the
+maintainer merges the change that adds it.
 
 ## Context
 
@@ -103,11 +105,50 @@ Where events go and how they are written:
   skills, and the rest stay on the machine for the catalog's fork check.
 - Before an adapter ships, its test plants a unique token in the prompt and in the arguments and
   counts it in the log: the count must be zero.
+- The hook runs as `skill-hall usage hook <tool>` and exits 0 whatever its arguments or input:
+  Claude Code reads exit code 2 from a `PreToolUse` hook as "block this tool call", so a usage
+  error must never surface as one. It prints nothing, since the output of a
+  `UserPromptExpansion` hook becomes context the agent sees.
+- Claude Code's hook input carries no version, so its events have no `tool_version`. For a user
+  or project skill the hook hashes the `SKILL.md` it finds under `.claude/skills/<name>/`; for a
+  plugin's skill `skill_sha256` is `null`.
+
+**Review 2026-12-07: Claude Code's own telemetry.** Claude Code's OpenTelemetry export now has a
+`skill_activated` event with the skill's name and how it was triggered (`user-slash`,
+`claude-proactive`, `nested-skill`), and every `api_request` event names the skill active for the
+request (`skill.name`) next to its estimated cost, token counts and duration (monitoring-usage
+documentation, read 2026-12-07). Two limits keep the hook for usage: the event names a
+user-defined or third-party skill only as `custom_skill` unless `OTEL_LOG_TOOL_DETAILS=1`, which
+also exports full Bash commands and tool input; and an export only reaches a receiver that is
+running, where the hook writes to disk every time. The `api_request` event carries what no hook
+can see, the cost per skill, and names user-defined skills without that switch, so cost comes
+from there (option D for cost only), as a second record:
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"skill-cost/0"` |
+| `ts` | UTC time of the model call, to the second |
+| `skill` | `skill.name` as exported, or `null` when no skill was active; a redacted name stays as the agent tool's placeholder |
+| `plugin` | `plugin.name` as exported, or `null` |
+| `tool`, `model` | The agent tool and the model of the call |
+| `outcome`, `status_code` | `"ok"` for `api_request`, `"error"` with the HTTP status for `api_error` |
+| `cost_usd` | The agent tool's estimate; `null` when it gives none, never `0` |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `duration_ms` | As exported |
+| `session` | The session id, keyed-hashed as above, so cost and use join by session |
+
+`skill-hall usage collect` receives OTLP logs over HTTP with JSON bodies on 127.0.0.1 only and
+builds each record from the fields above; every other event and attribute is dropped before
+anything is written, including an `api_error`'s message. Its test plants a token in prompts, Bash
+commands, tool parameters, request ids and the session id and counts it on disk: zero. Records go
+to `$XDG_STATE_HOME/skill-hall/cost/<YYYY-MM>.jsonl`.
 
 ## What would change this
 
-- An agent tool's own export turns out to carry skill-use events with the same privacy (Claude
-  Code's is the first to check): read that export for that tool and drop its hook.
+- An agent tool's own export carries skill-use events with the same privacy (Claude Code's
+  `skill_activated` would, once it names user-defined skills without `OTEL_LOG_TOOL_DETAILS`):
+  read that export for that tool and drop its hook.
+- Claude Code attributes tool calls and tool errors to the active skill, as it does cost: add
+  them to the cost record, so the scorecard can report them per skill.
 - OpenTelemetry publishes attributes for skill use: rename the fields to match and keep the
   privacy rule.
 - One machine's file grows past what a monthly file handles: rotate by day or move to option C.
@@ -116,6 +157,9 @@ Where events go and how they are written:
 
 ## Sources
 
+- Claude Code monitoring documentation, https://code.claude.com/docs/en/monitoring-usage
+  (sections "Skill activated event", "API request event", "API error event" and "Cost counter"),
+  read 2026-12-07.
 - Claude Code hooks documentation, https://code.claude.com/docs/en/hooks (sections
   "UserPromptExpansion" and "Common input fields"), read 2026-12-01.
 - Uber, https://www.uber.com/us/en/blog/optimizing-ubers-agent-skills/, 2026-11-23.

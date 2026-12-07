@@ -1,8 +1,12 @@
-"""The skill-hall command line. Exit codes: 0 done, 1 `catalog --check` found a problem, 2 a usage error."""
+"""The skill-hall command line. Exit codes: 0 done, 1 `catalog --check` found a problem, 2 a usage error.
+
+`usage hook` always exits 0, whatever happens: a hook must never break an agent session.
+"""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import sys
@@ -11,10 +15,13 @@ from pathlib import Path
 from . import __version__
 from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundle
 from .catalog import build_catalog
+from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
+from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, write_scorecard
 from .server import LOOPBACK, UiServer, start_run_folder
+from .usage import TOOLS, claude_code_settings, cost_dir, run_hook, state_dir, usage_dir
 
 TRUST_LINE = "Runs on this machine; nothing is uploaded."
 
@@ -65,16 +72,60 @@ def _parser() -> argparse.ArgumentParser:
     )
     site.add_argument("--config", metavar="PATH", help=config_help)
     site.add_argument("--out", metavar="DIR", required=True, help="the folder to write")
+
+    usage = sub.add_parser(
+        "usage",
+        help="record which skills run (Claude Code hooks) and what model calls cost while they are active",
+        description="Record skill-use events on this machine: which skill ran, in which agent tool, and whether the "
+                    "agent chose it or a person typed it. Never prompt text, arguments, file contents or paths. "
+                    "Events go to $XDG_STATE_HOME/skill-hall/usage/. " + TRUST_LINE,
+    )
+    usage_sub = usage.add_subparsers(dest="usage_command", metavar="ACTION")
+    hook = usage_sub.add_parser("hook", help="the hook an agent tool runs; reads its input on stdin, prints nothing",
+                                description="Run by the agent tool, not by hand: reads one hook input on stdin and "
+                                            "appends one event. Always exits 0 and prints nothing.")
+    hook.add_argument("tool", help="the agent tool: claude-code")
+    install = usage_sub.add_parser("install", help="print the hooks block to add to the agent tool's settings",
+                                   description="Print the hooks block to add to ~/.claude/settings.json. Nothing is "
+                                               "changed: copy it in yourself.")
+    install.add_argument("tool", help="the agent tool: claude-code")
+    collect = usage_sub.add_parser(
+        "collect",
+        help="receive Claude Code's telemetry on 127.0.0.1 and keep cost per skill",
+        description="Listen on 127.0.0.1 for Claude Code's OpenTelemetry log events (OTLP over HTTP, JSON) and keep, "
+                    "for each model call, the active skill, the cost, the token counts and the time. Everything else "
+                    "in the events is dropped before anything is written. Events go to "
+                    "$XDG_STATE_HOME/skill-hall/cost/. " + TRUST_LINE,
+    )
+    collect.add_argument("--port", type=int, default=4319, help="the port (default 4319; 0 picks a free one)")
+
+    card = sub.add_parser(
+        "scorecard",
+        help="one row per skill: runs, who chose it, sessions, projects and cost per run",
+        description="Build the catalog and join it with the usage and cost events on this machine: write "
+                    "scorecard.json and SCORECARD.md. A value nobody measured shows as -, never as zero. " + TRUST_LINE,
+    )
+    card.add_argument("--config", metavar="PATH", help=config_help)
+    card.add_argument("--out", metavar="DIR", help="output folder (default: $XDG_STATE_HOME/skill-hall/)")
+    card.add_argument("--days", type=int, default=30, help="how many days back to read (default 30)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw = sys.argv[1:] if argv is None else argv
+    if raw[:2] == ["usage", "hook"] and "-h" not in raw and "--help" not in raw:
+        # Before argparse: its usage errors exit 2, and Claude Code reads exit 2 from a PreToolUse hook as "block".
+        try:
+            run_hook(raw[2] if len(raw) > 2 else "", sys.stdin.read(), os.environ, _home())
+        except BaseException:  # noqa: BLE001 - whatever happens, the agent session goes on
+            pass
+        return 0
     parser = _parser()
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
-    return {"catalog": _catalog, "ui": _ui, "site": _site}[args.command](args)
+    return {"catalog": _catalog, "ui": _ui, "site": _site, "usage": _usage, "scorecard": _scorecard}[args.command](args)
 
 
 def _home() -> Path:
@@ -191,4 +242,76 @@ def _site(args: argparse.Namespace) -> int:
         print(f"skill-hall site: {note}", file=sys.stderr)
     print(f"skill-hall site: wrote {len(manifest)} files to {scrub.path(target)}. Serve the folder with any web "
           f"server and open index.html; the page uses hash addresses (#/skill/<name>).")
+    return 0
+
+
+def _usage(args: argparse.Namespace) -> int:
+    home = _home()
+    if args.usage_command == "hook":
+        run_hook(args.tool, sys.stdin.read(), os.environ, home)  # never raises, never prints
+        return 0
+    if args.usage_command is None:
+        print("skill-hall usage: choose hook, install or collect (see skill-hall usage --help)", file=sys.stderr)
+        return 2
+    if args.usage_command == "install":
+        if args.tool not in TOOLS:
+            print(f"skill-hall usage install: no adapter for {args.tool!r} yet; adapters: {', '.join(TOOLS)}",
+                  file=sys.stderr)
+            return 2
+        print("Add this to ~/.claude/settings.json (merge the \"hooks\" key if you already have one):")
+        print(json.dumps(claude_code_settings("skill-hall"), indent=2))
+        print("Each skill run then appends one line to "
+              f"{HomeScrubber(home).path(usage_dir(state_dir(os.environ, home)))}/. Never prompt text, arguments, "
+              "file contents or paths.")
+        return 0
+    return _collect(args, home)
+
+
+def _collect(args: argparse.Namespace, home: Path) -> int:
+    if not 0 <= args.port <= 65535:
+        print(f"skill-hall usage collect: --port {args.port} is not a port number", file=sys.stderr)
+        return 2
+    state = state_dir(os.environ, home)
+    try:
+        server = Collector(state, port=args.port)
+    except OSError as exc:
+        print(f"skill-hall usage collect: cannot listen on {LOOPBACK}:{args.port} ({exc.strerror or exc}); "
+              "try another --port", file=sys.stderr)
+        return 2
+    signal.signal(signal.SIGTERM, _stop)
+    print(f"skill-hall usage collect: listening on {LOOPBACK}:{server.port}. Start Claude Code with:")
+    for k, v in collect_environment(server.port).items():
+        print(f"  export {k}={v}")
+    print(f"Keeps the skill, model, cost, tokens and time of each model call in "
+          f"{HomeScrubber(home).path(cost_dir(state))}/; drops the rest. {TRUST_LINE} Ctrl-C stops it.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    print(f"skill-hall usage collect: kept {server.written} events")
+    return 0
+
+
+def _scorecard(args: argparse.Namespace) -> int:
+    if args.days < 1:
+        print(f"skill-hall scorecard: --days {args.days} must be 1 or more", file=sys.stderr)
+        return 2
+    home, scrub, cfg = _load(args)
+    if cfg is None:
+        return 2
+    catalog = build_catalog(cfg, home)
+    state = state_dir(os.environ, home)
+    card = scorecard_from_state(catalog, state, args.days)
+    out_dir = _user_path(args.out, home) if args.out else default_state_dir(os.environ, home)
+    try:
+        written = write_scorecard(card, out_dir)
+    except OSError as exc:
+        print(f"skill-hall: cannot write to {scrub.path(out_dir)}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    for line in scorecard_lines(card):
+        print(scrub.text(line))
+    for p in written:
+        print(f"wrote {scrub.path(p)}")
     return 0

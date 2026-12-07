@@ -22,8 +22,8 @@ PyYAML is the one dependency. To run from a clone instead, see Contributing belo
 
 ## Status
 
-Early development (0.1). The read-only skill catalog and its web view work today (below); the
-other commands are planned.
+Early development (0.1). The read-only skill catalog and its web view work today, and so do the
+usage log and the scorecard for Claude Code (below); lint, scan and with/without tests are planned.
 
 ## What works today
 
@@ -59,14 +59,29 @@ skill-hall site --out ./site   # static files for any web host
 - [docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md): running it (and reaching it from another machine through SSH), what
   each view shows, what keeps a hostile skill's text from running, and how it is tested.
 
+`skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person
+typed it, in which session and repository (both as keyed hashes), from a hook Claude Code runs. It
+never records prompt text, arguments, file contents or paths ([ADR 0005](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0005-usage-events.md)).
+`skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
+for each model call, the active skill, its estimated cost, tokens and time, dropping everything
+else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
+projects, weeks used and cost per run ([ADR 0013](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0013-scorecard.md)). A value nobody
+measured shows as -, never as zero.
+
+```
+skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json
+skill-hall usage collect               # optional: prints the four variables to start Claude Code with
+skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
+```
+
 ## Commands
 
 | Command | Status | What it does |
 |---|---|---|
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
-| `skill-hall usage` | Planned | Records which skill ran, in which agent tool, chosen by the agent or typed by a person; never prompt text |
-| `skill-hall scorecard` | Planned | One row per skill: usage, reach, cost per call, lint, scan and the latest with/without result |
+| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, and the cost of model calls while it was active; never prompt text |
+| `skill-hall scorecard` | Works today | One row per skill with usage, reach and cost per run; lint, scan and the latest with/without result to come |
 | `skill-hall eval` | Planned | Runs a skill's tasks with and without it, through caliper, with a pre-registered method |
 
 ## Design
@@ -76,7 +91,7 @@ skill-hall site --out ./site   # static files for any web host
 - [docs/adr/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/adr/): one decision record per part, each with criteria fixed before the
   options were scored: the tool and content split (0001), the skill format (0002), language and
   packaging (0003), the installer (0004), usage events (0005), with/without tests (0006), the
-  licence (0007), the web view's stack (0008) and its look (0009).
+  licence (0007), the web view's stack (0008), its look (0009), and the scorecard (0013).
 
 ## Contributing
 

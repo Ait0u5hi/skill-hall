@@ -52,6 +52,9 @@ smoke: venv
 	$(VENV)/bin/skill-hall catalog --help > /dev/null
 	$(VENV)/bin/skill-hall ui --help > /dev/null
 	$(VENV)/bin/skill-hall site --help > /dev/null
+	$(VENV)/bin/skill-hall usage --help > /dev/null
+	$(VENV)/bin/skill-hall scorecard --help > /dev/null
+	echo '{}' | $(VENV)/bin/skill-hall usage hook claude-code
 
 # The release files: a wheel and an sdist in dist/, built by the hash-pinned flit_core in .venv, with nothing
 # fetched. The release workflow (.github/workflows/release.yml) builds them this way and publishes what it built.

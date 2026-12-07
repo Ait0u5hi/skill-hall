@@ -3,6 +3,14 @@
 Each release, newest first. Versions follow semantic versioning; before 1.0 a minor version may
 change commands or file formats.
 
+## Unreleased
+
+- `skill-hall usage` for Claude Code: a hook that records which skill ran and whether the agent
+  chose it or a person typed it (never prompt text, arguments or paths), and an optional receiver
+  on 127.0.0.1 that keeps the cost, tokens and time of model calls per active skill.
+- `skill-hall scorecard`: one row per catalogued skill with runs, sessions, projects, weeks used
+  and cost per run, written to `scorecard.json` and `SCORECARD.md`.
+
 ## 0.1.0
 
 The first release, installable with `pipx install skill-hall` or `uv tool install skill-hall`.

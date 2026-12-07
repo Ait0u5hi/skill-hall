@@ -1,0 +1,136 @@
+"""`skill-hall scorecard`, run as a program in a throwaway home folder holding skills and event files.
+
+The events are written as the hook and the receiver write them (test_usage.py tests those); this file tests the join:
+one row per catalogued skill, cost shown as missing rather than zero, names the catalog does not know left out.
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from catalog_fixtures import Home
+
+
+def ago(days: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def use(skill: str, days: float, by: str = "model", session: str = "s1", project: str | None = "p1",
+        sha: str | None = None) -> dict:
+    e = {"schema": "skill-use/0", "ts": ago(days), "skill": skill, "skill_sha256": sha, "invoked_by": by,
+         "tool": "claude-code", "session": session}
+    if project:
+        e["project"] = project
+    return e
+
+
+def cost(skill: str | None, days: float, usd: float | None, outcome: str = "ok", **tokens) -> dict:
+    return {"schema": "skill-cost/0", "ts": ago(days), "skill": skill, "plugin": None, "tool": "claude-code",
+            "model": "m", "outcome": outcome, "status_code": None, "duration_ms": tokens.get("ms", 1000),
+            "cost_usd": usd, "input_tokens": tokens.get("i", 10), "output_tokens": tokens.get("o", 5),
+            "cache_read_tokens": 0, "cache_creation_tokens": 0, "session": "s1"}
+
+
+class Scorecard(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = Home(self)
+        for name in ("alpha", "beta", "gamma"):
+            self.h.skill(".claude/skills", name)
+        self.state = self.h.home / ".local" / "state" / "skill-hall"
+
+    def write(self, kind: str, events: list[dict], month: str = "2026-12") -> None:
+        folder = self.state / kind
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / f"{month}.jsonl").open("a", encoding="utf-8") as fh:
+            for e in events:
+                fh.write(json.dumps(e) + "\n")
+
+    def card(self, *args: str, code: int = 0) -> dict:
+        done = self.h.run("scorecard", "--out", str(self.h.out), *args)
+        self.assertEqual(done.returncode, code, done.stderr)
+        self.done = done
+        if code:
+            return {}
+        return json.loads((self.h.out / "scorecard.json").read_text(encoding="utf-8"))
+
+    def row(self, card: dict, name: str) -> dict:
+        return next(r for r in card["skills"] if r["name"] == name)
+
+    def test_usage_and_cost_join_per_skill(self):
+        self.write("usage", [use("alpha", 1), use("alpha", 2, by="user", session="s2"),
+                             use("alpha", 9, session="s3", project="p2", sha="a" * 64),
+                             use("my-plugin:beta", 1), use("not-a-skill", 1), "broken line"])
+        self.write("cost", [cost("alpha", 1, 0.30, i=100, o=10, ms=2000), cost("alpha", 2, 0.30),
+                            cost("alpha", 2, None, outcome="error"), cost(None, 1, 1.0),
+                            cost("third-party", 1, 0.2), cost("elsewhere", 1, 0.05)])
+        card = self.card()
+        alpha = self.row(card, "alpha")
+        self.assertEqual(alpha["runs"], 3)
+        self.assertEqual(alpha["invoked_by"], {"model": 2, "user": 1})
+        self.assertEqual((alpha["sessions"], alpha["projects"], alpha["versions_seen"]), (3, 2, 1))
+        self.assertGreaterEqual(alpha["weeks_used"], 2)
+        self.assertEqual(alpha["cost"]["requests"], 2)
+        self.assertEqual(alpha["cost"]["errors"], 1)
+        self.assertAlmostEqual(alpha["cost"]["cost_usd"], 0.6)
+        self.assertAlmostEqual(alpha["cost"]["cost_per_run_usd"], 0.2)
+        self.assertEqual(alpha["cost"]["model_time_ms"], 3000)
+        beta = self.row(card, "beta")
+        self.assertEqual(beta["runs"], 1, "a plugin prefix matches the catalogued name")
+        self.assertIsNone(beta["cost"], "no cost events: missing, never zero")
+        gamma = self.row(card, "gamma")
+        self.assertEqual(gamma["runs"], 0)
+        self.assertEqual(card["summary"], {"skills": 3, "used": 2, "unused": 1, "runs": 4})
+        self.assertEqual(card["sources"]["other_names"], 1)
+        self.assertNotIn("not-a-skill", json.dumps(card))
+        outside = card["outside_skills"]
+        self.assertAlmostEqual(outside["(no skill active)"]["cost_usd"], 1.0)
+        self.assertAlmostEqual(outside["(name withheld by the agent tool)"]["cost_usd"], 0.2)
+        self.assertAlmostEqual(outside["(skills not in the catalog)"]["cost_usd"], 0.05)
+        self.assertIsNone(alpha["lint"])
+        self.assertIsNone(alpha["with_without"])
+        self.assertEqual([r["name"] for r in card["skills"]], ["alpha", "beta", "gamma"])
+        md = (self.h.out / "SCORECARD.md").read_text(encoding="utf-8")
+        self.assertIn("| alpha | 3 | 2 / 1 |", md)
+        self.assertIn("$0.60", md)
+        self.assertIn("alpha", self.done.stdout)
+
+    def test_window_leaves_out_older_events(self):
+        self.write("usage", [use("alpha", 1), use("alpha", 40)])
+        self.write("cost", [cost("alpha", 40, 9.0)])
+        card = self.card("--days", "30")
+        alpha = self.row(card, "alpha")
+        self.assertEqual(alpha["runs"], 1)
+        self.assertIsNone(alpha["cost"])
+        self.assertIn("cost: not measured", self.done.stdout)
+        self.assertEqual(self.row(self.card("--days", "60"), "alpha")["runs"], 2)
+
+    def test_no_events_at_all(self):
+        card = self.card()
+        self.assertEqual(card["summary"]["unused"], 3)
+        self.assertTrue(all(r["cost"] is None for r in card["skills"]))
+        md = (self.h.out / "SCORECARD.md").read_text(encoding="utf-8")
+        self.assertIn("cost not measured", md)
+
+    def test_skill_names_are_escaped_in_markdown(self):
+        self.h.skill(".claude/skills", "pipe", frontmatter="name: a|b<i>\ndescription: d\n")
+        self.write("usage", [use("a|b<i>", 1)])
+        self.card()
+        md = (self.h.out / "SCORECARD.md").read_text(encoding="utf-8")
+        self.assertIn("a\\|b&lt;i&gt;", md)
+        self.assertNotIn("<i>", md)
+
+    def test_bad_days_is_a_usage_error(self):
+        self.card("--days", "0", code=2)
+
+    def test_output_never_names_the_home_folder(self):
+        self.write("usage", [use("alpha", 1)])
+        self.card()
+        for name in ("scorecard.json", "SCORECARD.md"):
+            self.assertNotIn(self.h.token, (self.h.out / name).read_text(encoding="utf-8"))
+        self.assertNotIn(self.h.token, self.done.stdout.replace(str(self.h.out), ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
