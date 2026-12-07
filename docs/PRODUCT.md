@@ -13,7 +13,7 @@ open tool we found does. The six parts:
 | Run a skill's tasks with and without it | **Adopt and extend** | caliper (which already runs each task k times), plus what its README does not offer: a placebo arm, 95% intervals and a blind pairwise judge (Uber's post also reports intervals and a noise band; the placebo arm is ours): [ADR 0006](adr/0006-with-without-eval.md). |
 | Usage log across agent tools | **Build** | Which skill ran, in which agent tool, chosen by the agent or typed by a person; never prompt text: [ADR 0005](adr/0005-usage-events.md). |
 | Catalog with fork checks | **Build** | Every skill from every source, with forks (one name, different content) and duplicate names in a tool's list. |
-| Per-skill scorecard | **Build** | One row per skill joining usage, reach, cost per call, lint, scan and the latest with/without result. |
+| Per-skill scorecard | **Build** | One row per skill joining usage, reach, cost per run, lint, scan and the latest with/without result: [ADR 0013](adr/0013-scorecard.md). |
 
 Not in scope: an installer of its own (beyond a small adapter for an agent tool no installer reaches), a registry or marketplace, a security scanner. skill-hall calls those.
 
@@ -50,8 +50,9 @@ with with/without results.
 2. `catalog`: every skill from every source (git repositories, folders, installer lockfiles),
    with forks, duplicate names in a tool's list, size in tokens, licence and origin. `--check`
    fails on an unregistered fork or a duplicate name.
-3. `scorecard`: one row per skill joining usage, reach, cost per call where the agent tool
-   reports a running cost total, lint result, scan result and the latest with/without result.
+3. `scorecard`: one row per skill joining usage, reach, cost per run where the agent tool
+   attributes cost to the active skill (Claude Code's telemetry does), lint result, scan result
+   and the latest with/without result ([ADR 0013](adr/0013-scorecard.md)).
 4. `eval`: drives caliper's with/without runs and adds the pre-registered parts of ADR 0006.
 5. A skill that searches the catalog and the scorecard (its name is still open: Vercel's CLI already ships a `find-skills` skill, and the catalog check would flag a second one).
 

@@ -52,6 +52,9 @@ smoke: venv
 	$(VENV)/bin/skill-hall catalog --help > /dev/null
 	$(VENV)/bin/skill-hall ui --help > /dev/null
 	$(VENV)/bin/skill-hall site --help > /dev/null
+	$(VENV)/bin/skill-hall usage --help > /dev/null
+	$(VENV)/bin/skill-hall scorecard --help > /dev/null
+	echo '{}' | $(VENV)/bin/skill-hall usage hook claude-code
 
 # End to end, kept out of `make ci`: Playwright drives Chromium against `skill-hall ui` and against the `site`
 # export served with no headers, on a fixture home that holds a hostile skill, with axe-core for accessibility.
