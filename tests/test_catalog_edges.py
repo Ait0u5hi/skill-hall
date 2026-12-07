@@ -182,6 +182,40 @@ class Walking(Base):
         self.assertEqual(sorted(alpha["seen_at"]), ["~/lib/_store/deep/tier/alpha", "~/lib/tier/alpha"])
         self.assertIn({"source": 1, "tier": "tier", "in_layout": True}, alpha["sources"])
 
+    def test_a_folder_link_that_leaves_a_skills_folder_is_not_walked(self):
+        self.h.skill("src", "alpha")
+        self.h.skill("src/alpha/parts", "inner")
+        self.h.skill("elsewhere/group", "marker")
+        for name, target in (("side", "../../elsewhere"), ("parts/up", "../../.."), ("top", "/"), ("ref.md", "/")):
+            os.symlink(target, self.h.home / "src" / "alpha" / name)
+        self.h.config({"sources": ["~/src"]})
+        try:
+            done, data = self.h.catalog(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.fail("the walk did not end within 60 s")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(i["path"] for i in data["instances"]), ["~/src/alpha", "~/src/alpha/parts/inner"])
+        self.assertEqual(findings(data, "UNREADABLE"), [])
+
+    def test_links_inside_a_skill_to_its_own_folders_and_to_another_skill_are_followed(self):
+        self.h.skill("src", "alpha")
+        self.h.skill("src/alpha/parts/group", "inner")
+        self.h.skill("elsewhere", "beta")
+        os.symlink("../elsewhere/beta", self.h.home / "src" / "beta")
+        os.symlink("parts/group", self.h.home / "src" / "alpha" / "own")
+        os.symlink("../../elsewhere/beta", self.h.home / "src" / "alpha" / "other")
+        self.h.config({"sources": ["~/src"]})
+        data = self.catalog()
+        self.assertIn("~/src/alpha/own/inner", instance_at(data, "src/alpha/parts/group/inner")["seen_at"])
+        self.assertEqual(sorted(instance_at(data, "elsewhere/beta")["seen_at"]), ["~/src/alpha/other", "~/src/beta"])
+
+    def test_a_link_beside_the_skills_of_a_source_is_still_followed(self):
+        self.h.skill("src", "alpha")
+        self.h.skill("elsewhere/group", "beta")
+        self.h.link("src/more", self.h.home / "elsewhere")
+        self.h.config({"sources": ["~/src"]})
+        self.assertIn("~/src/more/group/beta", instance_at(self.catalog(), "elsewhere/group/beta")["seen_at"])
+
 
 class Configuration(Base):
     def test_values_of_the_wrong_type_are_usage_errors(self):

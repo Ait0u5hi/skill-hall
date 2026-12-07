@@ -275,6 +275,18 @@ class LinkTargets(Published):
         os.symlink("docs", fork / "hop")
         self.assertEqual(self.shown(h, fork, "hop/../hop/missing.md"), "hop/../hop/missing.md")
 
+    def test_a_folder_link_that_leaves_the_skill_publishes_no_name_behind_it(self):
+        for target in ("../../../..", "../../../../customer-7c1e"):
+            with self.subTest(target=target):
+                h = Home(self)
+                _, fork = self.copies(h, h.root / "bigcorp-9d2f")
+                write_skill(h.root / "customer-7c1e" / "deals-5e1a" / "gamma", "gamma")
+                os.symlink(target, fork / "way")
+                out = self.export(h)
+                for path in (p for p in out.rglob("*") if p.is_file()):
+                    for name in (b"bigcorp-9d2f", b"deals-5e1a"):
+                        self.assertNotIn(name, path.read_bytes(), str(path.relative_to(out)))
+
 
 class WrittenPaths(Published):
     """`site` names an outside path it publishes as written. It finds the usual spellings, and nothing that is not one."""
