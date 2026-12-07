@@ -126,7 +126,12 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   500 entries. A file that is binary, larger than 256 KB or longer than 2,000 lines on either side
   is compared by size, not line by line (a line diff's cost grows with the square of the length).
 - No folder found behind a folder link that leads outside a skill's own folder, unless the link leads
-  to another skill, which is listed as any copy is: the catalog does not walk such links.
+  to another skill: the catalog does not walk such links. That skill is listed as any copy is, with
+  the files and skills in its folder.
+- The other paths a copy or a problem was reached by, up to the first folder link on the way. Behind a
+  link, a name is shown only when its place is below the home folder, below a configured folder or
+  its parent, or is a listed copy or in one; other names are left out and read `...`, as in
+  `<external-1>/more/.../alpha`. The `catalog` command and the local view keep the whole path.
 - Nothing read through a link that leads outside the skill's own folder: such a file is listed as
   a link and its text is withheld. What is shown of a link's target depends on where it leads, not
   on how it is written (relative or absolute, with `..` or through a linked folder): inside the
@@ -141,7 +146,9 @@ What goes into the files `site` writes (and `ui --as-published` serves):
 - A folder outside the home folder that the catalog names as a path (a configured source, an agent
   tool's folder, a repository root, the parent folder of each of these, and the folder holding any
   other copy) is replaced by a numbered label such as `<external-1>` in every file, so copies stay
-  told apart without their location. A common top-level folder that is only such a parent (`/opt`,
+  told apart without their location. Each copy found elsewhere has the folder that holds it labelled,
+  also when that lies below another copy's, so no copy names the folders between them; a skill inside
+  a listed skill's folder is shown inside it. A common top-level folder that is only such a parent (`/opt`,
   `/srv`, `/mnt`, `/Users` and the like) is not labelled; one with a name of its own (`/acme`) is.
   A repository outside the home folder has no commit id in the export. Text that only starts with a slash (a description such as `/deploy runs it`) is kept as
   written, and so is an absolute path written inside a skill's own text that names none of these
