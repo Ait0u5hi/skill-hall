@@ -129,8 +129,11 @@ that leads back to a folder above it. It looks inside each real folder once for 
 reaches it at. Where a plain path and a link reach a folder at the same depth, the plain path is
 walked, so the folder is recorded, and its tier read, at its own path. A link that reaches a folder
 at another depth is walked too, so a skill is recorded at every depth a path reaches it: a link at
-the depth where a source's layout puts skills makes the skill count. Each problem is reported once. Each folder is one instance, keyed by its real path, so one folder reached through several
-links is one instance with several `seen_at` paths.
+the depth where a source's layout puts skills makes the skill count. Inside a skill's folder, a link
+to a folder outside it is followed only when it leads to another skill; a shared folder, a folder
+further up or `/` behind such a link is not walked. Each problem is reported once. Each folder is
+one instance, keyed by its real path, so one folder reached through several links is one instance
+with several `seen_at` paths.
 
 An instance counts as a skill when an agent tool loads it, or when it sits where its source's layout
 puts skills. Only counted instances join `skills` and the FORK check. Anything else, such as a

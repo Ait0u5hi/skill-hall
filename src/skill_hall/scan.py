@@ -61,6 +61,10 @@ def walk_for_skills(root: Path) -> Walk:
     folder is recorded (and its tier read) at its own path; a link that reaches a folder at another depth is walked as
     well, so a skill is recorded at every depth a path reaches it. Links that fan out therefore cost at most one
     listing per real folder and depth. Walks stop MAX_DEPTH levels below root. Each problem is reported once.
+
+    Inside a skill's folder, a link to a folder outside it is followed only when it leads to another skill. Any other
+    place behind such a link (a shared folder, the folder above, /) is not part of the skill: walking it would
+    catalogue, and an export would name, folders the user never pointed at, and could take very long.
     """
     try:
         st = os.stat(root)
@@ -78,12 +82,14 @@ def walk_for_skills(root: Path) -> Walk:
             reported.add(where)
             walk.problems.append(Problem(path, reason))
 
-    level: list[tuple[Path, tuple[str, ...], bool]] = [(root, (os.path.realpath(root),), False)]
+    # Each entry: the path, the real folders on the way to it, whether it is a link, and the real path of the
+    # skill's folder it lies in (None outside every skill).
+    level: list[tuple[Path, tuple[str, ...], bool, str | None]] = [(root, (os.path.realpath(root),), False, None)]
     walked: set[tuple[str, int]] = set()
     depth = 0
     while level:
-        upcoming: list[tuple[Path, tuple[str, ...], bool]] = []
-        for folder, chain, _ in sorted(level, key=lambda entry: entry[2]):  # plain paths first; the sort is stable
+        upcoming: list[tuple[Path, tuple[str, ...], bool, str | None]] = []
+        for folder, chain, _, skill in sorted(level, key=lambda entry: entry[2]):  # plain paths first; the sort is stable
             if (chain[-1], depth) in walked:
                 continue
             walked.add((chain[-1], depth))
@@ -109,10 +115,15 @@ def walk_for_skills(root: Path) -> Walk:
                 if real in chain:
                     problem(child, where, "link loop: it leads back to a folder above it")
                     continue
-                if os.path.isfile(child / "SKILL.md"):
+                is_skill = os.path.isfile(child / "SKILL.md")
+                leaves = skill is not None and not real.startswith(skill + "/")
+                if leaves and not is_skill:
+                    continue
+                if is_skill:
                     walk.found.append(Found(child, Path(real), depth + 1))
                 if depth + 1 < MAX_DEPTH:
-                    upcoming.append((child, chain + (real,), os.path.islink(child)))
+                    inside = real if is_skill and (skill is None or leaves) else skill
+                    upcoming.append((child, chain + (real,), os.path.islink(child), inside))
         level = upcoming
         depth += 1
     walk.found.sort(key=lambda f: str(f.path))

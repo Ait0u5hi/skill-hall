@@ -125,6 +125,8 @@ What goes into the files `site` writes (and `ui --as-published` serves):
 - Each fork's diff against its reference, cut at 4,000 lines, and each copy's file list, cut at
   500 entries. A file that is binary, larger than 256 KB or longer than 2,000 lines on either side
   is compared by size, not line by line (a line diff's cost grows with the square of the length).
+- No folder found behind a folder link that leads outside a skill's own folder, unless the link leads
+  to another skill, which is listed as any copy is: the catalog does not walk such links.
 - Nothing read through a link that leads outside the skill's own folder: such a file is listed as
   a link and its text is withheld. What is shown of a link's target depends on where it leads, not
   on how it is written (relative or absolute, with `..` or through a linked folder): inside the
