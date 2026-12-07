@@ -270,19 +270,19 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
         holding = [r for r in roots if r == folder or r in folder.parents]
         return max(holding, key=lambda r: len(r.parts)) if holding else None
 
-    catalog = _withhold(catalog, {i for i, folder in folders.items() if not _inside(folder / "SKILL.md", folder)})
-    by_id = {i["id"]: i for i in catalog["instances"]}
-    public = _public_catalog(catalog, scrub)
-    public_path = {i["id"]: i["path"] for i in public["instances"]}
+    # as_found may hold the home path in its texts: everything written comes from `public`.
+    outside = {i for i, folder in folders.items() if not _inside(folder / "SKILL.md", folder)}
+    public = _public_catalog(_withhold(catalog.as_found, outside), scrub)
+    by_id = {i["id"]: i for i in public["instances"]}
     texts: dict[str, dict] = {}
     files: dict[str, dict] = {}
-    for inst in catalog["instances"]:
+    for inst in public["instances"]:
         folder = folders[inst["id"]]
         texts[inst["id"]] = _text(folder, scrub, write)
         files[inst["id"]] = _files(folder, cfg.ignore, git_root(folder), scrub)
 
     diffs: dict[str, dict] = {}
-    for skill in catalog["skills"]:
+    for skill in public["skills"]:
         if len(skill["variants"]) < 2:
             continue
         ref = next(v for v in skill["variants"] if v["reference"])
@@ -295,9 +295,9 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
             body = _diff(a, git_root(a), b, git_root(b), cfg.ignore, scrub)
             body.update({"skill": skill["name"],
                          "reference": {"variant": ref["variant"], "instance": ref_inst["id"],
-                                       "path": public_path[ref_inst["id"]]},
+                                       "path": ref_inst["path"]},
                          "copy": {"variant": variant["variant"], "instance": other["id"],
-                                  "path": public_path[other["id"]]}})
+                                  "path": other["path"]}})
             data = _json(body)
             key = "|".join((skill["name"], ref_inst["id"], other["id"]))
             rel = f"diffs/{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:32]}.json"

@@ -57,12 +57,16 @@ def _depth_ok(spec: FolderSpec, found: Found) -> bool:
 
 
 class Catalog(dict):
-    """The catalog as it is written, all text, and beside it the folder each instance id was read from and the top
-    folders of the sources' repositories. The text is for showing: it cannot always be turned back into a path (a name
-    that is not UTF-8)."""
+    """The catalog as it is written, all text, and beside it what an export is made from: as_found, the folder each
+    instance id was read from, and the top folders of the sources' repositories. The text is for showing: it cannot
+    always be turned back into a path (a name that is not UTF-8).
 
-    def __init__(self, data: dict, folders: dict[str, Path], git_roots: list[Path]) -> None:
+    as_found is the same catalog with its free texts (descriptions, reasons, messages) as their files hold them, the
+    home path included: an export must look for the folders it labels before that path is rewritten. Never write it."""
+
+    def __init__(self, data: dict, as_found: dict, folders: dict[str, Path], git_roots: list[Path]) -> None:
         super().__init__(data)
+        self.as_found = as_found
         self.folders = folders
         self.git_roots = git_roots
 
@@ -273,7 +277,8 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
             "check": "fail" if check_failures else "pass",
         },
     }
-    return Catalog(_paths_to_text(catalog, scrub), {i.id: i.real for i in ordered}, git_roots)
+    return Catalog(_paths_to_text(catalog, scrub.path, scrub.text), _paths_to_text(catalog, scrub.path, str),
+                   {i.id: i.real for i in ordered}, git_roots)
 
 
 def _git_root_for(real: Path, roots: list[Path]) -> Path | None:
@@ -330,14 +335,14 @@ def _clean(text: str) -> str:
     return whole.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
-def _paths_to_text(value, scrub: HomeScrubber):
-    """Every Path becomes home-relative text, and every string is scrubbed of the home path and made encodable."""
+def _paths_to_text(value, path, text):
+    """Every Path becomes text through `path`, every string goes through `text`, and both are made encodable."""
     if isinstance(value, Path):
-        return _clean(scrub.path(value))
+        return _clean(path(value))
     if isinstance(value, str):
-        return _clean(scrub.text(value))
+        return _clean(text(value))
     if isinstance(value, dict):
-        return {_clean(scrub.text(str(k))): _paths_to_text(v, scrub) for k, v in value.items()}
+        return {_clean(text(str(k))): _paths_to_text(v, path, text) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
-        return [_paths_to_text(v, scrub) for v in value]
+        return [_paths_to_text(v, path, text) for v in value]
     return value

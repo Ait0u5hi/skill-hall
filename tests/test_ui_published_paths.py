@@ -592,6 +592,57 @@ class WholePaths(Published):
         local, _ = self.views(h, source)
         self.assertEqual(local["path"], "~/src/p\ufffd")
 
+    def named(self, h: Home, source: Path, word: str, front: str = "description: d", forks: list | None = None) -> dict:
+        """An export of the skill alpha below source, with this front matter. No file written may hold word."""
+        (source / "alpha").mkdir(parents=True)
+        (source / "alpha" / "SKILL.md").write_text(f"---\nname: alpha\n{front}\n---\n\nBody.\n", encoding="utf-8")
+        config = {"sources": [str(source)]}
+        if forks:
+            h.skill("src", "alpha")
+            config = {"sources": ["~/src", str(source)], "known_forks": forks}
+        h.config(config)
+        out = self.export(h)
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(word.encode(), path.read_bytes(), str(path.relative_to(out)))
+        return self.catalog(out)
+
+    def test_a_text_of_the_catalog_that_names_a_labelled_folder_holds_its_label(self):
+        # The home path inside the folder's path, or at its start, must not keep the folder from its label.
+        places = {"mirror": lambda h: Path(f"{h.root}/bk-3d7a{h.home}/skills"),
+                  "mirror of the real home": lambda h: Path(f"{h.root}/bk-3d7a{os.path.realpath(h.home)}/skills"),
+                  "beside": lambda h: Path(f"{h.home} old/bk-3d7a/skills")}
+        for place, where in places.items():
+            for key in ("description", "workdir"):
+                with self.subTest(place=place, key=key):
+                    h = Home(self, linked_home="real" in place)
+                    source = where(h)
+                    front = f"{key}: Lives in {source}/alpha now."
+                    (inst,) = self.named(h, source, "bk-3d7a", front)["instances"]
+                    self.assertRegex(inst["frontmatter"][key], f"^Lives in {LABEL}/alpha now[.]$")
+                    if key == "description":
+                        self.assertEqual(inst["description"], inst["frontmatter"][key])
+            with self.subTest(place=place, key="known_forks"):
+                h = Home(self, linked_home="real" in place)
+                source = where(h)
+                forks = [{"path": f"{source}/alpha", "reason": f"the old copy in {source} stays"}]
+                (skill,) = self.named(h, source, "bk-3d7a", forks=forks)["skills"]
+                (fork,) = [f for v in skill["variants"] for f in v["registered_forks"]]
+                self.assertRegex(fork["reason"], f"^the old copy in {LABEL} stays$")
+
+    def test_a_skill_named_by_a_path_has_the_same_name_in_every_file(self):
+        h = Home(self)
+        source = Path(f"{h.root}/bk-3d7a{h.home}/skills")
+        for folder, body in ((h.home / "src" / "a", "Body.\n"), (source / "a", "Other.\n")):
+            write_skill(folder, f"{source}/x {h.home}/y", body)
+        h.config({"sources": ["~/src", str(source)]})
+        out = self.export(h)
+        (skill,) = self.catalog(out)["skills"]
+        self.assertRegex(skill["name"], f"^{LABEL}/x ~/y$")
+        (name,) = self.bundle(out)["diffs"]
+        (meta,) = self.bundle(out)["diffs"][name].values()
+        shown = json.loads((out / meta["file"]).read_text(encoding="utf-8"))["skill"]
+        self.assertEqual((name, shown), (skill["name"], skill["name"]))
+
     def test_a_longer_path_or_address_that_holds_a_labelled_folder_is_kept(self):
         scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme", "/srv/acme/skills"])
         addresses = ("https://example.com/srv/acme/setup", "http://localhost:80/srv/acme", "https://example.com/a/srv/acme")

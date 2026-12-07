@@ -155,9 +155,9 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   `/srv`, `/mnt`, `/Users` and the like) is not labelled; one with a name of its own (`/acme`) is.
   A repository outside the home folder has no commit id in the export. In a text, such a folder's
   path is replaced wherever it stands, with two exceptions: inside a web address
-  (`https://example.com/acme/setup`), and as the rest of a longer path (`/mnt/disk/acme`, `../acme`),
-  which `site` warns about. Text that only starts with a slash (a description such as
-  `/deploy runs it`) is kept as written, and so is an absolute path written inside a skill's own text
+  (`https://example.com/acme/setup`, and also `http://localhost:8000/acme/setup`), which `site` does not
+  warn about, and as the rest of a longer path (`/mnt/disk/acme`, `../acme`), which it does. Text that
+  only starts with a slash (a description such as `/deploy runs it`) is kept as written, and so is an absolute path written inside a skill's own text
   that names none of these folders. `site` warns about such paths when they exist on this machine (except under the system's
   own folders: `/usr`, `/etc`, `/dev`, `/var` and the like), and still exits 0. The warning knows the
   usual ways to write a path, not every way: no warning does not mean that no such path is published,
