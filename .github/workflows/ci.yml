@@ -1,5 +1,5 @@
 # Runs the same command as a local check: make ci (decision records, the public-text check, every
-# test, the installed command).
+# test, the installed command), then make dist-check (the wheel builds and installs on its own).
 # No network beyond installing the hash-pinned requirements.
 name: CI
 
@@ -33,3 +33,6 @@ jobs:
           python-version: "3.12"
       - name: make ci
         run: make ci PYTHON="$(command -v python3)"
+      - name: make dist-check
+        # The release files build and install on their own, as the release workflow will build them.
+        run: make dist-check PYTHON="$(command -v python3)"

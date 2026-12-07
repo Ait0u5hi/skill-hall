@@ -320,6 +320,55 @@ class Withheld(unittest.TestCase):
         self.assertNotIn(str(h.root), everything(published))
 
 
+    def test_a_relative_link_out_of_the_skills_folder_is_withheld_in_an_export(self):
+        h = Home(self)
+        for n in range(2):
+            alpha = h.root / "srv" / f"copy{n}" / "alpha"
+            alpha.mkdir(parents=True)
+            (alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
+            os.symlink(f"../../../private-notes/x{n}", alpha / "ref.md")  # climbs out, differs per copy
+            os.symlink("docs/missing.md", alpha / "inside.md")  # stays inside: shown as written
+        h.config({"sources": [str(h.root / "srv" / f"copy{n}") for n in range(2)]})
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for path in sorted(p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(b"private-notes", path.read_bytes(), str(path))
+        diff = json.loads(next((out / "diffs").glob("*.json")).read_text(encoding="utf-8"))
+        ref = next(f for f in diff["files"] if f["path"] == "ref.md")
+        self.assertEqual(ref["status"], "changed")
+
+    def test_an_export_warns_about_a_path_outside_home_written_in_a_skill(self):
+        h = Home(self)
+        tool = h.root / "elsewhere" / "bin" / "tool"  # exists, outside home, named by no catalog path
+        tool.parent.mkdir(parents=True)
+        tool.write_text("x\n", encoding="utf-8")
+        h.skill("src", "alpha", description="/deploy runs it", body=f"Run {tool} first.\n")
+        h.skill("src", "beta", body="Nothing private here; see /usr/share/nothing-such-folder.\n")
+        h.skill("src", "gamma", body="Run /usr/bin/env, or write to /dev/null.\n")  # the system's own: no warning
+        h.config({"sources": ["~/src"]})
+        out = h.root / "site"
+        done = h.run("site", "--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        warnings = [line for line in done.stderr.splitlines() if "outside the home folder" in line]
+        self.assertEqual(len(warnings), 1, done.stderr)
+        self.assertIn(str(tool), warnings[0])
+        self.assertIn("published as written", warnings[0])
+
+    def test_external_folders_cover_a_copy_at_the_top_and_leave_top_level_parents_alone(self):
+        home = HomeScrubber(Path("/home/someone"))
+        catalog = {"config": {"path": "~/.config/skill-hall/config.yaml"},
+                   "sources": [{"path": "/opt/skills", "git": None},
+                               {"path": "/srv/private-repo/skills", "git": None}],
+                   "agent_tools": [], "findings": [],
+                   "instances": [{"path": "/alpha", "seen_at": [], "reached_by": []}]}
+        anchors = bundle_module._external_paths(catalog, home)
+        self.assertIn("/alpha", anchors, "a copy directly under / is labelled itself")
+        self.assertIn("/srv/private-repo", anchors, "a source's parent folder is labelled")
+        self.assertNotIn("/opt", anchors, "a top-level parent such as /opt is not: it names no one's project")
+        scrub = bundle_module.ExportScrubber(Path("/home/someone"), anchors)
+        self.assertEqual(scrub.text("installed under /opt/homebrew"), "installed under /opt/homebrew")
+
     def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):
         h = Home(self)
         skill = h.skill("src", "alpha", files={"docs/notes.md": "tracked notes\n"})

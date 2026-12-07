@@ -4,22 +4,32 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "skill-hall"
-version = "0.1.0.dev0"
+dynamic = ["version"]
 description = "The measurement layer for a team's agent skills: a catalog of every skill across agent tools, with forks and duplicate names."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = ["PyYAML>=6.0"]
+keywords = ["agent skills", "skills", "catalog", "claude code", "codex", "SKILL.md"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
-    "Operating System :: POSIX",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Ait0u5hi/skill-hall"
+Documentation = "https://github.com/Ait0u5hi/skill-hall#readme"
+Changelog = "https://github.com/Ait0u5hi/skill-hall/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Ait0u5hi/skill-hall/issues"
 
 [project.scripts]
 skill-hall = "skill_hall.cli:main"

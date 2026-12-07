@@ -8,7 +8,7 @@ PYTHON ?= $(firstword $(foreach p,python3.13 python3.12 python3.11,$(shell comma
 VENV := .venv
 VPY := $(VENV)/bin/python
 
-.PHONY: ci adrs public venv test selftest test-js smoke e2e clean
+.PHONY: ci adrs public venv test selftest test-js smoke dist dist-check e2e clean
 
 ci: adrs public test test-js smoke
 	@echo "ci: every check passed"
@@ -55,6 +55,23 @@ smoke: venv
 	$(VENV)/bin/skill-hall usage --help > /dev/null
 	$(VENV)/bin/skill-hall scorecard --help > /dev/null
 	echo '{}' | $(VENV)/bin/skill-hall usage hook claude-code
+
+# The release files: a wheel and an sdist in dist/, built by the hash-pinned flit_core in .venv, with nothing
+# fetched. The release workflow (.github/workflows/release.yml) builds them this way and publishes what it built.
+dist: venv
+	rm -rf dist && mkdir dist
+	$(VPY) -c 'from flit_core import buildapi as b; print(b.build_sdist("dist")); print(b.build_wheel("dist"))'
+
+# The built wheel installs on its own and answers, as `pipx install skill-hall` would install it: a fresh
+# environment outside the repo, PyYAML from the hash-pinned wheels, then only the file in dist/.
+DIST_CHECK := build/dist-check
+dist-check: dist
+	rm -rf $(DIST_CHECK)
+	$(PYTHON) -m venv $(DIST_CHECK)
+	$(DIST_CHECK)/bin/python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-ci.txt
+	$(DIST_CHECK)/bin/python -m pip install --quiet --disable-pip-version-check --no-deps --no-index dist/*.whl
+	cd /tmp && $(CURDIR)/$(DIST_CHECK)/bin/skill-hall --version
+	cd /tmp && $(CURDIR)/$(DIST_CHECK)/bin/skill-hall catalog --help > /dev/null
 
 # End to end, kept out of `make ci`: Playwright drives Chromium against `skill-hall ui` and against the `site`
 # export served with no headers, on a fixture home that holds a hostile skill, with axe-core for accessibility.

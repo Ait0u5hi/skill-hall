@@ -9,10 +9,21 @@ It works next to the open tools you may already use. Installing skills, scanning
 with/without tests are left to existing projects (Microsoft APM or Vercel's skills CLI, NVIDIA
 SkillSpector, caliper); skill-hall reads and joins what they produce.
 
+## Install
+
+Python 3.11 or newer, on Linux or macOS:
+
+```
+pipx install skill-hall        # or: uv tool install skill-hall
+skill-hall --version
+```
+
+PyYAML is the one dependency. To run from a clone instead, see Contributing below.
+
 ## Status
 
-Early development, no release yet. The read-only skill catalog, the usage log and the scorecard
-work today for Claude Code (below); lint, scan and with/without tests are planned.
+Early development (0.1). The read-only skill catalog and its web view work today, and so do the
+usage log and the scorecard for Claude Code (below); lint, scan and with/without tests are planned.
 
 ## What works today
 
@@ -26,14 +37,13 @@ UNREADABLE. It only reads; nothing is installed, changed or sent. Every path it 
 home-relative.
 
 ```
-make venv                              # a repo-local .venv with the hash-pinned requirements and this package
-.venv/bin/skill-hall catalog           # reads ~/.config/skill-hall/config.yaml if present
-.venv/bin/skill-hall catalog --check   # exit 1 on a DUPLICATE or an unregistered FORK
+skill-hall catalog           # reads ~/.config/skill-hall/config.yaml if present
+skill-hall catalog --check   # exit 1 on a DUPLICATE or an unregistered FORK
 ```
 
-- [docs/catalog.md](docs/catalog.md): what it reads, how copies are compared, each finding, and
+- [docs/catalog.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/catalog.md): what it reads, how copies are compared, each finding, and
   every field of `catalog.json`.
-- [docs/config.example.yaml](docs/config.example.yaml): a configuration to start from.
+- [docs/config.example.yaml](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/config.example.yaml): a configuration to start from.
 
 `skill-hall ui` shows the same catalog as a web page on 127.0.0.1: an overview with the one next
 step, a searchable list, a page per skill with its copies, diffs between them and its SKILL.md
@@ -42,59 +52,62 @@ with/without results, cost per call, lint and scan show as "not measured yet" un
 that measure them are built. `skill-hall site --out DIR` writes the same page as static files.
 
 ```
-.venv/bin/skill-hall ui                  # prints the address to open, with this run's token
-.venv/bin/skill-hall site --out ./site   # static files for any web host
+skill-hall ui                  # prints the address to open, with this run's token
+skill-hall site --out ./site   # static files for any web host
 ```
 
-- [docs/ui.md](docs/ui.md): running it (and reaching it from another machine through SSH), what
+- [docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md): running it (and reaching it from another machine through SSH), what
   each view shows, what keeps a hostile skill's text from running, and how it is tested.
 
 `skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person
 typed it, in which session and repository (both as keyed hashes), from a hook Claude Code runs. It
-never records prompt text, arguments, file contents or paths ([ADR 0005](docs/adr/0005-usage-events.md)).
+never records prompt text, arguments, file contents or paths ([ADR 0005](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0005-usage-events.md)).
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
 else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
-projects, weeks used and cost per run ([ADR 0013](docs/adr/0013-scorecard.md)). A value nobody
+projects, weeks used and cost per run ([ADR 0013](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0013-scorecard.md)). A value nobody
 measured shows as -, never as zero.
 
 ```
-.venv/bin/skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json
-.venv/bin/skill-hall usage collect               # optional: prints the four variables to start Claude Code with
-.venv/bin/skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
+skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json
+skill-hall usage collect               # optional: prints the four variables to start Claude Code with
+skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
 
-## Commands (v0.1)
+## Commands
 
-| Command | What it does |
-|---|---|
-| `skill-hall usage` | Works today for Claude Code: records which skill ran, chosen by the agent or typed by a person, and the cost of model calls while it was active; never prompt text |
-| `skill-hall catalog` | Works today: lists every skill from every source, with forks and duplicate names; `--check` fails on them |
-| `skill-hall scorecard` | Works today: one row per skill with usage, reach and cost per run; lint, scan and the latest with/without result to come |
-| `skill-hall eval` | Runs a skill's tasks with and without it, through caliper, with a pre-registered method |
+| Command | Status | What it does |
+|---|---|---|
+| `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
+| `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
+| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, and the cost of model calls while it was active; never prompt text |
+| `skill-hall scorecard` | Works today | One row per skill with usage, reach and cost per run; lint, scan and the latest with/without result to come |
+| `skill-hall eval` | Planned | Runs a skill's tasks with and without it, through caliper, with a pre-registered method |
 
 ## Design
 
-- [docs/PRODUCT.md](docs/PRODUCT.md): who it is for, what it adopts and what it builds, and how
+- [docs/PRODUCT.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/PRODUCT.md): who it is for, what it adopts and what it builds, and how
   it compares with other open tools.
-- [docs/adr/](docs/adr/): one decision record per part, each with criteria fixed before the
+- [docs/adr/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/adr/): one decision record per part, each with criteria fixed before the
   options were scored: the tool and content split (0001), the skill format (0002), language and
   packaging (0003), the installer (0004), usage events (0005), with/without tests (0006), the
   licence (0007), the web view's stack (0008), its look (0009), and the scorecard (0013).
 
 ## Contributing
 
-`make ci` builds the repo-local `.venv` (Python 3.11 or newer, ADR 0003; PyYAML is the one
+From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
+package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer, ADR 0003; PyYAML is the one
 run-time dependency, installed as a hash-pinned wheel), checks that every decision record has its
 sections and rests on no convenience reason, checks that the text reads for an outside reader
 (`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
-same `make ci` on every pull request. `make ci` also runs Node's test runner over the web page's
+same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs
+it on its own. Releases are published from a version tag ([docs/releasing.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/releasing.md)). `make ci` also runs Node's test runner over the web page's
 logic (tested with Node 22).
 
 `make e2e`, kept apart from `make ci`, drives Chromium with Playwright against `skill-hall ui` and
 against a static export, with axe-core for accessibility; both tools are test-time only and pinned
-by hash ([docs/ui.md](docs/ui.md#tests)).
+by hash ([docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md#tests)).
 
 This repository is public from its first commit, so every push is checked first. To run the same
 checks on your pushes, opt in to the versioned pre-push hook, which runs the public-text check and a
@@ -105,7 +118,7 @@ git config core.hooksPath .githooks
 git config leakgate.path /path/to/leak-gate.sh
 ```
 
-To report a security problem, see [SECURITY.md](SECURITY.md). Licensed under the Apache License
-2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
+To report a security problem, see [SECURITY.md](https://github.com/Ait0u5hi/skill-hall/blob/main/SECURITY.md). Licensed under the Apache License
+2.0 (see [LICENSE](https://github.com/Ait0u5hi/skill-hall/blob/main/LICENSE) and [NOTICE](https://github.com/Ait0u5hi/skill-hall/blob/main/NOTICE)).
 
 Formerly the working name skill-ops.
