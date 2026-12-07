@@ -264,20 +264,12 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
         os.replace(tmp, target)
         manifest[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
-    def real(path_text: str) -> Path:
-        return expand_user_path(path_text, home) or Path(path_text)
-
-    roots: list[Path] = []
-    for src in catalog["sources"]:
-        root = (src.get("git") or {}).get("root")
-        if root and Path(os.path.realpath(real(root))) not in roots:
-            roots.append(Path(os.path.realpath(real(root))))
+    folders, roots = catalog.folders, catalog.git_roots
 
     def git_root(folder: Path) -> Path | None:
         holding = [r for r in roots if r == folder or r in folder.parents]
         return max(holding, key=lambda r: len(r.parts)) if holding else None
 
-    folders = catalog.folders
     catalog = _withhold(catalog, {i for i, folder in folders.items() if not _inside(folder / "SKILL.md", folder)})
     by_id = {i["id"]: i for i in catalog["instances"]}
     public = _public_catalog(catalog, scrub)
@@ -423,27 +415,28 @@ COMMON_TOP_FOLDERS = frozenset(SYSTEM_FOLDERS + (
     "Applications", "Library", "System", "Users", "Volumes", "private"))
 
 
-WORD_ENDS = "\"'`()<>[]{}|,;=&!*?#"  # besides a space, what ends the word a path in a text could be the rest of
+# What stands right before a labelled path that is the rest of something longer. Anything else is replaced: a path can
+# follow almost any character (a shell default, a sed separator, an escape), and keeping one publishes it.
+# https://example.com, https://example.com/a
+IN_ADDRESS = re.compile(r"(?<![A-Za-z])https?://[\w.\-@:%]*[^\W_](?:/[\w.\-+@%~]*[^\W_])*\Z")
+IN_OTHER_ADDRESS = re.compile(r"[A-Za-z][\w+.\-]*://[^\s/]*\Z")  # ssh://box, file://: the path after it is a path
+# /mnt/disk (not /a%20, an encoded space), and a word that is only ~ or . or ..
+IN_PATH = re.compile(r"""/[\w.\-+@%]*[^\W_](?<!%[0-9A-Fa-f]{2})\Z|(?:^|(?<=[\s"'`(<>\[{|,;=&:]))(?:~|\.\.?)\Z""")
 
 
-def _path_may_start(text: str, at: int) -> bool:
-    """Whether a path can start at this place of a text, and is not the rest of a longer path or of a web address.
-    After a space, a quote, a bracket and the like it can, and after a colon (host:/x), a flag (-I/x) and file://."""
-    start = at
-    while start > 0 and at - start < 512 and not text[start - 1].isspace() and text[start - 1] not in WORD_ENDS:
-        start -= 1
-    before = text[start:at]
-    if not before or before.endswith(":") or re.fullmatch(r"file://[\w.\-]*", before):
-        return True
-    if before.startswith("-"):
-        return "/" not in before
-    return re.search(r"\\[nrt]\Z", before) is not None or re.search(r"[A-Za-z0-9./~]", before) is None
+def _part_of(text: str, at: int) -> str | None:
+    """What a path found at this place of a text is the rest of: a web "address", a longer "path", or nothing (None)."""
+    before = text[max(0, at - 2048):at]
+    if IN_ADDRESS.search(before):
+        return "address"
+    return "path" if IN_PATH.search(before) and not IN_OTHER_ADDRESS.search(before) else None
 
 
 class ExportScrubber(HomeScrubber):
     """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>. Only paths
     the catalog holds as paths are replaced: free text that merely starts with a slash (a description such as
-    "/deploy runs it") is kept as written, and so is a longer path or a web address that holds a labelled path."""
+    "/deploy runs it") is kept as written, and so is a longer path or a web address that holds a labelled path. A
+    labelled path kept inside a longer path is noted in unlabelled, for the warning `site` gives."""
 
     def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
@@ -458,19 +451,24 @@ class ExportScrubber(HomeScrubber):
 
     def path(self, value: Path | str | None) -> str | None:
         """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path further
-        in (a backup that mirrors it) is ~ as well."""
+        in (a backup that mirrors it) is ~ as well: ~/Backups~/src, <external-1>~/src."""
         value = super().path(value)
+        if value and value.startswith("~") and self.withhold_links:
+            return "~" + super().text(value[1:])
         for folder in self._longest_first if value and value.startswith("/") else ():
             if value == folder or value.startswith(folder + "/"):
                 return self._labels[folder] + super().text(value[len(folder):])
         return value
 
     def place(self, value: str) -> str:
-        """Free text with the home folder and every labelled folder rewritten, and nothing noted as published."""
+        """Free text with the home folder and every labelled folder rewritten."""
         out, done, at = [], 0, 0
         while self._any is not None and (match := self._any.search(value, at)):
             begin, new = match.start(), self._labels.get(match.group())
-            if new is None or not _path_may_start(value, begin):  # the home path, or a label's inside a longer path
+            holder = _part_of(value, begin) if new else None
+            if holder == "path":
+                self.unlabelled.add(match.group())
+            if new is None or holder:
                 new = "~"
                 match = next((m for p in self._patterns if (m := p.match(value, begin))), None)
             if match is None:

@@ -57,12 +57,14 @@ def _depth_ok(spec: FolderSpec, found: Found) -> bool:
 
 
 class Catalog(dict):
-    """The catalog as it is written, all text, and beside it the folder each instance id was read from. The text is for
-    showing: it cannot always be turned back into a path (a name that is not UTF-8)."""
+    """The catalog as it is written, all text, and beside it the folder each instance id was read from and the top
+    folders of the sources' repositories. The text is for showing: it cannot always be turned back into a path (a name
+    that is not UTF-8)."""
 
-    def __init__(self, data: dict, folders: dict[str, Path]) -> None:
+    def __init__(self, data: dict, folders: dict[str, Path], git_roots: list[Path]) -> None:
         super().__init__(data)
         self.folders = folders
+        self.git_roots = git_roots
 
 
 def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catalog:
@@ -271,7 +273,7 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
             "check": "fail" if check_failures else "pass",
         },
     }
-    return Catalog(_paths_to_text(catalog, scrub), {i.id: i.real for i in ordered})
+    return Catalog(_paths_to_text(catalog, scrub), {i.id: i.real for i in ordered}, git_roots)
 
 
 def _git_root_for(real: Path, roots: list[Path]) -> Path | None:

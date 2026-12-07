@@ -517,6 +517,44 @@ class WholePaths(Published):
         self.assertEqual(local["path"], str(inner))
         self.assertRegex(public["path"], f"^{LABEL}~/skills/alpha$")
 
+    def test_a_copy_of_the_home_path_inside_the_home_folder_is_read_and_not_named_in_an_export(self):
+        h = Home(self)
+        source = Path(f"{h.home}/Backups{h.home}/src")
+        write_skill(source / "alpha")
+        local, public = self.views(h, source)  # checks that no file of the export holds the home path
+        self.assertEqual(local["path"], f"~/Backups{h.home}/src/alpha")
+        self.assertEqual((public["path"], public["seen_at"]), ("~/Backups~/src/alpha", ["~/Backups~/src/alpha"]))
+
+    def test_a_repository_whose_name_is_not_text_publishes_no_ignored_file(self):
+        for above in ("home", "outside"):
+            with self.subTest(above=above):
+                h = Home(self)
+                top = h.home if above == "home" else h.root / "ext"
+                repo = top / "repo"
+                fork = write_skill(repo / "skills" / "alpha", body="Body, changed.\n")
+                (fork / "secret.env").write_text("IGNORED-4c1d\n", encoding="utf-8")
+                (repo / ".gitignore").write_text("secret.env\n", encoding="utf-8")
+                h.git(repo, "init", "-q")
+                h.git(repo, "add", "-A")
+                h.git(repo, "commit", "-q", "-m", "skills")
+                odd = Path(os.fsdecode(os.fsencode(top) + b"/r\xff"))
+                try:
+                    os.rename(repo, odd)
+                except OSError:
+                    self.skipTest("this file system takes only UTF-8 names")
+                h.skill("plain", "alpha")
+                h.link("linked", odd / "skills")
+                h.config({"sources": ["~/plain", "~/linked"]})
+                out = self.export(h)
+                data = self.catalog(out)
+                (inst,) = [i for i in data["instances"] if i["path"] != "~/plain/alpha"]
+                self.assertEqual(inst["hash_basis"], "git")
+                self.assertIn("changed", self.text_of(out, inst))
+                self.assertEqual([f["path"] for f in self.bundle(out)["files"][inst["id"]]["items"]], ["SKILL.md"])
+                for path in (p for p in out.rglob("*") if p.is_file()):
+                    for word in (b"IGNORED-4c1d", b"secret.env"):
+                        self.assertNotIn(word, path.read_bytes(), str(path.relative_to(out)))
+
     def test_a_folder_beside_the_home_folder_is_not_the_home_folder(self):
         for end in (" old", "+old", "@old", ",old", "~"):
             with self.subTest(end=end):
@@ -556,14 +594,25 @@ class WholePaths(Published):
 
     def test_a_longer_path_or_address_that_holds_a_labelled_folder_is_kept(self):
         scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme", "/srv/acme/skills"])
-        for kept in ("https://example.com/srv/acme/setup", "/mnt/disk/srv/acme/x", "../srv/acme", "~/srv/acme/x",
-                     "example.com/srv/acme", "/My Files/srv/acme", "http://localhost:80/srv/acme"):
+        addresses = ("https://example.com/srv/acme/setup", "http://localhost:80/srv/acme", "https://example.com/a/srv/acme")
+        longer = ("/mnt/disk/srv/acme/x", "../srv/acme", "~/srv/acme/x", "../a-b/srv/acme", "-I/mnt/disk/srv/acme")
+        for kept in (*addresses, *longer):
+            scrub.unlabelled.clear()
             self.assertEqual(scrub.text(f"See {kept} now."), f"See {kept} now.")
-        for before in ("", "(", '"', "`", "-I", "-isystem", "PATH=/bin:", "dir=", "2>", "file://", "file://localhost",
-                       "**", "_", "<code>", "backup-host:", "a,"):
-            self.assertEqual(scrub.text(f"See {before}/srv/acme/x now."), f"See {before}<external-1>/x now.")
+            if kept in longer:
+                self.assertIn("/srv/acme", " ".join(scrub.unlabelled), kept)  # `site` says that it is published
         self.assertEqual(scrub.text("https://example.com/srv/acme and /srv/acme/skills/x, /srv/acme."),
                          "https://example.com/srv/acme and <external-2>/x, <external-1>.")
+
+    def test_a_labelled_folder_is_replaced_whatever_stands_before_it(self):
+        scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme"])
+        for before in ("", "(", '"', "`", "-I", "-isystem", "PATH=/bin:", "dir=", "2>", "file://", "file://localhost",
+                       "**", "_", "<code>", "backup-host:", "a,", "${DIR:-", "${DIR-", "${DIR:+", "s@", "s_", "s@/old/x@",
+                       "s+/old/x+", "\\033[1;32m", "\\e", "a\\0", "\\n", "/a/b\\n", "/", "open%20", "/a%20", "&quot;", "1.", "~~",
+                       "word-", "word", "ssh://box", "sftp://box:22", "vscode://file", "$ROOT", "example.com", "x" * 600,
+                       "/My Files"):
+            with self.subTest(before=before):
+                self.assertEqual(scrub.text(f"See {before}/srv/acme/x now."), f"See {before}<external-1>/x now.")
 
     def test_free_text_never_holds_the_home_path(self):
         scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/mnt/b/users/someone/skills", "/users/someone old"])
