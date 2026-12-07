@@ -191,8 +191,10 @@ class Walking(Base):
         self.h.config({"sources": ["~/src"]})
         try:
             done, data = self.h.catalog(timeout=60)
+            site = self.h.run("site", "--out", str(self.h.root / "site"), timeout=60)
         except subprocess.TimeoutExpired:
             self.fail("the walk did not end within 60 s")
+        self.assertEqual(site.returncode, 0, site.stderr)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(i["path"] for i in data["instances"]), ["~/src/alpha", "~/src/alpha/parts/inner"])
         self.assertEqual(findings(data, "UNREADABLE"), [])

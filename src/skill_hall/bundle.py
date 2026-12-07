@@ -430,6 +430,7 @@ class ExportScrubber(HomeScrubber):
 
     def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
+        self.home = home
         self.withhold_links = withhold_links
         self.unlabelled: set[str] = set()  # paths outside home, on this machine, left as written (publish only)
         labelled = sorted(enumerate(external, 1), key=lambda pair: len(pair[1]), reverse=True)
@@ -506,10 +507,44 @@ def _project_folder(path: str) -> str | None:
     return parent
 
 
+def _behind_links(path: str, walked: list[str], scrub: ExportScrubber) -> str:
+    """A path the walk reached, with "..." for each run of names behind a folder link that the export may not show.
+
+    The walk starts at one of the walked folders. Up to and including the first link, every name is in that folder and
+    is shown. Behind it, a name is shown when its own place, links resolved, is below the home folder or below a
+    labelled folder, as that place would be shown anywhere else in the export."""
+    starts = [w.rstrip("/") for w in walked if path.startswith(w.rstrip("/") + "/")]
+    if not starts:
+        return path
+    start = max(starts, key=len)
+    here = str(expand_user_path(start, scrub.home) or start)
+    shown: list[str] = []
+    linked = lost = False
+    for name in path[len(start) + 1:].split("/"):
+        place = scrub.place(os.path.join(os.path.realpath(here), name))
+        if lost or (linked and not re.fullmatch(r"(?:~|<external-\d+>)/.+", place, re.DOTALL)):
+            if shown[-1:] != ["..."]:
+                shown.append("...")
+        else:
+            shown.append(name)
+        here = os.path.join(here, name)
+        linked = linked or os.path.islink(here)
+        lost = lost or not os.path.lexists(here)  # a name that is not UTF-8 reads differently here: show no more
+    return "/".join([start, *shown])
+
+
 def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
-    """A copy of the catalog safe to publish: every folder outside the home folder as <external-N>, and no commit
-    id for a repository outside it."""
+    """A copy of the catalog safe to publish: every folder outside the home folder as <external-N>, no commit id for a
+    repository outside it, and no name of a folder that only a link leads to."""
     public = copy.deepcopy(catalog)
+    if scrub.withhold_links:
+        walked = [s["path"] for s in public.get("sources", [])]
+        walked += [folder["path"] for tool in public.get("agent_tools", []) for folder in tool.get("folders", [])]
+        holders = [(i, "seen_at") for i in public.get("instances", [])]
+        holders += [(f, "paths") for f in public.get("findings", [])]
+        for holder, key in holders:
+            if holder.get(key):  # two paths may read the same once shortened
+                holder[key] = list(dict.fromkeys(_behind_links(p, walked, scrub) for p in holder[key]))
     for source in public.get("sources", []):
         git = source.get("git")
         if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.text(git["root"]).startswith("<external-"):

@@ -126,7 +126,12 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   500 entries. A file that is binary, larger than 256 KB or longer than 2,000 lines on either side
   is compared by size, not line by line (a line diff's cost grows with the square of the length).
 - No folder found behind a folder link that leads outside a skill's own folder, unless the link leads
-  to another skill, which is listed as any copy is: the catalog does not walk such links.
+  to another skill: the catalog does not walk such links. That skill is listed as any copy is, with
+  the files and skills in its folder.
+- The other paths a copy or a problem was reached by, up to the first folder link on the way. Behind a
+  link, a folder's name is shown only when the folder lies below the home folder or a labelled folder
+  (below); other names are left out and read `...`, as in `<external-1>/more/.../alpha`. The `catalog`
+  command and the local view keep the whole path.
 - Nothing read through a link that leads outside the skill's own folder: such a file is listed as
   a link and its text is withheld. What is shown of a link's target depends on where it leads, not
   on how it is written (relative or absolute, with `..` or through a linked folder): inside the
