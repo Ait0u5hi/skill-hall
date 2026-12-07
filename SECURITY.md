@@ -10,4 +10,5 @@ soon as the report has been read; fixes are made in private and published with t
 
 ## Supported versions
 
-skill-hall has no release yet. Until the first release, reports apply to the `main` branch.
+Fixes go into the latest release on PyPI and the `main` branch. Before 1.0, only the latest
+release is supported.
