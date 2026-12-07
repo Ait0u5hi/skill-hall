@@ -35,6 +35,7 @@ import stat
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import unquote
 
 from .catalog import _clean
 from .config import Config
@@ -407,11 +408,19 @@ def _inside(path: Path, folder: Path) -> bool:
         return False
 
 
-# An absolute path of two or more parts written in text: /srv/repo, not /deploy or ~/x or <external-1>/x.
-WRITTEN_PATH = re.compile(r"(?<![\w.~>\-/])(/[\w.\-]+(?:/[\w.\-]+)+)")
+# An absolute path of two or more parts written in text: /srv/repo, not /deploy or ~/x or <external-1>/x. It may
+# also follow a one-letter flag (-I/srv/x), a tag (<code>/srv/x) or file://, and may hold "\\ " or %20 for a space.
+WRITTEN_PATH = re.compile(r"(?:(?<![\w.~>\-/])|(?<=\s-[A-Za-z])|(?<=[^\d]>)|(?<=file://))"
+                          r"(/(?:[\w.\-+@%]|\\ )+(?:/(?:[\w.\-+@%]|\\ )+)+)")
+# The same between quotes, where a space needs no escape.
+QUOTED_PATH = re.compile(r"""["'`](/[^"'`/\n]+/[^"'`\n]+)["'`]""")
 # The operating system's own folders: a skill naming /usr/bin/env or /dev/null reveals nothing of the user's.
 SYSTEM_FOLDERS = ("bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "run", "sbin", "sys",
                   "usr", "var")  # not /tmp: a user's files may sit there
+# Top-level folders whose names say nothing of the user. Any other (/clientname) is labelled like a project's folder.
+COMMON_TOP_FOLDERS = frozenset(SYSTEM_FOLDERS + (
+    "home", "media", "mnt", "nix", "opt", "root", "snap", "srv", "tmp",
+    "Applications", "Library", "System", "Users", "Volumes", "private"))
 
 
 class ExportScrubber(HomeScrubber):
@@ -427,15 +436,21 @@ class ExportScrubber(HomeScrubber):
         self._external = [(re.compile(re.escape(path) + r"(?![\w\-]|\.[\w\-])"), f"<external-{n}>")
                           for n, path in labelled]
 
-    def text(self, value: str) -> str:
+    def place(self, value: str) -> str:
+        """value with the home folder and every labelled folder rewritten, and nothing noted as published."""
         value = super().text(value)
         for pattern, label in self._external:
             value = pattern.sub(label, value)
+        return value
+
+    def text(self, value: str) -> str:
+        value = self.place(value)
         if self.withhold_links:
-            for match in WRITTEN_PATH.finditer(value):
-                path = match.group(1).rstrip(".")
-                if path.split("/")[1] not in SYSTEM_FOLDERS and len(path) < 4096 and os.path.lexists(path):
-                    self.unlabelled.add(path)
+            for match in (*WRITTEN_PATH.finditer(value), *QUOTED_PATH.finditer(value)):
+                written = match.group(1)
+                for path in {written, written.rstrip("."), unquote(written.replace("\\ ", " ")).rstrip(".")}:
+                    if path.split("/")[1] not in SYSTEM_FOLDERS and len(path) < 4096 and os.path.lexists(path):
+                        self.unlabelled.add(path.rstrip("/"))
         return value
 
 
@@ -483,10 +498,12 @@ def _external_paths(catalog: dict, home: HomeScrubber) -> list[str]:
 
 
 def _project_folder(path: str) -> str | None:
-    """The folder holding path, unless that is / or a top-level folder such as /opt or /srv: those name no one's
-    project, and labelling one would rewrite every mention of it (/opt/homebrew) in the export."""
+    """The folder holding path, unless that is / or a common top-level folder such as /opt or /srv: those name no
+    one's project, and labelling one would rewrite every mention of it (/opt/homebrew) in the export."""
     parent = os.path.dirname(path)
-    return parent if os.path.dirname(parent) != "/" and parent != "/" else None
+    if parent == "/" or (os.path.dirname(parent) == "/" and os.path.basename(parent) in COMMON_TOP_FOLDERS):
+        return None
+    return parent
 
 
 def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
@@ -545,20 +562,37 @@ def _files(folder: Path, ignore: list[str], root: Path | None, scrub: HomeScrubb
     return {"basis": basis, "items": items, "total": len(kept), "truncated": len(kept) > FILES_CAP}
 
 
-def _link_text(path: Path, folder: Path, scrub: HomeScrubber) -> str:
-    """A link's target as a diff line. When publishing, an absolute target that names no folder the export already
-    labels is withheld (it would publish a path from outside the home folder), and so is a relative one that climbs
-    out of the skill's folder (it would publish the names of folders beside it)."""
+def _leads_to(path: Path, raw: str) -> str:
+    """The absolute path a link's target names, with .. and linked folders on the way resolved. The last part is not
+    followed: what it links to in turn is not in this link's text."""
+    target = os.path.join(os.path.dirname(path), raw).rstrip("/") or "/"
+    parent, name = os.path.split(target)
+    return os.path.realpath(target) if name in ("", ".", "..") else os.path.join(os.path.realpath(parent), name)
+
+
+def _link_text(path: Path, folder: Path, scrub: ExportScrubber) -> str:
+    """A link's target as a diff line: in full in the local view, and in an export by where it leads. Inside the
+    skill's folder it is shown as written; under the home folder or a labelled folder, as ~/... or under the label;
+    anywhere else it is withheld, since it would publish a path the export names nowhere else."""
     raw = os.readlink(path)
-    target = scrub.text(raw)
-    if getattr(scrub, "withhold_links", True):
-        if target.startswith("/"):
-            target = "a path outside the home folder (withheld)"
-        elif not os.path.isabs(raw):
-            lands = os.path.normpath(os.path.join(os.path.dirname(path), raw))
-            if not (lands + "/").startswith(os.path.normpath(folder) + "/"):
-                target = "a path outside this skill's folder (withheld)"
-    return f"link to {target}\n"
+    if not scrub.withhold_links:
+        return f"link to {scrub.place(raw)}\n"
+    lands, root = _leads_to(path, raw), os.path.realpath(folder)
+    if lands == root or lands.startswith(root + "/"):
+        here = os.path.realpath(os.path.dirname(path))
+        parts = [] if os.path.isabs(raw) else raw.split("/")
+        depth = 0 if here == root else len(os.path.relpath(here, root).split("/"))
+        for part in parts:
+            depth += -1 if part == ".." else part not in ("", ".")
+            if depth < 0:
+                break
+        # As written only if it never leaves the folder: ../../client/../x/alpha/a.md would name what it passes.
+        shown = raw if parts and depth >= 0 else os.path.relpath(lands, here)
+    else:
+        shown = scrub.place(lands)
+        if not re.fullmatch(r"(?:~|<external-\d+>)(?:/.*)?", shown, re.DOTALL):  # not "~ old/x", a folder beside home
+            shown = "a path outside the home folder (withheld)"
+    return f"link to {shown}\n"
 
 
 def _link_target(path: Path) -> str | None:
@@ -568,7 +602,7 @@ def _link_target(path: Path) -> str | None:
         return None
 
 
-def _read_for_diff(path: Path, folder: Path, scrub: HomeScrubber) -> tuple[list[str] | None, int | None]:
+def _read_for_diff(path: Path, folder: Path, scrub: ExportScrubber) -> tuple[list[str] | None, int | None]:
     """(lines, size): lines is None for a binary or large file; (None, None) when the file is absent. A link is read
     through only when it leads to a file inside the skill's folder; otherwise its target text stands for it."""
     try:

@@ -20,6 +20,9 @@ from pathlib import Path
 
 from catalog_fixtures import Home
 
+from skill_hall import bundle as bundle_module
+from skill_hall.paths import HomeScrubber
+
 LABEL = r"<external-\d+>"
 SKILL = "---\nname: {name}\ndescription: d\n---\n\n{body}"
 
@@ -209,6 +212,112 @@ class LinkTargets(Published):
                 data = path.read_bytes()
                 self.assertNotIn(b"customer-7c1e", data, str(path.relative_to(out)))
                 self.assertNotIn(b"PRIVATE-PLAN", data, str(path.relative_to(out)))
+
+
+    def shown(self, h: Home, fork: Path, target: str) -> str:
+        """What an export's diff shows of a link with this target in the fork."""
+        os.symlink(target, fork / "ref.md")
+        (added,) = [line for line in self.diff_lines(self.export(h), "alpha", "ref.md") if line.startswith("+link to ")]
+        return added.removeprefix("+link to ")
+
+    WITHHELD = "a path outside the home folder (withheld)"
+
+    def test_a_relative_target_is_judged_by_where_it_leads(self):
+        for target, want in (("docs/missing.md", "docs/missing\\.md"), ("./missing.md", "\\./missing\\.md"),
+                             ("../../../../{home}/notes/plan.md", "~/notes/plan\\.md"),
+                             ("../../../team/shared.md", f"{LABEL}/shared\\.md"),
+                             ("../../../../clients/customer-7c1e/plan.md", re.escape(self.WITHHELD)),
+                             ("docs/../../../../../clients/customer-7c1e", re.escape(self.WITHHELD))):
+            with self.subTest(target=target):
+                h = Home(self)
+                _, fork = self.copies(h, h.root / "ext")
+                self.assertRegex(self.shown(h, fork, target.format(home=h.home.name)), f"^{want}$")
+
+    def test_an_absolute_target_that_climbs_is_judged_by_where_it_leads(self):
+        for base in ("{home}", "ext/forks/skills/alpha"):
+            with self.subTest(base=base):
+                h = Home(self)
+                _, fork = self.copies(h, h.root / "ext")
+                up = "/".join([".."] * len(base.split("/")))
+                target = f"{h.root}/{base.format(home=h.home.name)}/{up}/customer-7c1e/plan.md"
+                self.assertEqual(self.shown(h, fork, target), self.WITHHELD)
+
+    def test_a_target_behind_a_linked_folder_is_judged_by_where_that_folder_leads(self):
+        h = Home(self)
+        _, fork = self.copies(h, h.root / "ext")
+        (h.root / "customer-7c1e").mkdir()
+        os.symlink("../../../../customer-7c1e", fork / "docs")
+        self.assertEqual(self.shown(h, fork, "docs/secret-name.md"), self.WITHHELD)
+
+    def test_a_target_that_leaves_the_folder_and_returns_names_nothing_on_the_way(self):
+        h = Home(self)
+        _, fork = self.copies(h, h.root / "ext")
+        (h.root / "customer-7c1e").mkdir()
+        target = "../../../../customer-7c1e/../ext/forks/skills/alpha/missing.md"
+        self.assertEqual(self.shown(h, fork, target), "missing.md")
+
+
+class WrittenPaths(Published):
+    """`site` names an outside path it publishes as written. It finds the usual spellings, and nothing that is not one."""
+
+    def warned(self, h: Home) -> list[str]:
+        done = h.run("site", "--out", str(h.root / "site"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return [line for line in done.stderr.splitlines() if "published as written" in line]
+
+    def test_the_usual_spellings_of_a_path_are_found(self):
+        for name, spelling in (("inc", "cc -I{}"), ("tag", "<code>{}</code>"), ("address", "see file://{} for it"),
+                               ("My Files", 'open "{}"'), ("a+b", "in {}"), ("@team", "in {}"), ("plain", "in {}, then")):
+            with self.subTest(name=name):
+                h = Home(self)
+                place = h.root / "vault" / name / "x"
+                place.mkdir(parents=True)
+                h.skill("src", "alpha", body=spelling.format(place) + "\n")
+                h.config({"sources": ["~/src"]})
+                lines = self.warned(h)
+                self.assertEqual(len(lines), 1, lines)
+                self.assertIn(f" {place} is a path", lines[0])
+
+    def test_an_escaped_space_is_found(self):
+        h = Home(self)
+        for name, written in (("My Files", "My\\ Files"), ("Our Files", "Our%20Files")):
+            (h.root / "vault" / name).mkdir(parents=True)
+            h.skill("src", name[:2].lower(), body=f"{'file://' if '%' in written else ''}{h.root}/vault/{written}\n")
+        h.config({"sources": ["~/src"]})
+        self.assertEqual(len(self.warned(h)), 2)
+
+    def test_an_address_a_home_path_and_a_labelled_path_are_not(self):
+        h = Home(self)
+        ext = h.root / "ext" / "skills"
+        write_skill(ext / "beta", "beta", body=f"See {ext}/beta/SKILL.md and <b>{ext}/beta</b>.\n")
+        (h.home / "notes").mkdir()
+        h.skill("src", "alpha", body=f"https://example.com{h.root}/ext and {h.home}/notes and ~/notes/x.\n")
+        h.config({"sources": ["~/src", str(ext)]})
+        self.assertEqual(self.warned(h), [])
+
+    def test_a_withheld_link_target_is_not_reported_as_published(self):
+        h = Home(self)
+        target = h.root / "clients" / "plan.md"
+        target.parent.mkdir()
+        target.write_text("x\n", encoding="utf-8")
+        for n, folder in enumerate(("one", "two")):
+            skill = h.skill(folder, "alpha", body=f"Body {n}.\n")
+            if n:
+                os.symlink(target, skill / "ref.md")
+        h.config({"sources": ["~/one", "~/two"]})
+        self.assertEqual(self.warned(h), [])
+
+
+class TopLevelFolders(unittest.TestCase):
+    def test_only_a_commonly_named_top_level_folder_is_left_unlabelled(self):
+        home = HomeScrubber(Path("/home/someone"))
+        catalog = {"sources": [{"path": "/opt/skills"}, {"path": "/clientname/skills"}]}
+        anchors = bundle_module._external_paths(catalog, home)
+        self.assertNotIn("/opt", anchors)
+        self.assertIn("/clientname", anchors)
+        scrub = bundle_module.ExportScrubber(Path("/home/someone"), anchors)
+        self.assertNotIn("clientname", scrub.text("See /clientname/billing/invoice.txt and /clientname/notes.md."))
+        self.assertEqual(scrub.text("under /opt/homebrew"), "under /opt/homebrew")
 
 
 class WithheldErrors(Published):
