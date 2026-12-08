@@ -424,6 +424,9 @@ IN_OTHER_ADDRESS = re.compile(r"[A-Za-z][\w+.\-]*://[^\s/]*\Z")  # ssh://box, fi
 IN_PATH = re.compile(r"""/[\w.\-+@%]*[^\W_](?<!%[0-9A-Fa-f]{2})\Z|(?:^|(?<=[\s"'`(<>\[{|,;=&:]))(?:~|\.\.?)\Z""")
 
 
+SAME_PATH = re.compile(r"""(?:[^\s"'`<>()\[\]{}|;,:=&]*)""")  # between two places of a text that are parts of one path
+
+
 def _part_of(text: str, at: int) -> str | None:
     """What a path found at this place of a text is the rest of: a web "address", a longer "path", or nothing (None)."""
     before = text[max(0, at - 2048):at]
@@ -435,8 +438,8 @@ def _part_of(text: str, at: int) -> str | None:
 class ExportScrubber(HomeScrubber):
     """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>. Only paths
     the catalog holds as paths are replaced: free text that merely starts with a slash (a description such as
-    "/deploy runs it") is kept as written, and so is a longer path or a web address that holds a labelled path. A
-    labelled path kept inside a longer path is noted in unlabelled, for the warning `site` gives."""
+    "/deploy runs it") is kept as written, and so is a longer path or a web address that holds a labelled path, unless
+    that longer path starts in the home folder or a labelled one. A labelled path kept inside a longer path is noted in unlabelled, for the warning `site` gives."""
 
     def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
@@ -452,41 +455,72 @@ class ExportScrubber(HomeScrubber):
         self._patterns = [re.compile(re.escape(n) + NAME_ENDS) for n in names]
         every = sorted({*self._labels, *names}, key=len, reverse=True)
         self._any = re.compile(f"(?:{'|'.join(map(re.escape, every))}){NAME_ENDS}") if every else None
+        # The same in a path field, where a labelled folder's path ends with a whole name.
+        ends = (re.escape(p) + (r"(?=/|\Z)" if p in self._labels else NAME_ENDS) for p in every)
+        self._in_path = re.compile("|".join(ends)) if every else None
 
     def path(self, value: Path | str | None) -> str | None:
-        """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path further
-        in (a backup that mirrors it) is ~ as well: ~/Backups~/src, <external-1>~/src. So is one that the labelled
-        path ends inside of (a backup of the folder that holds the home folder)."""
+        """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path or a
+        labelled one further in (a backup that mirrors it) is replaced as well: ~/Backups~/src, <external-1><external-2>/x.
+        So is one that the path before it ends inside of (a backup of the folder that holds it)."""
         value = super().path(value)
         if value and value.startswith("~") and self.withhold_links:
-            return "~" + super().text(value[1:])
+            return "~" + self._further_in(value[1:])
         for folder in self._longest_first if value and value.startswith("/") else ():
             if value == folder or value.startswith(folder + "/"):
-                new, end = self._label(value, 0, folder)
-                return new + super().text(value[end:])
+                new, end = self._replace(value, 0, folder, self._in_path)
+                return new + self._further_in(value[end:])
         return value
 
-    def _label(self, value: str, begin: int, folder: str) -> tuple[str, int]:
-        """What stands for the labelled folder found at this place, and where the part it replaces ends. A home path
-        that starts inside the folder's path and ends after it is replaced to its end, or its last names would stay."""
-        end = begin + len(folder)
-        starts = [at for at in range(begin + 1, end) if value[at] == "/"]
-        last = max((m.end() for p in self._patterns for at in starts if (m := p.match(value, at))), default=end)
-        return (self._labels[folder] + "~", last) if last > end else (self._labels[folder], end)
+    def _further_in(self, value: str) -> str:
+        """The rest of a path, with every home path and labelled path in it replaced."""
+        out, done = [], 0
+        while self._in_path is not None and (match := self._in_path.search(value, done)):
+            new, end = self._replace(value, match.start(), match.group(), self._in_path)
+            out += [value[done:match.start()], new]
+            done = end
+        return "".join([*out, value[done:]])
+
+    def _replace(self, value: str, begin: int, found: str, pattern: re.Pattern) -> tuple[str, int]:
+        """What stands for the home path or labelled path found at this place, and where the part it replaces ends. A
+        path that starts inside a labelled one and ends after it is replaced too, or its last names would stay."""
+        new, end = self._labels.get(found, "~"), begin + len(found)
+        while found in self._labels:
+            starts = (at for at in range(begin + 1, end) if value[at] == "/")
+            longer = [m for at in starts if (m := pattern.match(value, at)) and m.end() > end]
+            if not longer:
+                break
+            match = max(longer, key=lambda m: m.end())
+            begin, end, found = match.start(), match.end(), match.group()
+            new += self._labels.get(found, "~")
+        return new, end
+
+    def ends_copy(self, value: str, name: str) -> bool:
+        """Whether value, whose last name is name, is the home folder or ends in a copy of the home path or of a labelled
+        one (a backup that mirrors it; "<home> old" counts too). path() replaces such a name only where value holds the
+        whole copied path."""
+        if any(p.fullmatch(value) for p in self._patterns):
+            return True
+        if self._in_path is None:
+            return False
+        starts = (at for at in range(1, len(value)) if value[at] == "/")
+        return any((m := self._in_path.match(value, at)) and m.end() > len(value) - len(name) for at in starts)
 
     def place(self, value: str) -> str:
         """Free text with the home folder and every labelled folder rewritten."""
         out, done, at = [], 0, 0
         while self._any is not None and (match := self._any.search(value, at)):
             begin, found = match.start(), match.group()
-            holder = _part_of(value, begin) if found in self._labels else None
+            # The rest of a path whose start was just replaced (a backup in the home folder) is replaced as in a path.
+            follows = done and SAME_PATH.fullmatch(value, done, begin)
+            holder = _part_of(value, begin) if found in self._labels and not follows else None
             if holder == "path":
                 self.unlabelled.add(found)
-            if found in self._labels and not holder:
-                new, end = self._label(value, begin, found)
-            else:
+            if holder:
                 home = next((m for p in self._patterns if (m := p.match(value, begin))), None)
                 new, end = "~", home.end() if home else None
+            else:
+                new, end = self._replace(value, begin, found, self._any)
             if end is None:
                 at = begin + 1
             else:
@@ -572,25 +606,19 @@ def _behind_links(path: str, walked: list[str], may_show, scrub: ExportScrubber)
 
     The walk starts at one of the walked folders. Up to and including the first link, every name is in that folder and
     is shown. Behind it, a name is shown when may_show accepts its own place, links resolved. Either way, a name that
-    is the end of a home path by its place (a backup that mirrors it) is left out where the shown path does not hold
-    the rest of the home path: nothing would replace it there."""
+    by its place ends a copy of the home path or of a labelled one (a backup that mirrors it) is left out where the
+    shown path does not hold the rest of that path: nothing would replace it there."""
     starts = [w.rstrip("/") for w in walked if path.startswith(w.rstrip("/") + "/")]
     if not starts:
         return path
     start = max(starts, key=len)
-
-    def ends_home_path(value: str, name: str) -> bool:
-        if HomeScrubber.text(scrub, value).endswith("~") and not name.endswith("~"):
-            return True  # also when that folder has a label of its own
-        written = scrub.path(value)
-        return not written.endswith("/" + name) and "~" in os.path.basename(written)
 
     here = str(expand_user_path(start, scrub.home) or "/")
     shown: list[str] = []
     linked = lost = False
     for name in path[len(start) + 1:].split("/"):
         place, here = os.path.join(os.path.realpath(here), name), os.path.join(here, name)
-        cut = ends_home_path(place, name) and not ends_home_path("/".join([start, *shown, name]), name)
+        cut = scrub.ends_copy(place, name) and not scrub.ends_copy("/".join([start, *shown, name]), name)
         if not lost and not cut and (not linked or may_show(place)):
             shown.append(name)
         elif shown[-1:] != ["..."]:
@@ -724,7 +752,7 @@ def _link_text(path: Path, folder: Path, scrub: ExportScrubber) -> str:
         shown = raw if _stays_inside(here, raw, root) else os.path.relpath(lands, here)
     else:
         shown = scrub.path(lands)
-        if not re.fullmatch(r"(?:~|<external-\d+>)(?:/.*)?", shown, re.DOTALL):  # not "~ old/x", a folder beside home
+        if not re.fullmatch(r"(?:~|<external-\d+>)+(?:/.*)?", shown, re.DOTALL):  # not "~ old/x", a folder beside home
             shown = "a path outside the home folder (withheld)"
     return f"link to {shown}\n"
 

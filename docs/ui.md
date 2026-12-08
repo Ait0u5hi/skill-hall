@@ -144,8 +144,8 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   tools list.
 - The home folder's path is replaced by `~` in every file, the skills' texts included, also where it
   stands inside a longer path or a web address, so no text names it. In a backup that mirrors the home
-  path, that part is `~` too, also when a labelled folder (below) ends inside it: `<external-1>~/skills`. Where
-  a link leads into such a backup, the home folder's name reads `...`. A folder beside the home folder
+  path, that part is `~` too, also when a labelled folder (below) ends inside it: `<external-1>~/skills`.
+  A folder beside the home folder
   (`<home> old`) is another folder. A file name
   that is not valid UTF-8 shows its odd bytes as U+FFFD.
 - A folder outside the home folder that the catalog names as a path (a configured source, an agent
@@ -155,10 +155,14 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   also when that lies below another copy's, so no copy names the folders between them; a skill inside
   a listed skill's folder is shown inside it. A common top-level folder that is only such a parent (`/opt`,
   `/srv`, `/mnt`, `/Users` and the like) is not labelled; one with a name of its own (`/acme`) is.
+  In a path, a copy of a labelled folder's path further in (a backup that mirrors it) is replaced too:
+  `~/Backups<external-1>/alpha`. Where a link leads into a backup of the home folder or of a labelled one, so
+  that the shown path does not hold the whole copied path, that folder's name reads `...`.
   A repository outside the home folder has no commit id in the export. In a text, such a folder's
   path is replaced wherever it stands, with two exceptions: inside a web address
   (`https://example.com/acme/setup`, and also `http://localhost:8000/acme/setup`), which `site` does not
-  warn about, and as the rest of a longer path (`/mnt/disk/acme`, `../acme`), which it does. Text that
+  warn about, and as the rest of a longer path (`/mnt/disk/acme`, `../acme`) that does not start in the home
+  folder or a labelled one, which it does. Text that
   only starts with a slash (a description such as `/deploy runs it`) is kept as written, and so is an absolute path written inside a skill's own text
   that names none of these folders. `site` warns about such paths when they exist on this machine (except under the system's
   own folders: `/usr`, `/etc`, `/dev`, `/var` and the like), and still exits 0. The warning knows the

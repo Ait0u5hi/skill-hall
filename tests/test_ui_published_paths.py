@@ -671,6 +671,21 @@ class WholePaths(Published):
                     self.assertRegex(inst["path"], f"^{LABEL}{shown}/skills/alpha$")
                     self.assertIn("~/src/way/.../skills/alpha", inst["seen_at"])
 
+    def test_a_link_to_the_folder_above_a_home_folder_whose_name_is_not_text_does_not_name_it(self):
+        h = Home(self)
+        home = Path(os.fsdecode(os.fsencode(h.home) + b"-\xff-x"))
+        try:
+            os.rename(h.home, home)
+        except OSError:
+            self.skipTest("this file system takes only UTF-8 names")
+        h.home = h.real_home = home
+        h.skill("src", "alpha")
+        h.link("src/way", h.root)
+        h.config({"sources": ["~/src", str(h.root)]})
+        out = self.export(h)
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(h.token.encode(), path.read_bytes(), str(path.relative_to(out)))
+
     def test_a_source_that_is_a_link_into_a_copy_of_the_home_path_does_not_name_the_home_folder(self):
         h = Home(self)
         backup = Path(f"{h.root}/bk-3d7a{os.path.realpath(h.root)}")
@@ -684,6 +699,35 @@ class WholePaths(Published):
                     self.assertNotIn(h.token.encode(), path.read_bytes(), str(path.relative_to(out)))
                 (inst,) = self.catalog(out)["instances"]
                 self.assertIn(True, [bool(re.fullmatch(f"{LABEL}/.../alpha", seen)) for seen in inst["seen_at"]])
+
+    def test_a_backup_that_mirrors_a_labelled_folder_holds_its_label_not_its_path(self):
+        root = lambda h: os.path.realpath(h.root)
+        # Where the backup is, the folder listed as a source there, and the path a copy in it is shown at.
+        cases = {"on a listed disk": (lambda h: h.root / "disk", lambda h: h.root / "disk", f"{LABEL}{LABEL}/beta"),
+                 "below the home folder": (lambda h: h.home / "Backups", lambda h: "~/Backups", f"~/Backups{LABEL}/beta"),
+                 "a source that ends inside the copy": (
+                     lambda h: h.root / "disk", lambda h: f"{h.root}/disk{root(h)}/srv", f"{LABEL}{LABEL}/beta")}
+        for case, (disk, source, shown) in cases.items():
+            for link in (False, True):
+                with self.subTest(case=case, link=link):
+                    h = Home(self)
+                    client = Path(root(h)) / "srv" / "client-4q7e" / "skills"
+                    write_skill(client / "alpha")
+                    copied = Path(f"{disk(h)}{client}")
+                    write_skill(copied / "beta", "beta", f"See {copied}/beta and {client}.\n")
+                    sources = [str(client), str(source(h))]
+                    if link:  # reached by a link to the folder above the copied client folder, too
+                        h.link("src/way", copied.parent.parent)
+                        sources.append("~/src")
+                    h.config({"sources": sources})
+                    out = self.export(h)
+                    for path in (p for p in out.rglob("*") if p.is_file()):
+                        self.assertNotIn(b"client-4q7e", path.read_bytes(), str(path.relative_to(out)))
+                    inst = next(i for i in self.catalog(out)["instances"] if i["name"] == "beta")
+                    self.assertRegex(inst["path"], f"^{shown}$")
+                    self.assertRegex(self.text_of(out, inst), f"See {shown} and {LABEL}[.]")
+                    if link:
+                        self.assertIn("~/src/way/.../beta", inst["seen_at"])
 
     def test_a_home_path_that_is_not_text_is_replaced_where_the_configuration_spells_it(self):
         h = Home(self)
