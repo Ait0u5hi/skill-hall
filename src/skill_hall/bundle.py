@@ -446,36 +446,52 @@ class ExportScrubber(HomeScrubber):
         self._labels = {path: f"<external-{n}>" for n, path in enumerate(external, 1)}
         self._longest_first = sorted(self._labels, key=len, reverse=True)
         # One pass over a text, the longest path first, so that no replacement hides another path from its label.
-        every = sorted({*self._labels, *self._names}, key=len, reverse=True)
+        # A text of the catalog is made encodable before it comes here, so there a home path that is not UTF-8 is spelled
+        # with U+FFFD. Only texts are searched for that spelling: as a path it may be another folder's.
+        names = sorted({*self._names, *map(_clean, self._names)}, key=len, reverse=True)
+        self._patterns = [re.compile(re.escape(n) + NAME_ENDS) for n in names]
+        every = sorted({*self._labels, *names}, key=len, reverse=True)
         self._any = re.compile(f"(?:{'|'.join(map(re.escape, every))}){NAME_ENDS}") if every else None
 
     def path(self, value: Path | str | None) -> str | None:
         """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path further
-        in (a backup that mirrors it) is ~ as well: ~/Backups~/src, <external-1>~/src."""
+        in (a backup that mirrors it) is ~ as well: ~/Backups~/src, <external-1>~/src. So is one that the labelled
+        path ends inside of (a backup of the folder that holds the home folder)."""
         value = super().path(value)
         if value and value.startswith("~") and self.withhold_links:
             return "~" + super().text(value[1:])
         for folder in self._longest_first if value and value.startswith("/") else ():
             if value == folder or value.startswith(folder + "/"):
-                return self._labels[folder] + super().text(value[len(folder):])
+                new, end = self._label(value, 0, folder)
+                return new + super().text(value[end:])
         return value
+
+    def _label(self, value: str, begin: int, folder: str) -> tuple[str, int]:
+        """What stands for the labelled folder found at this place, and where the part it replaces ends. A home path
+        that starts inside the folder's path and ends after it is replaced to its end, or its last names would stay."""
+        end = begin + len(folder)
+        starts = [at for at in range(begin + 1, end) if value[at] == "/"]
+        last = max((m.end() for p in self._patterns for at in starts if (m := p.match(value, at))), default=end)
+        return (self._labels[folder] + "~", last) if last > end else (self._labels[folder], end)
 
     def place(self, value: str) -> str:
         """Free text with the home folder and every labelled folder rewritten."""
         out, done, at = [], 0, 0
         while self._any is not None and (match := self._any.search(value, at)):
-            begin, new = match.start(), self._labels.get(match.group())
-            holder = _part_of(value, begin) if new else None
+            begin, found = match.start(), match.group()
+            holder = _part_of(value, begin) if found in self._labels else None
             if holder == "path":
-                self.unlabelled.add(match.group())
-            if new is None or holder:
-                new = "~"
-                match = next((m for p in self._patterns if (m := p.match(value, begin))), None)
-            if match is None:
+                self.unlabelled.add(found)
+            if found in self._labels and not holder:
+                new, end = self._label(value, begin, found)
+            else:
+                home = next((m for p in self._patterns if (m := p.match(value, begin))), None)
+                new, end = "~", home.end() if home else None
+            if end is None:
                 at = begin + 1
             else:
                 out += [value[done:begin], new]
-                done = at = match.end()
+                done = at = end
         return "".join([*out, value[done:]])
 
     def text(self, value: str) -> str:
@@ -551,22 +567,31 @@ def _project_folder(path: str) -> str | None:
     return parent
 
 
-def _behind_links(path: str, walked: list[str], may_show, home: Path) -> str:
+def _behind_links(path: str, walked: list[str], may_show, scrub: ExportScrubber) -> str:
     """A path the walk reached, with "..." for each run of names behind a folder link that the export may not show.
 
     The walk starts at one of the walked folders. Up to and including the first link, every name is in that folder and
-    is shown. Behind it, a name is shown when may_show accepts its own place, links resolved."""
+    is shown. Behind it, a name is shown when may_show accepts its own place, links resolved. Either way, a name that
+    is the end of a home path by its place (a backup that mirrors it) is left out where the shown path does not hold
+    the rest of the home path: nothing would replace it there."""
     starts = [w.rstrip("/") for w in walked if path.startswith(w.rstrip("/") + "/")]
     if not starts:
         return path
     start = max(starts, key=len)
 
-    here = str(expand_user_path(start, home) or "/")
+    def ends_home_path(value: str, name: str) -> bool:
+        if HomeScrubber.text(scrub, value).endswith("~") and not name.endswith("~"):
+            return True  # also when that folder has a label of its own
+        written = scrub.path(value)
+        return not written.endswith("/" + name) and "~" in os.path.basename(written)
+
+    here = str(expand_user_path(start, scrub.home) or "/")
     shown: list[str] = []
     linked = lost = False
     for name in path[len(start) + 1:].split("/"):
         place, here = os.path.join(os.path.realpath(here), name), os.path.join(here, name)
-        if not lost and (not linked or may_show(place)):
+        cut = ends_home_path(place, name) and not ends_home_path("/".join([start, *shown, name]), name)
+        if not lost and not cut and (not linked or may_show(place)):
             shown.append(name)
         elif shown[-1:] != ["..."]:
             shown.append("...")
@@ -597,7 +622,7 @@ def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
         holders += [(f, "paths") for f in public.get("findings", [])]
         for holder, key in holders:
             if holder.get(key):  # two paths may read the same once shortened
-                holder[key] = list(dict.fromkeys(_behind_links(p, walked, may_show, scrub.home) for p in holder[key]))
+                holder[key] = list(dict.fromkeys(_behind_links(p, walked, may_show, scrub) for p in holder[key]))
     for source in public.get("sources", []):
         git = source.get("git")
         if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.path(git["root"]).startswith("<external-"):

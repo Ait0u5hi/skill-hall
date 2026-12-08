@@ -143,7 +143,9 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   as empty, and the skill's page says why); the skill's name stays, since it is what the agent
   tools list.
 - The home folder's path is replaced by `~` in every file, the skills' texts included, also where it
-  stands inside a longer path or a web address, so no text names it. A folder beside the home folder
+  stands inside a longer path or a web address, so no text names it. In a backup that mirrors the home
+  path, that part is `~` too, also when a labelled folder (below) ends inside it: `<external-1>~/skills`. Where
+  a link leads into such a backup, the home folder's name reads `...`. A folder beside the home folder
   (`<home> old`) is another folder. A file name
   that is not valid UTF-8 shows its odd bytes as U+FFFD.
 - A folder outside the home folder that the catalog names as a path (a configured source, an agent
