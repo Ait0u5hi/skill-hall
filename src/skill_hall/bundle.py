@@ -35,7 +35,7 @@ import stat
 import tempfile
 import threading
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from .catalog import TOO_LARGE, Catalog, _clean, tokens
 from .config import Config
@@ -524,11 +524,33 @@ COMMON_TOP_FOLDERS = frozenset(SYSTEM_FOLDERS + (
     "Applications", "Library", "System", "Users", "Volumes", "private"))
 
 
+def _dashed(path: str) -> str:
+    """The name Claude Code gives a project's folder below ~/.claude/projects: a dash for every character (UTF-16 unit)
+    but A-Z, a-z and 0-9. /srv/a_b/x.y is -srv-a-b-x-y."""
+    return re.sub(r"[^a-zA-Z0-9]", lambda c: "-" * (2 if ord(c.group()) > 0xFFFF else 1), path)
+
+
+def _spellings(path: str) -> set[tuple[str, str]]:
+    """Patterns, each as its start and the rest, for a path as written, as JSON holds it (\\/home\\/x, with more backslashes
+    when the JSON is itself in a string), and as a web address does (%2Fhome%2Fx, or /home/x%20y, codes in either case)."""
+    held = {path, json.dumps(path)[1:-1], json.dumps(path, ensure_ascii=False)[1:-1]}
+    parts = {"\\": r"\\{1,9}", "/": r"\\{0,9}/"}
+    rests = {"".join(parts.get(c) or re.escape(c) for c in form[1:]) for form in held}
+    raw = path[1:].encode("utf-8", "surrogateescape")
+
+    def coded(safe: str) -> str:
+        return re.sub(r"%[0-9A-F]{2}", lambda m: f"(?i:{m.group()})", re.escape(quote(raw, safe=safe)))
+
+    return ({(start, rest) for start in ("/", r"\\{1,9}/") for rest in rests}
+            | {("/", coded("/")), ("/", coded("/!'()*")), ("%2[Ff]", coded("")), ("%2[Ff]", coded("!'()*"))})
+
+
 class ExportScrubber(HomeScrubber):
     """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>, wherever its
     path stands: in a longer path (a backup that mirrors it) and in a web address too, since a path kept there would be
-    published. Only paths the catalog holds as paths are replaced: free text that merely starts with a slash (a
-    description such as "/deploy runs it") is kept as written."""
+    published. An export also replaces them where they are written with dashes or escaped. Only paths the catalog holds as
+    paths are replaced: free text that merely starts with a slash (a description such as "/deploy runs it") is kept as
+    written."""
 
     def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
@@ -543,9 +565,26 @@ class ExportScrubber(HomeScrubber):
         names = sorted({*self._names, *map(_clean, self._names)}, key=len, reverse=True)
         self._patterns = [re.compile(re.escape(n) + NAME_ENDS) for n in names]
         every = sorted({*self._labels, *names}, key=len, reverse=True)
-        self._needles = {n.split("\ufffd")[0].encode("utf-8", "surrogateescape") for n in every}
+        # Each spelling's pattern, the longest path first, in groups by how it starts: a search among hundreds of folders is
+        # quick only when the start is tested once.
+        self._spelled: list[tuple[str, str]] = []  # (pattern, path)
+        kinds: dict[tuple[str, str], list[str]] = {}
+        for path in every:
+            found = [("/", NAME_ENDS, re.escape(path[1:]))]
+            if withhold_links:
+                found = [(start, NAME_ENDS, rest) for start, rest in sorted(_spellings(path))]
+                # After a dashed path, a dash starts the next name. One name alone (-data) is too often a part of a word,
+                # so it counts only at the start of a name in a path (projects/-data-x).
+                found.append(("-" if path.count("/") > 1 else "(?<=/)-", r"(?!\w)", re.escape(_dashed(path)[1:])))
+            for start, end, rest in found:
+                kinds.setdefault((start, end), []).append(rest)
+                self._spelled.append((start.removeprefix("(?<=/)") + rest, path))
+        self._any = re.compile("|".join(f"{start}(?:{'|'.join(rests)}){end}" for (start, end), rests in kinds.items())) \
+            if every else None
+        self._new: dict[str, str] = {}  # a found spelling -> what replaces it
+        # The words of each path: a file that holds it in any spelling has them all.
+        self._words = [[w.encode() for w in re.findall(r"[a-zA-Z0-9]+", path)] for path in every]
         self._measured: dict[str, tuple[bytes, int, str | None]] = {}
-        self._any = re.compile(f"(?:{'|'.join(map(re.escape, every))}){NAME_ENDS}") if every else None
 
     def path(self, value: Path | str | None) -> str | None:
         """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path or a
@@ -556,7 +595,7 @@ class ExportScrubber(HomeScrubber):
             return "~" + self.place(value[1:])
         for folder in self._longest_first if value and value.startswith("/") else ():
             if value == folder or value.startswith(folder + "/"):
-                new, end = self._replace(value, 0, folder)
+                new, end = self._replace(value, 0, len(folder), self._labels[folder])
                 return new + self.place(value[end:])
         return value
 
@@ -564,23 +603,30 @@ class ExportScrubber(HomeScrubber):
         """Free text, or the rest of a path, with every home path and labelled path in it replaced."""
         out, done = [], 0
         while self._any is not None and (match := self._any.search(value, done)):
-            new, end = self._replace(value, match.start(), match.group())
+            new, end = self._replace(value, *match.span(), self._label(match.group()))
             out += [value[done:match.start()], new]
             done = end
         return "".join([*out, value[done:]])
 
-    def _replace(self, value: str, begin: int, found: str) -> tuple[str, int]:
-        """What stands for the home path or labelled path found at this place, and where the part it replaces ends. A
+    def _label(self, found: str) -> str:
+        """What replaces this spelling of a path: its label, or ~ for the home folder."""
+        if found not in self._new:
+            path = next(path for pattern, path in self._spelled if re.fullmatch(pattern, found))
+            self._new[found] = self._labels.get(path, "~")
+        return self._new[found]
+
+    def _replace(self, value: str, begin: int, end: int, new: str) -> tuple[str, int]:
+        """What stands for the path found at this place, given its own label or ~, and where the part it replaces ends. A
         path that starts inside a labelled one and ends after it is replaced too, or its last names would stay."""
-        new, end = self._labels.get(found, "~"), begin + len(found)
-        while found in self._labels:
-            starts = (at for at in range(begin + 1, end) if value[at] == "/")
-            longer = [m for at in starts if (m := self._any.match(value, at)) and m.end() > end]
+        last = new
+        while last != "~":
+            longer = [m for at in range(begin + 1, end) if (m := self._any.match(value, at)) and m.end() > end]
             if not longer:
                 break
             match = max(longer, key=lambda m: m.end())
-            begin, end, found = match.start(), match.end(), match.group()
-            new += self._labels.get(found, "~")
+            begin, end = match.span()
+            last = self._label(match.group())
+            new += last
         return new, end
 
     def ends_copy(self, value: str, name: str) -> bool:
@@ -607,7 +653,7 @@ class ExportScrubber(HomeScrubber):
         if key not in self._measured:
             size = os.stat(path).st_size
             raw = path.read_bytes() if size <= LARGE_FILE_BYTES else b""
-            found = any(needle in raw for needle in self._needles)  # quick, since few files hold such a path
+            found = any(all(word in raw for word in words) for words in self._words)  # quick; few files hold such a path
             text = self.replaced(raw.decode("utf-8", "surrogateescape")) if found else None
             data = raw if text is None else text.encode("utf-8")
             size = len(data) if raw else size

@@ -1143,6 +1143,70 @@ class OwnFiles(SameExport):
         self.assertNotIn(local["skills"][0]["reference_variant"], [v["variant"] for v in skill["variants"]])
 
 
+class OtherSpellings(SameExport):
+    """The home path and the labelled ones as a text may also write them: with dashes, as Claude Code names a project's
+    folder, as JSON with escaped slashes, and as a part of a web address."""
+
+    @staticmethod
+    def spellings(path: str) -> list[str]:
+        coded = path.replace("/", "%2F").replace(" ", "%20")
+        return [f"~/.claude/projects/{re.sub('[^a-zA-Z0-9]', '-', path)}-repo/x.jsonl", path.replace("/", "\\/") + "\\/x",
+                f"https://example.com/?at={coded}%2Fx", f"?at={coded.replace('%2F', '%2f')}%2fx", f"file://{path.replace(' ', '%20')}/x"]
+
+    def test_no_spelling_of_a_replaced_path_is_published(self):
+        exports = []
+        for name, client in (("ann_b.c", "client"), ("a much.longer_name", "other client")):
+            h = Home(self)
+            h.home = h.root / name
+            source = h.root / client / "skills"
+            write_skill(source / "gamma", "gamma")
+            found = [s for path in (str(h.home), str(source)) for s in self.spellings(path)]
+            listing = "".join(f"- {s}\n" for s in found)
+            alpha = h.skill("src", "alpha", body=listing, files={"docs/a.md": listing, "b.bin": "\0" + listing})
+            (alpha / "SKILL.md").write_text(f"---\nname: alpha\ndescription: {json.dumps(' '.join(found))}\n---\n{listing}",
+                                            encoding="utf-8")
+            dashed = re.sub("[^a-zA-Z0-9]", "-", str(h.home))
+            (alpha / f"{dashed}-repo.md").write_text("x\n", encoding="utf-8")
+            h.skill("forks", "alpha")
+            h.skill(f".claude/projects/{dashed}-repo/skills", "beta")  # a copy in such a folder
+            h.config({"sources": ["~/src", "~/forks", str(source), f"~/.claude/projects/{dashed}-repo/skills"]})
+            exports.append(self.written(h))
+            for rel, data in exports[-1].items():
+                for hidden in (name, re.sub("[^a-zA-Z0-9]", "-", name), name.replace(" ", "%20"), dashed):
+                    self.assertNotIn(hidden, data.decode(), rel)
+        self.assertSameExport(*exports)
+
+    def test_a_dashed_backup_of_the_folder_above_the_home_folder_leaves_no_name(self):
+        scrub = bundle_module.ExportScrubber(Path("/home/ann"), ["/mnt/disk/home", "/srv/client/repo"])
+        self.assertEqual(scrub.text("projects/-mnt-disk-home-ann-x"), "projects/<external-1>~-x")
+        self.assertEqual(scrub.text("projects/-mnt-old-home-ann"), "projects/-mnt-old~")
+        self.assertEqual(scrub.text("\\/mnt\\/disk\\/home\\/ann\\/x"), "<external-1>~\\/x")
+
+    def test_a_word_that_only_looks_like_a_dashed_path_is_kept(self):
+        scrub = bundle_module.ExportScrubber(Path("/home/ann"), ["/data", "/data/skills"])
+        for text in ("projects/-home-annex", "-home-ann_2", "curl --data @x", "meta-data", "my-data-set.md", "home-ann", "%2Fhome%2Fannex"):
+            with self.subTest(text=text):
+                self.assertEqual(scrub.text(text), text)
+        self.assertEqual(scrub.text("projects/-data-x and -data-skills-y"), "projects/<external-1>-x and <external-2>-y")
+
+    def test_escapes_are_found_at_any_depth_and_in_either_case(self):
+        scrub = bundle_module.ExportScrubber(Path("/home/a né"), ["/srv/cli ent"])
+        for path, label in (("/home/a né", "~"), ("/srv/cli ent", "<external-1>")):
+            text = path
+            for depth in range(3):
+                text = json.dumps(text).replace("/", "\\/")
+                with self.subTest(text=text):
+                    self.assertEqual(scrub.text(text).strip('\\"'), label)
+        for text in ("%2Fhome%2fa%20n%c3%A9", "/home/a%20n%C3%a9", "-home-a-n-", "/home/a n\\u00e9"):
+            with self.subTest(text=text):
+                self.assertEqual(scrub.text(text), "~")
+        self.assertEqual(bundle_module._dashed("/home/a_b.c/\U0001f600"), "-home-a-b-c---")
+
+    def test_the_local_view_keeps_such_spellings(self):
+        scrub = bundle_module.ExportScrubber(Path("/home/ann"), [], withhold_links=False)
+        self.assertEqual(scrub.text("projects/-home-ann-x in /home/ann"), "projects/-home-ann-x in ~")
+
+
 class LinkedParents(Published):
     """A file that git still lists below a folder since replaced by a link is reached through that link."""
 
