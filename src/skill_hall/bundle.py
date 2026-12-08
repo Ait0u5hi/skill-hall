@@ -435,9 +435,6 @@ class ExportScrubber(HomeScrubber):
         self._patterns = [re.compile(re.escape(n) + NAME_ENDS) for n in names]
         every = sorted({*self._labels, *names}, key=len, reverse=True)
         self._any = re.compile(f"(?:{'|'.join(map(re.escape, every))}){NAME_ENDS}") if every else None
-        # The same in a path field, where a labelled folder's path ends with a whole name.
-        ends = (re.escape(p) + (r"(?=/|\Z)" if p in self._labels else NAME_ENDS) for p in every)
-        self._in_path = re.compile("|".join(ends)) if every else None
 
     def path(self, value: Path | str | None) -> str | None:
         """A whole path: ~/..., or under the label of the folder it is in or below. In an export, the home path or a
@@ -445,32 +442,29 @@ class ExportScrubber(HomeScrubber):
         So is one that the path before it ends inside of (a backup of the folder that holds it)."""
         value = super().path(value)
         if value and value.startswith("~") and self.withhold_links:
-            return "~" + self._further_in(value[1:])
+            return "~" + self.place(value[1:])
         for folder in self._longest_first if value and value.startswith("/") else ():
             if value == folder or value.startswith(folder + "/"):
-                new, end = self._replace(value, 0, folder, self._in_path)
-                return new + self._further_in(value[end:])
+                new, end = self._replace(value, 0, folder)
+                return new + self.place(value[end:])
         return value
 
-    def _further_in(self, value: str) -> str:
-        """The rest of a path, with every home path and labelled path in it replaced."""
-        return self._replace_all(value, self._in_path)
-
-    def _replace_all(self, value: str, pattern: re.Pattern | None) -> str:
+    def place(self, value: str) -> str:
+        """Free text, or the rest of a path, with every home path and labelled path in it replaced."""
         out, done = [], 0
-        while pattern is not None and (match := pattern.search(value, done)):
-            new, end = self._replace(value, match.start(), match.group(), pattern)
+        while self._any is not None and (match := self._any.search(value, done)):
+            new, end = self._replace(value, match.start(), match.group())
             out += [value[done:match.start()], new]
             done = end
         return "".join([*out, value[done:]])
 
-    def _replace(self, value: str, begin: int, found: str, pattern: re.Pattern) -> tuple[str, int]:
+    def _replace(self, value: str, begin: int, found: str) -> tuple[str, int]:
         """What stands for the home path or labelled path found at this place, and where the part it replaces ends. A
         path that starts inside a labelled one and ends after it is replaced too, or its last names would stay."""
         new, end = self._labels.get(found, "~"), begin + len(found)
         while found in self._labels:
             starts = (at for at in range(begin + 1, end) if value[at] == "/")
-            longer = [m for at in starts if (m := pattern.match(value, at)) and m.end() > end]
+            longer = [m for at in starts if (m := self._any.match(value, at)) and m.end() > end]
             if not longer:
                 break
             match = max(longer, key=lambda m: m.end())
@@ -484,14 +478,10 @@ class ExportScrubber(HomeScrubber):
         whole copied path."""
         if any(p.fullmatch(value) for p in self._patterns):
             return True
-        if self._in_path is None:
+        if self._any is None:
             return False
         starts = (at for at in range(1, len(value)) if value[at] == "/")
-        return any((m := self._in_path.match(value, at)) and m.end() > len(value) - len(name) for at in starts)
-
-    def place(self, value: str) -> str:
-        """Free text with the home folder and every labelled folder rewritten."""
-        return self._replace_all(value, self._any)
+        return any((m := self._any.match(value, at)) and m.end() > len(value) - len(name) for at in starts)
 
     def text(self, value: str) -> str:
         value = self.place(_clean(value))  # a file's name may hold bytes that are not UTF-8; the labelled paths are clean

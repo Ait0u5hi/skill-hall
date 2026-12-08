@@ -763,6 +763,21 @@ class WholePaths(Published):
         h.config({"sources": ["~/src", os.fsdecode(client)]})
         self.assert_unnamed(self.export(h), "client-4q7e")
 
+    def test_a_backup_of_a_folder_named_like_a_labelled_one_holds_the_label(self):
+        for end in (" old", "+x", ",2", "~"):
+            for place in ("below the home folder", "on a listed disk"):
+                with self.subTest(end=end, place=place):
+                    h = Home(self)
+                    client = Path(os.path.realpath(h.root)) / "client-4q7e"
+                    write_skill(client / "skills" / "alpha")
+                    disk = h.home / "Backups" if "home" in place else h.root / "disk"
+                    write_skill(Path(f"{disk}{client}{end}/skills/beta"), "beta")
+                    h.config({"sources": [str(client / "skills"), str(disk)]})
+                    out = self.export(h)
+                    self.assert_unnamed(out, "client-4q7e")
+                    inst = next(i for i in self.catalog(out)["instances"] if i["name"] == "beta")
+                    self.assertRegex(inst["path"], f"^(?:~/Backups|{LABEL}){LABEL}{re.escape(end)}/skills/beta$")
+
     def test_a_backup_named_in_a_text_by_a_tilde_holds_the_label(self):
         h = Home(self)
         client = Path(os.path.realpath(h.root)) / "client-4q7e" / "skills"
