@@ -23,6 +23,9 @@ SCHEMA = "skill-hall/catalog@0"
 KINDS = ("DUPLICATE", "FORK", "PARSE", "UNREADABLE")
 
 
+TOO_LARGE = "file over 50 MB; recorded by size, not hashed"
+
+
 def tokens(n_bytes: int) -> int:
     """The token estimate used throughout: bytes divided by 4, rounded up."""
     return math.ceil(n_bytes / 4)
@@ -58,17 +61,19 @@ def _depth_ok(spec: FolderSpec, found: Found) -> bool:
 
 class Catalog(dict):
     """The catalog as it is written, all text, and beside it what an export is made from: as_found, the folder each
-    instance id was read from, and the top folders of the sources' repositories. The text is for showing: it cannot
-    always be turned back into a path (a name that is not UTF-8).
+    instance id was read from, the top folders of the sources' repositories, and the ids of the instances that hold a
+    link (Variant.links). The text is for showing: it cannot always be turned back into a path (a name that is not UTF-8).
 
     as_found is the same catalog with its free texts (descriptions, reasons, messages) as their files hold them, the
     home path included: an export must look for the folders it labels before that path is rewritten. Never write it."""
 
-    def __init__(self, data: dict, as_found: dict, folders: dict[str, Path], git_roots: list[Path]) -> None:
+    def __init__(self, data: dict, as_found: dict, folders: dict[str, Path], git_roots: list[Path],
+                 linked: set[str]) -> None:
         super().__init__(data)
         self.as_found = as_found
         self.folders = folders
         self.git_roots = git_roots
+        self.linked = linked
 
 
 def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catalog:
@@ -145,7 +150,7 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
         if inst.doc.unreadable:
             unreadable.append((inst.real / "SKILL.md", inst.doc.unreadable))
         for big in inst.variant.large_files:
-            unreadable.append((big, "file over 50 MB; recorded by size, not hashed"))
+            unreadable.append((big, TOO_LARGE))
 
     ordered = sorted(instances.values(), key=lambda i: str(i.real))
     for n, inst in enumerate(ordered, start=1):
@@ -278,7 +283,7 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
         },
     }
     return Catalog(_paths_to_text(catalog, scrub.path, scrub.text), _paths_to_text(catalog, scrub.path, str),
-                   {i.id: i.real for i in ordered}, git_roots)
+                   {i.id: i.real for i in ordered}, git_roots, {i.id for i in ordered if i.variant.links})
 
 
 def _git_root_for(real: Path, roots: list[Path]) -> Path | None:

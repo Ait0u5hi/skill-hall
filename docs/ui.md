@@ -142,6 +142,17 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   its description, front matter and any parse error text are withheld too (the description reads
   as empty, and the skill's page says why); the skill's name stays, since it is what the agent
   tools list.
+  It is still told that such a file has a parse error.
+- No size, estimate or hash of a file behind such a link either. A copy's file count, bytes and token
+  estimates, and an agent tool's listing estimate, cover the files in the skill's own folder; a link
+  counts as nothing and is listed with 0 bytes. That such a file is over 50 MB or may not be read is
+  left out of the findings. The variant hash covers the link by what the export shows of its target,
+  not by the file's content or the target as written (a hash of a path that holds the account's name
+  lets anyone who tries names find it). So such a copy can have another variant hash here than in the
+  `catalog` command and the local view, which follow the link. Which copies are the same variant is
+  taken from there: an export shows the same forks, and so tells whether two copies are equal, the
+  files behind their links included. A variant that has a copy without such links keeps its hash, and
+  one that would read like another is hashed once more.
 - The home folder's path is replaced by `~` in every file, the skills' texts included, also where it
   stands inside a longer path or a web address, so no text names it. In a backup that mirrors the home
   path, that part is `~` too, also when a labelled folder (below) ends inside it: `<external-1>~/skills`.

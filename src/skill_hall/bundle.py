@@ -37,10 +37,10 @@ import threading
 from pathlib import Path
 from urllib.parse import unquote
 
-from .catalog import Catalog, _clean
+from .catalog import TOO_LARGE, Catalog, _clean, tokens
 from .config import Config
 from .paths import NAME_ENDS, HomeScrubber, expand_user_path
-from .scan import file_set
+from .scan import file_set, variant_of
 
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
@@ -272,7 +272,11 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
 
     # as_found may hold the home path in its texts: everything written comes from `public`.
     outside = {i for i, folder in folders.items() if not _inside(folder / "SKILL.md", folder)}
-    public = _public_catalog(_withhold(catalog.as_found, outside), scrub)
+    found = _withhold(catalog.as_found, outside)
+    linked = {i: (folders[i], git_root(folders[i])) for i in catalog.linked | outside}
+    if publish and linked:
+        found = _without_linked(found, outside, linked, cfg.ignore, scrub)
+    public = _public_catalog(found, scrub)
     by_id = {i["id"]: i for i in public["instances"]}
     texts: dict[str, dict] = {}
     files: dict[str, dict] = {}
@@ -373,6 +377,77 @@ def _withhold(catalog: dict, outside: set[str]) -> dict:
     for finding in catalog["findings"]:
         if finding["kind"] == "PARSE" and set(finding.get("instances") or []) & outside:
             finding["message"] = WITHHELD
+    return catalog
+
+
+def _without_linked(catalog: dict, outside: set[str], linked: dict[str, tuple[Path, Path | None]], ignore: list[str],
+                    scrub: ExportScrubber) -> dict:
+    """The catalog with no size, estimate or hash read through a link that leaves its skill's folder. linked holds the
+    folder, and its repository, of each instance with a link; outside, those whose SKILL.md is such a link.
+
+    Such a link is hashed by what an export shows of it: its raw target may hold the account's name, which a hash of
+    otherwise known input gives away to anyone who tries names. Which copies are one variant stays as the catalog found."""
+    catalog = copy.deepcopy(catalog)
+    behind: set[str] = set()  # the files behind links out, as findings spell them
+    hashes: dict[str, list[str]] = {}  # the catalog's variant hash -> the published one of each copy
+    for inst in catalog["instances"]:
+        shown = inst["variant"]
+        if inst["id"] in linked:
+            folder, root = linked[inst["id"]]
+            if inst["id"] in outside:  # an ignore pattern may keep SKILL.md out of the hash
+                behind.add(_clean(HomeScrubber.path(scrub, folder / "SKILL.md")))
+
+            def stand_in(path: Path) -> str | None:
+                inside = _inside(path, folder)
+                if inside and os.path.isfile(path):
+                    return None
+                if not inside:
+                    behind.add(_clean(HomeScrubber.path(scrub, path)))
+                try:
+                    return _link_text(path, folder, scrub)[len("link to "):-1] if path.is_symlink() else ""
+                except OSError:
+                    return ""
+
+            own = variant_of(folder, ignore, root, stand_in)
+            shown = own.digest
+            inst["files"], inst["bytes"] = own.files, own.bytes
+        if inst["id"] in outside:
+            inst["skill_md_bytes"] = inst["body_tokens_estimate"] = 0
+            inst["listing_tokens_estimate"] = tokens(len(inst["name"].encode("utf-8", "replace")))
+        hashes.setdefault(inst["variant"], []).append(shown)
+
+    # A variant one of whose copies needs no change keeps its hash. Two variants that differ only behind links would
+    # read the same: the later one is hashed once more.
+    public = {old: old for old, shown in hashes.items() if old in shown}
+    for old, shown in hashes.items():
+        if old not in public:
+            new = shown[0]
+            while new in public.values():
+                new = "sha256:" + hashlib.sha256(new.encode()).hexdigest()
+            public[old] = new
+    for inst in catalog["instances"]:
+        inst["variant"] = public[inst["variant"]]
+    for skill in catalog["skills"]:
+        skill["reference_variant"] = public[skill["reference_variant"]]
+        for variant in skill["variants"]:
+            variant["variant"] = public[variant["variant"]]
+        skill["variants"].sort(key=lambda v: (not v["reference"], v["variant"]))
+    place = {inst["id"]: n for n, inst in enumerate(catalog["instances"])}
+    for finding in catalog["findings"]:
+        if finding["kind"] == "FORK":  # its copies stand in the order of the catalog's hashes
+            finding["reference_variant"] = public[finding["reference_variant"]]
+            pairs = sorted(zip(finding["instances"], finding["paths"]), key=lambda pair: place[pair[0]])
+            finding["instances"], finding["paths"] = [i for i, _ in pairs], [p for _, p in pairs]
+
+    for tool in catalog["agent_tools"]:
+        loaded = {(r["listed_as"], i["id"]): i["listing_tokens_estimate"] for i in catalog["instances"]
+                  for r in i["reached_by"] if r["loaded"] and r["agent_tool"] == tool["id"]}
+        tool["listing_tokens_estimate"] = sum(loaded.values())
+    # Why a file behind such a link was not read (over 50 MB, permission denied) is said of that file. A link that leads
+    # nowhere stays a finding.
+    catalog["findings"] = [f for f in catalog["findings"] if f["kind"] != "UNREADABLE" or not behind & set(f["paths"])
+                           or not (f["message"] == TOO_LARGE or f["paths"][0].endswith("/SKILL.md"))]
+    catalog["summary"]["findings"]["UNREADABLE"] = sum(1 for f in catalog["findings"] if f["kind"] == "UNREADABLE")
     return catalog
 
 
@@ -673,8 +748,13 @@ def _files(folder: Path, ignore: list[str], root: Path | None, scrub: HomeScrubb
         kept.append(rel)
         if len(items) >= FILES_CAP:
             continue
-        items.append({"path": scrub.text(rel), "bytes": st.st_size, "link": stat.S_ISLNK(st.st_mode)})
+        items.append({"path": scrub.text(rel), "bytes": _size(st, scrub), "link": stat.S_ISLNK(st.st_mode)})
     return {"basis": basis, "items": items, "total": len(kept), "truncated": len(kept) > FILES_CAP}
+
+
+def _size(st: os.stat_result, scrub: ExportScrubber) -> int:
+    """A file's size. A link's is the length of its raw target, which an export does not give: 0 there."""
+    return 0 if scrub.withhold_links and stat.S_ISLNK(st.st_mode) else st.st_size
 
 
 def _leads_to(path: Path, raw: str) -> str:
@@ -732,25 +812,25 @@ def _read_for_diff(path: Path, folder: Path, scrub: ExportScrubber) -> tuple[lis
     if not _inside(path, folder):
         if stat.S_ISLNK(st.st_mode):
             try:
-                return [_link_text(path, folder, scrub)], st.st_size
+                return [_link_text(path, folder, scrub)], _size(st, scrub)
             except OSError:
-                return None, st.st_size
+                return None, _size(st, scrub)
         return None, None
     if stat.S_ISLNK(st.st_mode):
         if os.path.isfile(path):
             st = os.stat(path)
         else:
             try:
-                return [_link_text(path, folder, scrub)], st.st_size
+                return [_link_text(path, folder, scrub)], _size(st, scrub)
             except OSError:
-                return None, st.st_size
+                return None, _size(st, scrub)
     if not stat.S_ISREG(st.st_mode) or st.st_size > DIFF_READ_CAP:
-        return None, st.st_size
+        return None, _size(st, scrub)
     try:
         raw = path.read_bytes()
-        return raw.decode("utf-8").splitlines(keepends=True), st.st_size
+        return raw.decode("utf-8").splitlines(keepends=True), _size(st, scrub)
     except (OSError, UnicodeDecodeError):
-        return None, st.st_size
+        return None, _size(st, scrub)
 
 
 def _diff(ref: Path, ref_root: Path | None, other: Path, other_root: Path | None, ignore: list[str],

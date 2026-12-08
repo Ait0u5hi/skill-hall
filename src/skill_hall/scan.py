@@ -17,6 +17,7 @@ import re
 import stat
 import subprocess
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -287,9 +288,11 @@ class Variant:
     files: int
     bytes: int
     large_files: list[Path]
+    links: bool = False  # whether one of the files is a link, or is reached through a linked folder
 
 
-def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = None) -> Variant:
+def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = None,
+               stand_in: Callable[[Path], str | None] | None = None) -> Variant:
     """One hash over the folder's sorted relative paths and contents.
 
     When git_root (the top folder of a repository holding a configured source) contains the folder, the file set is
@@ -297,19 +300,33 @@ def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = No
     default ignore list and the configuration's patterns apply in both cases. A link to a file is hashed as that
     file's content; a link to a folder, or one that leads nowhere, by its target text. A file over 50 MB is hashed by
     path and size only and reported.
+
+    stand_in, which an export passes, is asked about each link and each file below a linked folder. A text it gives is
+    hashed as the link's target ("" leaves the entry out), and nothing behind the link is read, counted or reported.
     """
     rels, basis = file_set(folder, extra_ignore, git_root)
     h = hashlib.sha256()
     total = 0
     count = 0
     large: list[Path] = []
+    links = False
+    direct: dict[Path, bool] = {folder: True}  # folders, and whether no link leads to them from the skill's folder
     for rel in rels:
         path = folder / rel
+        if path.parent not in direct:
+            direct[path.parent] = os.path.realpath(path.parent) == os.path.join(os.path.realpath(folder), os.path.dirname(rel))
         try:
             st = os.lstat(path)
         except OSError:
             continue
         key = rel.encode("utf-8", "surrogateescape") + b"\0"
+        if stat.S_ISLNK(st.st_mode) or not direct[path.parent]:
+            links = True
+            shown = stand_in(path) if stand_in is not None else None
+            if shown is not None:
+                if shown:
+                    h.update(key + b"link:" + shown.encode("utf-8", "surrogateescape") + b"\0")
+                continue
         if stat.S_ISLNK(st.st_mode):
             try:
                 target = os.stat(path)
@@ -333,7 +350,7 @@ def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = No
                 h.update(key + _file_digest(path) + b"\0")
             except OSError:
                 h.update(key + b"unreadable\0")
-    return Variant("sha256:" + h.hexdigest(), basis, count, total, large)
+    return Variant("sha256:" + h.hexdigest(), basis, count, total, large, links)
 
 
 def file_set(folder: Path, extra_ignore: list[str], git_root: Path | None = None) -> tuple[list[str], str]:

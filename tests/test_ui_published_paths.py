@@ -903,6 +903,147 @@ class WithheldErrors(Published):
         self.assertIn("outside the skill's folder", finding["message"])
 
 
+class BehindLinks(Published):
+    """An export says nothing that was read from a file behind a link out of its skill's folder: no size, estimate or
+    hash of it, and no hash or length of the part of the link's target that is replaced or withheld."""
+
+    def written(self, h: Home) -> dict[str, bytes]:
+        """Every file of a fresh export but the manifest (which hashes them), without the time."""
+        files = {str(p.relative_to(h.root / "site")): p.read_bytes() for p in self.export(h).rglob("*") if p.is_file()}
+        del files["manifest.json"]
+        files["catalog.json"] = re.sub(rb'"generated_at": "[^"]*"', b"", files["catalog.json"])
+        return files
+
+    def assertSameExport(self, before: dict[str, bytes], after: dict[str, bytes]) -> None:
+        self.assertEqual(sorted(before), sorted(after))
+        for rel, data in before.items():
+            with self.subTest(file=rel):
+                self.assertEqual(data.decode(), after[rel].decode())
+
+    def test_no_number_comes_from_a_skill_md_outside_the_folder(self):
+        h = Home(self)
+        h.skill(".claude/skills", "alpha")
+        note = h.home / "private" / "note.md"
+        note.parent.mkdir()
+        (h.home / ".claude" / "skills" / "pulled").mkdir()
+        os.symlink("../../../private/note.md", h.home / ".claude" / "skills" / "pulled" / "SKILL.md")
+        note.write_text("---\nname: pulled\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
+        before = self.written(h)
+        inst = next(i for i in self.catalog(h.root / "site")["instances"] if i["name"] == "pulled")
+        self.assertEqual([inst[k] for k in ("bytes", "skill_md_bytes", "body_tokens_estimate")], [0, 0, 0])
+        self.assertEqual(inst["listing_tokens_estimate"], 2, "the name alone, 6 bytes")
+        note.write_text(f"---\nname: pulled\ndescription: {'long ' * 90}\n---\n\n{'Body. ' * 2000}\n", encoding="utf-8")
+        _, local = h.catalog()
+        self.assertGreater(next(i for i in local["instances"] if i["name"] == "pulled")["skill_md_bytes"], 12000)
+        self.assertSameExport(before, self.written(h))
+
+    def test_no_number_comes_from_a_linked_skill_md_that_the_ignore_list_leaves_out(self):
+        h = Home(self)
+        (h.home / "src" / "pulled").mkdir(parents=True)
+        os.symlink("../../note.md", h.home / "src" / "pulled" / "SKILL.md")
+        h.config({"sources": ["~/src"], "ignore": ["SKILL.md"]})
+        (h.home / "note.md").write_text("---\nname: pulled\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
+        before = self.written(h)
+        (h.home / "note.md").write_text(f"---\nname: pulled\ndescription: {'d' * 90}\n---\n\nMore.\n", encoding="utf-8")
+        self.assertSameExport(before, self.written(h))
+
+    def test_the_content_and_size_of_a_file_behind_a_link_change_nothing(self):
+        h = Home(self)
+        alpha = h.skill("src", "alpha", files={"own.md": "own\n"})
+        data = h.home / "private" / "data.txt"
+        data.parent.mkdir()
+        os.symlink(data, alpha / "data.txt")
+        h.config({"sources": ["~/src"]})
+        data.write_text("one\n", encoding="utf-8")
+        before = self.written(h)
+        (inst,) = self.catalog(h.root / "site")["instances"]
+        own = sum((alpha / name).stat().st_size for name in ("SKILL.md", "own.md"))
+        self.assertEqual((inst["files"], inst["bytes"]), (2, own))
+        data.write_text("another text\n", encoding="utf-8")
+        self.assertSameExport(before, self.written(h))
+        with open(data, "wb") as fh:
+            fh.truncate(51 * 1024 * 1024)  # the catalog reports a file over 50 MB
+        self.assertSameExport(before, self.written(h))
+
+    def test_the_hidden_part_of_a_links_target_is_in_no_hash_and_no_size(self):
+        exports = []
+        for name in ("ann", "a-much-longer-name"):
+            h = Home(self)
+            h.home = h.root / name
+            private = h.home / "private"
+            (private / "folder").mkdir(parents=True)
+            (private / "note.md").write_text("note\n", encoding="utf-8")
+            alpha = h.skill("src", "alpha", files={"docs/a.md": "a\n"})
+            (h.root / f"of-{name}").mkdir()
+            for link, target in (("note.md", private / "note.md"), ("folder", private / "folder"),
+                                 ("gone.md", private / "gone.md"), ("own.md", alpha / "docs" / "a.md"),
+                                 ("own-gone.md", alpha / "gone.md"), ("elsewhere.md", h.root / f"of-{name}" / "x.md")):
+                os.symlink(target, alpha / link)
+            h.skill("forks", "alpha", files={"docs/a.md": "a\n"})
+            (h.home / "forks" / "alpha" / "note.md").write_bytes(b"\xff\0binary")  # compared by size
+            h.config({"sources": ["~/src", "~/forks"]})
+            exports.append(self.written(h))
+        self.assertSameExport(*exports)
+
+    def test_copies_that_differ_only_behind_a_link_stay_two_variants(self):
+        h = Home(self)
+        for n in range(2):
+            private = h.home / f"place{n}" / "note.md"
+            copy = h.skill(f"place{n}/skills", "alpha")
+            private.write_text(f"note {n}\n", encoding="utf-8")
+            os.symlink("../../note.md", copy / "note.md")
+        h.config({"sources": ["~/place0/skills", "~/place1/skills"]})
+        out = self.export(h)
+        (skill,) = self.catalog(out)["skills"]
+        self.assertEqual([len(v["instances"]) for v in skill["variants"]], [1, 1])
+        self.assertEqual(len({v["variant"] for v in skill["variants"]}), 2)
+        self.assertEqual(skill["variants"][0]["variant"], skill["reference_variant"])
+        (finding,) = [f for f in self.catalog(out)["findings"] if f["kind"] == "FORK"]
+        self.assertEqual(finding["reference_variant"], skill["reference_variant"])
+        self.assertEqual(list(self.bundle(out)["diffs"]["alpha"]), [skill["variants"][1]["variant"]])
+
+    def test_the_order_of_a_forks_copies_does_not_come_from_the_files_behind_links(self):
+        h = Home(self)
+        h.skill("src", "alpha", body="The reference.\n")
+        for n in range(6):
+            copy = h.skill(f"place{n}", "alpha")
+            os.symlink(f"../../note{n}.md", copy / "note.md")
+        h.config({"sources": ["~/src", *(f"~/place{n}" for n in range(6))]})
+        exports = []
+        for word in ("one", "two"):
+            for n in range(6):
+                (h.home / f"note{n}.md").write_text(f"{word} {n}\n", encoding="utf-8")
+            exports.append(self.written(h))
+        self.assertSameExport(*exports)
+
+    def test_a_linked_copy_of_a_plain_one_stays_the_same_variant_under_the_plain_ones_hash(self):
+        h = Home(self)
+        h.skill("src", "alpha", files={"note.md": "note\n"})
+        linked = h.skill("other", "alpha")
+        (h.home / "note.md").write_text("note\n", encoding="utf-8")
+        os.symlink("../../note.md", linked / "note.md")
+        h.config({"sources": ["~/other", "~/src"]})
+        _, local = h.catalog()
+        (skill,) = self.catalog(self.export(h))["skills"]
+        self.assertEqual([v["variant"] for v in skill["variants"]], [local["skills"][0]["reference_variant"]])
+        self.assertEqual(len(skill["variants"][0]["instances"]), 2)
+
+    def test_a_file_git_lists_below_a_folder_that_became_a_link_is_not_hashed(self):
+        h = Home(self)
+        alpha = h.skill("repo/team", "alpha", files={"docs/notes.md": "notes\n"})
+        (h.home / "repo" / ".gitignore").write_text("docs\n", encoding="utf-8")  # so git does not list the link
+        h.git(h.home / "repo", "init", "-q")
+        h.git(h.home / "repo", "add", "-A", "-f")
+        h.git(h.home / "repo", "commit", "-q", "-m", "skills")
+        private = h.home / "private"
+        (alpha / "docs").rename(private)
+        os.symlink(private, alpha / "docs")
+        h.config({"sources": ["~/repo/team"]})
+        before = self.written(h)
+        (private / "notes.md").write_text("private words, and more of them\n", encoding="utf-8")
+        self.assertSameExport(before, self.written(h))
+
+
 class LinkedParents(Published):
     """A file that git still lists below a folder since replaced by a link is reached through that link."""
 

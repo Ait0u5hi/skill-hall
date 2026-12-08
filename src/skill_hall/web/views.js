@@ -340,11 +340,12 @@ function copyItem(ctx, inst) {
 function sizeFacts(ctx, inst) {
   if (!inst) return null;
   const text = own(ctx.bundle.texts, inst.id) || {};
+  const linked = inst.withheld && !inst.skill_md_bytes; // an export counts nothing behind such a link
   return el("div", {},
     facts([
-      ["SKILL.md", `${countOf(text.lines || 0, "line")}, ${countOf(inst.skill_md_bytes, "byte")}`],
+      ["SKILL.md", linked ? "not counted: a link out of the skill's folder" : `${countOf(text.lines || 0, "line")}, ${countOf(inst.skill_md_bytes, "byte")}`],
       ["Listing (name and description)", `about ${inst.listing_tokens_estimate} tokens, an estimate`],
-      ["Body", `about ${inst.body_tokens_estimate} tokens, an estimate`],
+      ["Body", linked ? "not counted" : `about ${inst.body_tokens_estimate} tokens, an estimate`],
       ["Whole folder", `${countOf(inst.files, "file")}, ${countOf(inst.bytes, "byte")}, about ${estimateTokens(inst.bytes)} tokens, an estimate`],
     ]),
     el("p", { class: "note" }, `For the reference copy. ${ctx.idx.catalog.estimates}`));
