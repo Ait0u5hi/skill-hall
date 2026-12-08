@@ -155,6 +155,40 @@ dataset formats and two judges.
 - **Judge:** pin the judge model and prompt to the result. A judge change requires independent
   validation against labels a person adjudicated.
 
+## Implementation 2026-12-08
+
+The first version of `skill-hall eval` (with against without; new-version tests come later) made
+these choices, each inside the decision above:
+
+- **caliper** is the `caliper-eval` package on PyPI (the package named `caliper` there is another
+  project), pinned to 0.26.0 (2026-12-06). skill-hall does not depend on it: `eval` runs the
+  `caliper` command and refuses any other version, naming the one to install.
+- **Arms:** each arm is a `caliper run --no-user-customizations --output FILE`; the without arm
+  adds `--ablate <skill>`; the placebo arm runs a copy of the spec, written next to it and removed
+  afterwards, that installs a folder holding only `SKILL.md`, with the same front matter and a
+  body of plain text about gardening of the same length. The skill's other files are left out,
+  since a placebo that ships the real scripts is not a placebo. The run is refused if any arm
+  loaded the user's customizations or the without arm loaded the skill.
+- **Pairs:** repeat i of the with arm against repeat i of the other arm, per task; answers from
+  attempts caliper marks as timed out or as infrastructure errors are left out.
+- **Judge:** Claude Code in print mode with no tools, skills, MCP servers or settings, in an
+  empty folder, model set by `--judge-model`. It sees the task's prompt and two answers labelled
+  A and B, and replies with one line. Each pair is judged in both orders: a win or a loss needs
+  both orders to agree, anything else is a tie, and the swap-agreement rate is reported. The
+  check of the judge against a person's labels on 20 pairs is not built yet; until it is, a
+  result's judge is unchecked, which the record states through its judge fields.
+- **Statistics:** a prompt's score is its pairs' win rate, ties counting half; the result is the
+  mean over prompts with a 95% Student t interval, clipped to 0 to 100%. Fewer than 20 prompts, or
+  k below 3, is marked not reportable rather than refused, so specs can be tried out cheaply.
+- **Noise band:** two repeats of the with arm judged against each other, the same way.
+- **Also reported:** per arm, caliper's success rate, tokens, wall time, tool calls, the share of
+  attempts that loaded the skill, and tool errors as missing (caliper's transcript does not mark
+  a failed tool call). Money is not reported: caliper does not track it.
+- **Record:** `skill-hall/eval@0` in `$XDG_STATE_HOME/skill-hall/eval/<skill>/`, holding numbers,
+  task names and the spec's file name, never prompts, answers or paths. The scorecard shows each
+  skill's latest record.
+- **Controls:** `docs/eval-controls/` holds the two control specs.
+
 ## What would change this
 
 - caliper stops releasing, or changes its results format in a way the layer cannot follow: build

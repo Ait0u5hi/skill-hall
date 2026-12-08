@@ -2,7 +2,8 @@
 
 Usage comes from skill-use/0 events (usage.py), cost from skill-cost/0 events (collect.py). A value nobody measured is
 null in scorecard.json and "-" in the tables, never zero: a skill with no cost events has no cost, not a free one.
-Lint, scan and the with/without result are not measured yet (ADR 0006 and the product plan) and say so.
+The with/without column is the latest `skill-hall eval` result for the skill (evaluate.py, ADR 0006), whenever it ran;
+lint and scan are not measured yet and say so.
 
 Names in the events that the catalog does not know as skills (custom commands, skills on another machine) are counted
 but not listed, as ADR 0005 says.
@@ -18,11 +19,12 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__
+from .evaluate import cell_text, records_for
 from .output import _cell
 from .usage import COST_SCHEMA, SCHEMA, cost_dir, iso, read_events, usage_dir, within
 
 SCORECARD_SCHEMA = "skill-hall/scorecard@0"
-NOT_MEASURED = ("lint", "scan", "with_without")
+NOT_MEASURED = ("lint", "scan")
 NO_SKILL = "(no skill active)"
 REDACTED = "(name withheld by the agent tool)"
 UNCATALOGUED = "(skills not in the catalog)"
@@ -69,7 +71,7 @@ def _add_cost(acc: dict, event: dict) -> None:
 
 
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
-                    now: datetime | None = None) -> dict:
+                    now: datetime | None = None, evals: dict[str, dict | None] | None = None) -> dict:
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     since = now - timedelta(days=days)
     known = {s["name"] for s in catalog["skills"]}
@@ -137,6 +139,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
                      "cost_per_run_usd": round(total / row["runs"], 6) if total is not None and row["runs"] else None,
                      } if measured else None,
             **{k: None for k in NOT_MEASURED},
+            "with_without": (evals or {}).get(row["name"]),
         })
     out_rows.sort(key=lambda r: (-r["runs"], -((r["cost"] or {}).get("cost_usd") or 0), r["name"]))
     return {
@@ -152,13 +155,14 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
             "used": sum(1 for r in out_rows if r["runs"]),
             "unused": sum(1 for r in out_rows if not r["runs"]),
             "runs": sum(r["runs"] for r in out_rows),
+            "evaluated": sum(1 for r in out_rows if r["with_without"]),
         },
     }
 
 
 def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | None = None) -> dict:
     return build_scorecard(catalog, read_events(usage_dir(state), SCHEMA), read_events(cost_dir(state), COST_SCHEMA),
-                           days, now)
+                           days, now, records_for((s["name"] for s in catalog["skills"]), state))
 
 
 # Output.
@@ -196,13 +200,15 @@ def render_markdown(card: dict) -> str:
         f"- Skill runs: {s['runs']}; events read: {src['usage_events']} usage, {src['cost_events']} cost"
         f"{'' if src['cost_events'] else ' (cost not measured: see `skill-hall usage collect`)'}",
         f"- Names that are not catalogued skills (custom commands, skills from elsewhere): {src['other_names']} runs",
-        "- Lint, scan and with/without: not measured yet",
+        f"- With/without (`skill-hall eval`, latest result whenever it ran): {s['evaluated']} of {s['skills']} skills"
+        f"{'' if s['evaluated'] else ' (run `skill-hall eval SPEC`)'}",
+        "- Lint and scan: not measured yet",
         "",
         "## Skills",
         "",
         "| Skill | Runs | Agent / typed | Sessions | Projects | Weeks used | Last used | Cost | Cost per run | Tokens | "
-        "Model time | API errors |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "Model time | API errors | With/without |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in card["skills"]:
         c = r["cost"]
@@ -210,7 +216,8 @@ def render_markdown(card: dict) -> str:
             f"| {_cell(r['name'])} | {r['runs']} | {r['invoked_by']['model']} / {r['invoked_by']['user']} | "
             f"{r['sessions']} | {r['projects']} | {r['weeks_used']} | {_cell(r['last_used'] or '-')} | "
             f"{_money(c['cost_usd']) if c else '-'} | {_money(c['cost_per_run_usd']) if c else '-'} | {_tokens(c)} | "
-            f"{(str(round(c['model_time_ms'] / 1000)) + ' s') if c else '-'} | {_int(c['errors']) if c else '-'} |")
+            f"{(str(round(c['model_time_ms'] / 1000)) + ' s') if c else '-'} | {_int(c['errors']) if c else '-'} | "
+            f"{_cell(cell_text(r['with_without']))} |")
     lines += ["", "## Spend outside catalogued skills", "", "| | Requests | Cost | Tokens |", "|---|---|---|---|"]
     for name, c in card["outside_skills"].items():
         lines.append(f"| {_cell(name)} | {_int(c['requests']) if c else '-'} | {_money(c['cost_usd']) if c else '-'} | "
@@ -226,12 +233,13 @@ def terminal_lines(card: dict, limit: int = 15) -> list[str]:
     width = max([len(r["name"]) for r in card["skills"][:limit]] + [5])
     if card["skills"]:
         lines.append(f"  {'skill'.ljust(width)}  {'runs':>5}  {'agent/typed':>11}  {'sessions':>8}  {'cost':>9}  "
-                     f"{'per run':>9}")
+                     f"{'per run':>9}  with/without")
     for r in card["skills"][:limit]:
         c = r["cost"]
         lines.append(f"  {r['name'].ljust(width)}  {r['runs']:>5}  "
                      f"{str(r['invoked_by']['model']) + '/' + str(r['invoked_by']['user']):>11}  {r['sessions']:>8}  "
-                     f"{_money(c['cost_usd']) if c else '-':>9}  {_money(c['cost_per_run_usd']) if c else '-':>9}")
+                     f"{_money(c['cost_usd']) if c else '-':>9}  {_money(c['cost_per_run_usd']) if c else '-':>9}  "
+                     f"{(r['with_without'] or {}).get('verdict') or '-'}")
     if len(card["skills"]) > limit:
         lines.append(f"  ... {len(card['skills']) - limit} more in SCORECARD.md")
     if not card["sources"]["cost_events"]:

@@ -17,6 +17,8 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundl
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, EvalError, load_spec, run_eval, terminal_lines as eval_lines, \
+    write_record
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, write_scorecard
@@ -108,6 +110,27 @@ def _parser() -> argparse.ArgumentParser:
     card.add_argument("--config", metavar="PATH", help=config_help)
     card.add_argument("--out", metavar="DIR", help="output folder (default: $XDG_STATE_HOME/skill-hall/)")
     card.add_argument("--days", type=int, default=30, help="how many days back to read (default 30)")
+
+    ev = sub.add_parser(
+        "eval",
+        help="does a skill help? run its tasks with it, without it and with a placebo, and judge the answers blind",
+        description=f"Run a caliper spec ({CALIPER_PACKAGE} {CALIPER_VERSION}) three ways, each isolated from your own "
+                    "skills and settings: with the skill, without it, and with a placebo of the same name, "
+                    "description and length. A blind judge (Claude Code) compares the answers pairwise in both "
+                    "orders; the result is a win rate over prompts with a 95% interval, read as helps, hurts or no "
+                    "detectable effect (ADR 0006). The result goes to $XDG_STATE_HOME/skill-hall/eval/ and into "
+                    "`skill-hall scorecard`; it holds numbers and task names, never answers or paths. "
+                    "Runs the agent and the judge, which costs model calls.",
+    )
+    ev.add_argument("spec", help="the caliper spec (.eval.yaml) whose tasks to run")
+    ev.add_argument("--skill", metavar="NAME", help="the declared skill to test (needed when the spec declares several)")
+    ev.add_argument("--k", type=int, default=3, help="attempts per task and arm (default 3; ADR 0006 asks for 3 or more)")
+    ev.add_argument("--model", metavar="TARGET", help="caliper's --model: the agent under test (default claude-code)")
+    ev.add_argument("--judge-model", metavar="MODEL",
+                    help="the model for the pairwise judge, passed to `claude --model`; best a model other than the "
+                         "one under test")
+    ev.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
+    ev.add_argument("--no-placebo", action="store_true", help="skip the placebo arm (the result says so)")
     return parser
 
 
@@ -125,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
-    return {"catalog": _catalog, "ui": _ui, "site": _site, "usage": _usage, "scorecard": _scorecard}[args.command](args)
+    return {"catalog": _catalog, "ui": _ui, "site": _site, "usage": _usage, "scorecard": _scorecard,
+            "eval": _eval}[args.command](args)
 
 
 def _home() -> Path:
@@ -314,4 +338,32 @@ def _scorecard(args: argparse.Namespace) -> int:
         print(scrub.text(line))
     for p in written:
         print(f"wrote {scrub.path(p)}")
+    return 0
+
+
+def _eval(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    if args.k < 1 or args.judge_workers < 1:
+        print("skill-hall eval: --k and --judge-workers must be 1 or more", file=sys.stderr)
+        return 2
+    try:
+        spec = load_spec(_user_path(args.spec, home), args.skill)
+        record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
+                          workers=args.judge_workers)
+    except EvalError as exc:
+        print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("skill-hall eval: stopped; nothing was recorded", file=sys.stderr)
+        return 130
+    state = state_dir(os.environ, home)
+    try:
+        written = write_record(record, state)
+    except OSError as exc:
+        print(f"skill-hall: cannot write to {scrub.path(state)}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    for line in eval_lines(record):
+        print(scrub.text(line))
+    print(f"wrote {scrub.path(written)}")
     return 0

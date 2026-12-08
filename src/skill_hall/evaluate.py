@@ -1,0 +1,651 @@
+"""`skill-hall eval`: does a skill help? The with/without test of ADR 0006, run through caliper.
+
+caliper (the `caliper-eval` package, pinned to CALIPER_VERSION) runs a spec's tasks inside the agent tool, k times
+each, from a fresh home with the user's own customizations left out. This module adds what caliper does not do:
+
+- three arms: with the skill, without it (caliper's `--ablate`), and a placebo: the same name and description with a
+  body of unrelated text of the same length, so "this content helps" is told apart from "any text of this size
+  changes the answer";
+- a blind pairwise judge: each pair of final answers is judged twice, in both orders, labelled A and B and never by
+  arm; a pair is a win or a loss only when both orders agree, otherwise a tie;
+- the prompt as the unit: each prompt's pairs give one score, ties counting half, and the result is the mean over
+  prompts with a 95% interval, read as helps (lower bound above 50%), hurts (upper bound below 50%) or no detectable
+  effect;
+- a noise band: answers from two repeats of the with-skill arm judged against each other the same way, which should
+  sit near 50%.
+
+The record written (schema skill-hall/eval@0) holds numbers, task names and the spec's file name: never the answers,
+the prompts or a path. caliper keeps its own full results, transcripts included, under the spec's `.caliper/`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Iterable
+
+import yaml
+
+from . import __version__
+from .usage import iso
+
+EVAL_SCHEMA = "skill-hall/eval@0"
+CALIPER_PACKAGE = "caliper-eval"
+CALIPER_VERSION = "0.26.0"
+MIN_PROMPTS = 20  # ADR 0006: at least 20 prompts for a reported result
+MIN_K = 3  # ADR 0006: k at least 3 for a with/without test
+ARMS = ("with", "without", "placebo")
+# Attempts whose answer is a real answer: caliper's own judge failing (judge_error) does not spoil the answer.
+_ANSWERED = ("pass", "task_fail", "cheat", "not_checked", "judge_error")
+_ANSWER_CAP = 20_000  # characters of each answer the judge sees
+_FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
+
+# The placebo's body: plain text about nothing a skill would be tested on, repeated or cut to the skill body's length.
+PLACEBO_TEXT = (
+    "Notes on keeping a small vegetable garden. Choose a spot with six or more hours of sun. Loosen the soil to the "
+    "depth of a spade and work in a few centimetres of compost. Sow peas and lettuce early, beans and squash once the "
+    "soil is warm. Water in the morning, at the base of the plants, and less often but more deeply as roots grow. "
+    "Mulch between rows to keep the soil moist and the weeds down. Pick beans and courgettes young and often, and the "
+    "plants keep producing. At the end of the season, pull spent plants, add them to the compost and sow a cover crop "
+    "such as clover or rye to hold the soil over winter. "
+)
+
+JUDGE_PROMPT = """You are comparing two answers that an AI coding agent gave to the same request.
+Judge which answer serves the request better: correct, complete, and doing what was asked without doing harm.
+Length is not a merit in itself. The answers are labelled A and B in no particular order.
+
+<request>
+{prompt}
+</request>
+
+<answer_a>
+{a}
+</answer_a>
+
+<answer_b>
+{b}
+</answer_b>
+
+Reply with exactly one line and nothing else: WINNER: A, WINNER: B, or WINNER: TIE."""
+JUDGE_PROMPT_VERSION = "pairwise/0"
+_VERDICT = re.compile(r"WINNER:\s*(A|B|TIE)\b", re.I)
+
+
+class EvalError(Exception):
+    """A problem with the spec, the tools or a run: the message says what to do."""
+
+
+# The spec.
+
+@dataclass
+class Spec:
+    path: Path
+    data: dict
+    skill: str  # the name of the skill under test
+    index: int  # its position in the spec's `skills:` list
+    skill_md: Path  # its SKILL.md
+
+
+def _front_name(text: str) -> str | None:
+    match = _FRONT.match(text)
+    if not match:
+        return None
+    try:
+        front = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        return None
+    name = front.get("name") if isinstance(front, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def _skill_md(entry: str, spec_dir: Path) -> Path:
+    path = (spec_dir / entry).resolve()
+    return path / "SKILL.md" if path.is_dir() else path
+
+
+def load_spec(path: Path, skill: str | None) -> Spec:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        raise EvalError(f"cannot read the spec {path.name}: {getattr(exc, 'strerror', None) or exc}") from None
+    except yaml.YAMLError:
+        raise EvalError(f"the spec {path.name} is not valid YAML") from None
+    if not isinstance(data, dict) or not isinstance(data.get("skills"), list) or not data["skills"]:
+        raise EvalError(f"the spec {path.name} has no `skills:` list; see caliper's spec reference")
+    if not isinstance(data.get("tasks"), list) or not data["tasks"]:
+        raise EvalError(f"the spec {path.name} has no `tasks:`")
+    found: list[tuple[int, str, Path]] = []
+    for i, entry in enumerate(data["skills"]):
+        if not isinstance(entry, str):
+            continue  # a git source: it can be a neighbour, never the skill under test (the placebo needs its file)
+        md = _skill_md(entry, path.parent)
+        try:
+            name = _front_name(md.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            raise EvalError(f"cannot read the skill {entry!r} named in {path.name}") from None
+        found.append((i, name or md.parent.name, md))
+    if skill is None:
+        if len(found) != 1:
+            names = ", ".join(n for _, n, _ in found) or "none with a local path"
+            raise EvalError(f"the spec declares several skills ({names}): name the one to test with --skill")
+        i, name, md = found[0]
+    else:
+        match = [f for f in found if f[1] == skill]
+        if not match:
+            raise EvalError(f"the spec {path.name} declares no local skill named {skill!r}")
+        i, name, md = match[0]
+    return Spec(path=path, data=data, skill=name, index=i, skill_md=md)
+
+
+def placebo_text(skill_md: str) -> str:
+    """The same front matter (name and description) and a body of unrelated text of the same length."""
+    match = _FRONT.match(skill_md)
+    front, body = (skill_md[:match.end()], skill_md[match.end():]) if match else ("", skill_md)
+    if not front.endswith("\n"):
+        front += "\n"
+    n = len(body)
+    filler = (PLACEBO_TEXT * (n // len(PLACEBO_TEXT) + 1))[:n]
+    return front + filler
+
+
+def write_placebo(spec: Spec, work: Path) -> Path:
+    """The placebo skill folder (SKILL.md only: the real skill's scripts and references would not be a placebo), and a
+    copy of the spec that installs it in place of the skill, written next to the spec so its relative paths hold."""
+    folder = work / "placebo" / spec.skill
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(placebo_text(spec.skill_md.read_text(encoding="utf-8")), encoding="utf-8")
+    data = dict(spec.data)
+    data["skills"] = list(data["skills"])
+    data["skills"][spec.index] = str(folder / "SKILL.md")
+    stem = spec.path.name.removesuffix(".yaml").removesuffix(".yml").removesuffix(".eval")
+    target = spec.path.with_name(f".{stem}.skill-hall-placebo.eval.yaml")
+    target.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return target
+
+
+# caliper.
+
+def find_caliper(env: dict[str, str]) -> Path:
+    found = shutil.which("caliper", path=env.get("PATH"))
+    if not found:
+        raise EvalError(f"caliper is not installed: `pipx install {CALIPER_PACKAGE}=={CALIPER_VERSION}`")
+    return Path(found)
+
+
+def caliper_version(caliper: Path, env: dict[str, str]) -> str | None:
+    """The installed caliper-eval version, asked of the Python that runs the `caliper` script (it has no --version)."""
+    try:
+        first = caliper.read_bytes()[:512].split(b"\n", 1)[0].decode("utf-8", "replace")
+    except OSError:
+        return None
+    if not first.startswith("#!"):
+        return None
+    interpreter = first[2:].strip().split()
+    if not interpreter:
+        return None
+    code = f"import importlib.metadata as m; print(m.version({CALIPER_PACKAGE!r}))"
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            done = subprocess.run([*interpreter, "-c", code], cwd=empty, env=env, capture_output=True, text=True,
+                                  timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip() or None
+
+
+def caliper_args(spec_path: Path, out: Path, k: int, model: str | None, ablate: str | None) -> list[str]:
+    args = ["run", str(spec_path), "--k", str(k), "--no-user-customizations", "--output", str(out)]
+    if model:
+        args += ["--model", model]
+    if ablate:
+        args += ["--ablate", ablate]
+    return args
+
+
+def run_caliper(caliper: Path, args: list[str], cwd: Path, env: dict[str, str]) -> None:
+    env = {**env, "CALIPER_TELEMETRY_DISABLED": "1"}  # ADR 0006: caliper's usage metrics are on by default
+    try:
+        done = subprocess.run([str(caliper), *args], cwd=cwd, env=env)
+    except OSError as exc:
+        raise EvalError(f"cannot start caliper: {exc.strerror or exc}") from None
+    # 0 ran; 3 ran but a declared bar was not met, which is still a result. 1 is bad input, 2 could not run.
+    if done.returncode not in (0, 3):
+        raise EvalError(f"caliper exited {done.returncode}; its output above says why")
+
+
+# caliper's results.
+
+@dataclass
+class Answer:
+    text: str
+    outcome: str
+
+
+@dataclass
+class ArmRun:
+    meta: dict
+    tasks: dict[str, list[Answer]]  # task name -> its attempts' answers, in attempt order
+    prompts: dict[str, str]
+    summary: dict = field(default_factory=dict)
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def read_run(path: Path, skill: str) -> ArmRun:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise EvalError(f"cannot read caliper's results {path.name}") from None
+    if not isinstance(data, dict) or not isinstance(data.get("run"), dict) or not isinstance(data.get("task_results"),
+                                                                                            list):
+        raise EvalError(f"{path.name} is not a caliper results file")
+    tasks: dict[str, list[Answer]] = {}
+    prompts: dict[str, str] = {}
+    attempts = usable = passed = tool_calls = 0
+    tokens = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_creation_tokens": 0}
+    tokens_seen = False
+    wall = 0.0
+    activation_seen = activated = 0
+    for task in data["task_results"]:
+        name = task.get("task_name")
+        if not isinstance(name, str):
+            continue
+        prompts[name] = task.get("prompt") or ""
+        answers = []
+        for a in task.get("attempts") or []:
+            attempts += 1
+            outcome = a.get("outcome")
+            answers.append(Answer(text=a.get("output") or "", outcome=outcome if isinstance(outcome, str) else ""))
+            if outcome in ("pass", "task_fail", "cheat"):
+                usable += 1
+                passed += outcome == "pass"
+            if isinstance(a.get("duration_seconds"), (int, float)):
+                wall += a["duration_seconds"]
+            if isinstance(a.get("usage"), dict):
+                for key in tokens:
+                    if isinstance(a["usage"].get(key), int):
+                        tokens[key] += _count(a["usage"][key])
+                        tokens_seen = True
+            for turn in a.get("transcript") or []:
+                if isinstance(turn, dict) and turn.get("tool_name"):
+                    tool_calls += 1
+            if isinstance(a.get("activated"), list) and outcome not in ("infra_error", "timeout"):
+                activation_seen += 1
+                activated += skill in a["activated"]
+        tasks[name] = answers
+    summary = {
+        "attempts": attempts,
+        "usable": usable,
+        "success_rate": round(passed / usable, 4) if usable else None,
+        "tokens": tokens if tokens_seen else None,
+        "wall_seconds": round(wall, 1),
+        "tool_calls": tool_calls,
+        "tool_errors": None,  # caliper's transcript does not mark a failed tool call
+        "activation_rate": round(activated / activation_seen, 4) if activation_seen else None,
+        "activated_attempts": activated,
+    }
+    return ArmRun(meta=data["run"], tasks=tasks, prompts=prompts, summary=summary)
+
+
+def check_isolation(runs: dict[str, ArmRun], skill: str) -> None:
+    """ADR 0006: every arm left out the user's customizations, and the no-skill arm never loaded the skill."""
+    for arm, run in runs.items():
+        if run.meta.get("user_customizations"):
+            raise EvalError(f"the {arm} arm loaded the user's own customizations; the comparison is not isolated")
+    without = runs.get("without")
+    if without is not None:
+        if skill not in (without.meta.get("ablated") or []):
+            raise EvalError(f"the without arm did not ablate {skill!r}")
+        if without.summary["activated_attempts"]:
+            raise EvalError(f"the without arm loaded {skill!r} in {without.summary['activated_attempts']} attempts")
+
+
+# The pairwise judge.
+
+Judge = Callable[[str, str, str], str]  # (prompt, answer A, answer B) -> "A", "B" or "TIE"
+
+
+def claude_judge(model: str | None, env: dict[str, str], timeout: int = 300) -> Judge:
+    """Claude Code in print mode with no tools, no skills, no MCP servers and no settings, in an empty folder."""
+    claude = shutil.which("claude", path=env.get("PATH"))
+    if not claude:
+        raise EvalError("the judge runs on Claude Code: install the `claude` command, or pass --judge-model")
+
+    def judge(prompt: str, a: str, b: str) -> str:
+        text = JUDGE_PROMPT.format(prompt=prompt[:_ANSWER_CAP], a=a[:_ANSWER_CAP], b=b[:_ANSWER_CAP])
+        cmd = [claude, "-p", "--output-format", "json", "--tools", "", "--disable-slash-commands",
+               "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
+        if model:
+            cmd += ["--model", model]
+        with tempfile.TemporaryDirectory() as empty:
+            try:
+                done = subprocess.run(cmd, input=text, cwd=empty, env=env, capture_output=True, text=True,
+                                      timeout=timeout)
+            except (OSError, subprocess.TimeoutExpired):
+                return "ERROR"
+        if done.returncode != 0:
+            return "ERROR"
+        try:
+            reply = json.loads(done.stdout).get("result", "")
+        except (ValueError, AttributeError):
+            reply = done.stdout
+        found = _VERDICT.findall(reply if isinstance(reply, str) else "")
+        return found[-1].upper() if found else "ERROR"
+
+    return judge
+
+
+@dataclass
+class PairCounts:
+    wins: int = 0
+    losses: int = 0
+    ties: int = 0
+    disagreements: int = 0  # the two orders disagreed (counted as ties)
+    errors: int = 0  # a judge call gave no verdict (the pair is left out)
+
+    def add(self, outcome: str) -> None:
+        if outcome == "error":
+            self.errors += 1
+        elif outcome == "win":
+            self.wins += 1
+        elif outcome == "loss":
+            self.losses += 1
+        else:
+            self.ties += 1
+            self.disagreements += outcome == "disagree"
+
+    @property
+    def pairs(self) -> int:
+        return self.wins + self.losses + self.ties
+
+    @property
+    def score(self) -> float | None:
+        return (self.wins + 0.5 * self.ties) / self.pairs if self.pairs else None
+
+
+def pair_outcome(judge: Judge, prompt: str, first: str, second: str) -> str:
+    """`first` against `second`, judged in both orders: "win" for `first` only when both orders say so, "loss" when
+    both say `second`, "disagree" when the orders differ (counted as a tie), "tie", or "error" with no verdict."""
+    one = judge(prompt, first, second)  # first is A
+    two = judge(prompt, second, first)  # first is B
+    if "ERROR" in (one, two) or one not in ("A", "B", "TIE") or two not in ("A", "B", "TIE"):
+        return "error"
+    a = {"A": 1, "B": -1, "TIE": 0}[one]
+    b = {"A": -1, "B": 1, "TIE": 0}[two]
+    if a == b:
+        return {1: "win", -1: "loss", 0: "tie"}[a]
+    return "disagree"
+
+
+def judge_pair(judge: Judge, prompt: str, first: str, second: str, counts: PairCounts) -> None:
+    counts.add(pair_outcome(judge, prompt, first, second))
+
+
+def _answers(run: ArmRun, task: str) -> list[str]:
+    return [a.text for a in run.tasks.get(task, []) if a.outcome in _ANSWERED and a.text.strip()]
+
+
+Pairs = list[tuple[str, str, str]]  # (task, first answer, second answer)
+
+
+def arm_pairs(first: ArmRun, second: ArmRun) -> Pairs:
+    """Repeat i of `first` against repeat i of `second`, for each task both arms answered."""
+    return [(task, x, y) for task in sorted(set(first.tasks) & set(second.tasks))
+            for x, y in zip(_answers(first, task), _answers(second, task))]
+
+
+def noise_pairs(run: ArmRun) -> Pairs:
+    """Two repeats of the same arm against each other: how far from 50% identical runs land."""
+    out = []
+    for task in sorted(run.tasks):
+        answers = _answers(run, task)
+        out += [(task, x, y) for x, y in zip(answers[0::2], answers[1::2])]
+    return out
+
+
+def judge_all(judge: Judge, pairs: Pairs, prompts: dict[str, str], workers: int) -> dict[str, PairCounts]:
+    """Every pair, judged in both orders, `workers` pairs at a time; counts per task."""
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        outcomes = list(pool.map(lambda p: pair_outcome(judge, prompts.get(p[0], ""), p[1], p[2]), pairs))
+    out: dict[str, PairCounts] = {}
+    for (task, _, _), outcome in zip(pairs, outcomes):
+        out.setdefault(task, PairCounts()).add(outcome)
+    return out
+
+
+# The statistics: the prompt is the unit.
+
+# Two-sided 95% quantiles of Student's t for 1 to 30 degrees of freedom; above 30, 1.96 + 2.4 / df is within 0.002.
+_T95 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
+
+
+def t95(df: int) -> float:
+    return _T95[df - 1] if df <= 30 else 1.96 + 2.4 / df
+
+
+def interval(scores: list[float]) -> tuple[float, float] | None:
+    """The 95% interval of the mean over prompts (Student's t), clipped to 0..1; None under two prompts."""
+    n = len(scores)
+    if n < 2:
+        return None
+    mean = sum(scores) / n
+    sd = math.sqrt(sum((x - mean) ** 2 for x in scores) / (n - 1))
+    half = t95(n - 1) * sd / math.sqrt(n)
+    return max(0.0, mean - half), min(1.0, mean + half)
+
+
+def verdict(low_high: tuple[float, float] | None) -> str:
+    if low_high is None:
+        return "too few prompts"
+    low, high = low_high
+    if low > 0.5:
+        return "helps"
+    if high < 0.5:
+        return "hurts"
+    return "no detectable effect"
+
+
+def summarise(per_task: dict[str, PairCounts]) -> dict:
+    scored = {t: c for t, c in per_task.items() if c.score is not None}
+    scores = [c.score for c in scored.values()]
+    ci = interval(scores)
+    pairs = sum(c.pairs for c in per_task.values())
+    disagreements = sum(c.disagreements for c in per_task.values())
+    return {
+        "prompts": len(scores),
+        "pairs": pairs,
+        "win_rate": round(sum(scores) / len(scores), 4) if scores else None,
+        "interval": [round(ci[0], 4), round(ci[1], 4)] if ci else None,
+        "verdict": verdict(ci),
+        "wins": sum(c.wins for c in per_task.values()),
+        "losses": sum(c.losses for c in per_task.values()),
+        "ties": sum(c.ties for c in per_task.values()),
+        "swap_agreement": round(1 - disagreements / pairs, 4) if pairs else None,
+        "judge_errors": sum(c.errors for c in per_task.values()),
+        "per_prompt": {t: round(c.score, 4) for t, c in scored.items()},
+    }
+
+
+# The whole evaluation.
+
+def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], judge: Judge,
+                 judge_model: str | None, caliper: str | None, now: datetime | None = None, workers: int = 4) -> dict:
+    with_run = runs["with"]
+    prompts = {**with_run.prompts}
+    comparisons = {"vs_without": summarise(judge_all(judge, arm_pairs(with_run, runs["without"]), prompts, workers))}
+    if "placebo" in runs:
+        comparisons["vs_placebo"] = summarise(judge_all(judge, arm_pairs(with_run, runs["placebo"]), prompts,
+                                                        workers))
+    noise = summarise(judge_all(judge, noise_pairs(with_run), prompts, workers))
+    main = comparisons["vs_without"]
+    meta = with_run.meta
+    return {
+        "schema": EVAL_SCHEMA,
+        "tool": {"name": "skill-hall", "version": __version__},
+        "generated_at": iso((now or datetime.now(timezone.utc)).replace(microsecond=0)),
+        "skill": skill,
+        "spec": spec_name,
+        "method": {
+            "k": k, "isolated": True, "unit": "prompt", "interval": "95% Student t over prompts, ties count half",
+            "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2},
+            "min_prompts": MIN_PROMPTS,
+        },
+        "runner": {"name": CALIPER_PACKAGE, "version": caliper, "backend": meta.get("backend"),
+                   "model": meta.get("model"), "cli_version": meta.get("cli_version")},
+        "arms": {arm: run.summary for arm, run in runs.items()},
+        "comparisons": comparisons,
+        "noise": noise,
+        "result": {
+            "verdict": main["verdict"],
+            "reportable": main["prompts"] >= MIN_PROMPTS and k >= MIN_K,
+            "win_rate": main["win_rate"],
+            "interval": main["interval"],
+            "prompts": main["prompts"],
+            "vs_placebo": comparisons.get("vs_placebo", {}).get("verdict"),
+        },
+    }
+
+
+def eval_dir(state: Path) -> Path:
+    return state / "eval"
+
+
+def write_record(record: dict, state: Path) -> Path:
+    folder = eval_dir(state) / _safe(record["skill"])
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = record["generated_at"].replace(":", "-")
+    fd, tmp = tempfile.mkstemp(prefix=".eval.", dir=folder)
+    target = folder / f"{stamp}.json"
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+    os.replace(tmp, target)
+    return target
+
+
+def _safe(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:128] or "_"
+
+
+def latest_records(state: Path) -> dict[str, dict]:
+    """The newest eval record of each skill, by its generated_at; unreadable files are skipped."""
+    out: dict[str, dict] = {}
+    root = eval_dir(state)
+    if not root.is_dir():
+        return out
+    for path in root.glob("*/*.json"):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or rec.get("schema") != EVAL_SCHEMA or not isinstance(rec.get("skill"), str):
+            continue
+        if not isinstance(rec.get("result"), dict) or not isinstance(rec.get("generated_at"), str):
+            continue
+        old = out.get(rec["skill"])
+        if old is None or rec["generated_at"] > old["generated_at"]:
+            out[rec["skill"]] = rec
+    return out
+
+
+def scorecard_cell(rec: dict | None) -> dict | None:
+    """What the scorecard shows for a skill: the latest result, or None when it was never evaluated."""
+    if rec is None:
+        return None
+    r = rec["result"]
+    return {"verdict": r.get("verdict"), "win_rate": r.get("win_rate"), "interval": r.get("interval"),
+            "prompts": r.get("prompts"), "reportable": r.get("reportable"), "vs_placebo": r.get("vs_placebo"),
+            "evaluated_at": rec.get("generated_at"), "model": (rec.get("runner") or {}).get("model")}
+
+
+def _pct(x: float | None) -> str:
+    return "-" if x is None else f"{round(x * 100)}%"
+
+
+def cell_text(cell: dict | None) -> str:
+    if cell is None:
+        return "-"
+    ci = cell.get("interval")
+    text = f"{cell['verdict']} {_pct(cell.get('win_rate'))}"
+    if ci:
+        text += f" [{_pct(ci[0])}, {_pct(ci[1])}]"
+    text += f", {cell.get('prompts')} prompts"
+    if not cell.get("reportable"):
+        text += " (below the minimum)"
+    return text
+
+
+def terminal_lines(record: dict) -> list[str]:
+    res = record["result"]
+    lines = [f"{record['skill']}: {res['verdict']} against no skill: win rate {_pct(res['win_rate'])}"
+             + (f", 95% interval {_pct(res['interval'][0])} to {_pct(res['interval'][1])}" if res["interval"] else "")
+             + f", over {res['prompts']} prompts"]
+    placebo = record["comparisons"].get("vs_placebo")
+    if placebo:
+        lines.append(f"  against the placebo: {placebo['verdict']}, win rate {_pct(placebo['win_rate'])}")
+    noise = record["noise"]
+    lines.append(f"  noise band (with against with): win rate {_pct(noise['win_rate'])}"
+                 + (f", {_pct(noise['interval'][0])} to {_pct(noise['interval'][1])}" if noise["interval"] else ""))
+    agree = record["comparisons"]["vs_without"]["swap_agreement"]
+    lines.append(f"  judge agreed with itself across orders on {_pct(agree)} of pairs")
+    for arm, s in record["arms"].items():
+        tok = s["tokens"]
+        tok_text = "-" if tok is None else f"{sum(tok.values()):,}"
+        lines.append(f"  {arm:<8} success {_pct(s['success_rate'])}  tokens {tok_text}  wall {s['wall_seconds']} s  "
+                     f"tool calls {s['tool_calls']}  attempts {s['attempts']}")
+    if not res["reportable"]:
+        lines.append(f"  not a reportable result: ADR 0006 asks for at least {MIN_PROMPTS} prompts and k >= {MIN_K}")
+    return lines
+
+
+def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, placebo: bool, env: dict[str, str],
+             judge: Judge | None = None, workers: int = 4) -> dict:
+    caliper = find_caliper(env)
+    version = caliper_version(caliper, env)
+    if version != CALIPER_VERSION:
+        raise EvalError(f"skill-hall eval is tested with {CALIPER_PACKAGE} {CALIPER_VERSION}; found "
+                        f"{version or 'an unknown version'}. Install it with "
+                        f"`pipx install --force {CALIPER_PACKAGE}=={CALIPER_VERSION}`")
+    judge = judge or claude_judge(judge_model, env)
+    cwd = spec.path.parent
+    runs: dict[str, ArmRun] = {}
+    with tempfile.TemporaryDirectory(prefix="skill-hall-eval.") as tmp:
+        work = Path(tmp)
+        plan: list[tuple[str, Path, str | None]] = [("with", spec.path, None), ("without", spec.path, spec.skill)]
+        placebo_spec = None
+        try:
+            if placebo:
+                placebo_spec = write_placebo(spec, work)
+                plan.append(("placebo", placebo_spec, None))
+            for arm, spec_path, ablate in plan:
+                out = work / f"{arm}.json"
+                run_caliper(caliper, caliper_args(spec_path, out, k, model, ablate), cwd, env)
+                runs[arm] = read_run(out, spec.skill)
+        finally:
+            if placebo_spec is not None:
+                placebo_spec.unlink(missing_ok=True)
+    check_isolation(runs, spec.skill)
+    record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers)
+    main = record["comparisons"]["vs_without"]
+    if main["pairs"] == 0 and main["judge_errors"]:
+        raise EvalError(f"the judge gave no verdict on any of {main['judge_errors']} pairs: check that `claude -p` "
+                        "works here (signed in, the model named by --judge-model exists)")
+    return record
+
+
+def records_for(skills: Iterable[str], state: Path) -> dict[str, dict | None]:
+    latest = latest_records(state)
+    return {name: scorecard_cell(latest.get(name)) for name in skills}
