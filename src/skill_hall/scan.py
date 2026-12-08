@@ -17,9 +17,9 @@ import re
 import stat
 import subprocess
 from collections import deque
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import yaml
 
@@ -188,8 +188,7 @@ def read_skill_md(path: Path, folder_name: str) -> SkillDoc:
         doc.error = "front matter is not closed with a --- line"
         return doc
     front = "\n".join(lines[1:end])
-    body = "\n".join(lines[end + 1:])
-    doc.body_bytes = len(body.encode("utf-8"))
+    doc.body_bytes = len(body_of(text).encode("utf-8"))
     if len(front.encode("utf-8")) > FRONT_MATTER_MAX_BYTES:
         doc.error = "front matter is over 64 KB"
         return doc
@@ -224,6 +223,13 @@ def read_skill_md(path: Path, folder_name: str) -> SkillDoc:
     doc.listing_bytes = (len((doc.name or folder_name).encode("utf-8", "surrogateescape"))
                          + len(doc.description.encode("utf-8")))
     return doc
+
+
+def body_of(text: str) -> str:
+    """A SKILL.md's text after its front matter; the whole text when it has no closed one."""
+    lines = text.split("\n")
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None) if lines[0].strip() == "---" else None
+    return text if end is None else "\n".join(lines[end + 1:])
 
 
 def _whole_characters(text: str, halves: list[bool]) -> str:
@@ -288,11 +294,23 @@ class Variant:
     files: int
     bytes: int
     large_files: list[Path]
-    links: bool = False  # whether one of the files is a link, or is reached through a linked folder
+
+
+class Shown(Protocol):
+    """What an export shows of a skill's files; its variant hash and sizes are made from that."""
+
+    def name(self, rel: str) -> str:
+        """A file's relative path."""
+
+    def link(self, path: Path) -> str | None:
+        """None for a file to read; otherwise what is hashed as a link's target, or "" to leave the entry out."""
+
+    def content(self, path: Path) -> tuple[bytes, int]:
+        """The SHA-256 and the size of a file's content."""
 
 
 def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = None,
-               stand_in: Callable[[Path], str | None] | None = None) -> Variant:
+               shown: Shown | None = None) -> Variant:
     """One hash over the folder's sorted relative paths and contents.
 
     When git_root (the top folder of a repository holding a configured source) contains the folder, the file set is
@@ -301,32 +319,26 @@ def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = No
     file's content; a link to a folder, or one that leads nowhere, by its target text. A file over 50 MB is hashed by
     path and size only and reported.
 
-    stand_in, which an export passes, is asked about each link and each file below a linked folder. A text it gives is
-    hashed as the link's target ("" leaves the entry out), and nothing behind the link is read, counted or reported.
+    With shown, which an export passes, names, links and contents are taken as it gives them. Nothing behind a link it
+    gives a text for is read, counted or reported.
     """
     rels, basis = file_set(folder, extra_ignore, git_root)
     h = hashlib.sha256()
     total = 0
     count = 0
     large: list[Path] = []
-    links = False
-    direct: dict[Path, bool] = {folder: True}  # folders, and whether no link leads to them from the skill's folder
     for rel in rels:
         path = folder / rel
-        if path.parent not in direct:
-            direct[path.parent] = os.path.realpath(path.parent) == os.path.join(os.path.realpath(folder), os.path.dirname(rel))
         try:
             st = os.lstat(path)
         except OSError:
             continue
-        key = rel.encode("utf-8", "surrogateescape") + b"\0"
-        if stat.S_ISLNK(st.st_mode) or not direct[path.parent]:
-            links = True
-            shown = stand_in(path) if stand_in is not None else None
-            if shown is not None:
-                if shown:
-                    h.update(key + b"link:" + shown.encode("utf-8", "surrogateescape") + b"\0")
-                continue
+        key = (rel if shown is None else shown.name(rel)).encode("utf-8", "surrogateescape") + b"\0"
+        target_text = shown.link(path) if shown is not None else None
+        if target_text is not None:
+            if target_text:
+                h.update(key + b"link:" + target_text.encode("utf-8", "surrogateescape") + b"\0")
+            continue
         if stat.S_ISLNK(st.st_mode):
             try:
                 target = os.stat(path)
@@ -341,16 +353,19 @@ def variant_of(folder: Path, extra_ignore: list[str], git_root: Path | None = No
             st = target
         if stat.S_ISREG(st.st_mode):
             count += 1
-            total += st.st_size
             if st.st_size > LARGE_FILE_BYTES:
+                total += st.st_size
                 large.append(path)
                 h.update(key + f"size:{st.st_size}:not-hashed".encode() + b"\0")
                 continue
             try:
-                h.update(key + _file_digest(path) + b"\0")
+                digest, size = (_file_digest(path), st.st_size) if shown is None else shown.content(path)
+                h.update(key + digest + b"\0")
             except OSError:
+                size = st.st_size
                 h.update(key + b"unreadable\0")
-    return Variant("sha256:" + h.hexdigest(), basis, count, total, large, links)
+            total += size
+    return Variant("sha256:" + h.hexdigest(), basis, count, total, large)
 
 
 def file_set(folder: Path, extra_ignore: list[str], git_root: Path | None = None) -> tuple[list[str], str]:

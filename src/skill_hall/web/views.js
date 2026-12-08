@@ -340,7 +340,7 @@ function copyItem(ctx, inst) {
 function sizeFacts(ctx, inst) {
   if (!inst) return null;
   const text = own(ctx.bundle.texts, inst.id) || {};
-  const linked = inst.withheld && !inst.skill_md_bytes; // an export counts nothing behind such a link
+  const linked = inst.not_counted; // an export counts nothing behind a link out of the skill's folder
   return el("div", {},
     facts([
       ["SKILL.md", linked ? "not counted: a link out of the skill's folder" : `${countOf(text.lines || 0, "line")}, ${countOf(inst.skill_md_bytes, "byte")}`],

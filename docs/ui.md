@@ -146,13 +146,17 @@ What goes into the files `site` writes (and `ui --as-published` serves):
 - No size, estimate or hash of a file behind such a link either. A copy's file count, bytes and token
   estimates, and an agent tool's listing estimate, cover the files in the skill's own folder; a link
   counts as nothing and is listed with 0 bytes. That such a file is over 50 MB or may not be read is
-  left out of the findings. The variant hash covers the link by what the export shows of its target,
-  not by the file's content or the target as written (a hash of a path that holds the account's name
-  lets anyone who tries names find it). So such a copy can have another variant hash here than in the
-  `catalog` command and the local view, which follow the link. Which copies are the same variant is
-  taken from there: an export shows the same forks, and so tells whether two copies are equal, the
-  files behind their links included. A variant that has a copy without such links keeps its hash, and
-  one that would read like another is hashed once more.
+  left out of the findings.
+- Sizes, estimates and variant hashes made from what the export publishes, not from the files as they
+  are on disk: where the home folder's path or a labelled folder's (below) is replaced in a file, its
+  name or a link, they are made after that. A hash of a text that holds the account's name would let
+  anyone who tries names find it. For such a file, a parse error does not say the column or byte. Every
+  link out of the skill's folder is hashed alike, wherever it leads. So a copy with such a path or link
+  can have another variant hash here than in the `catalog` command and the local view; any other copy
+  has the same. Which copies are the same variant is taken from there: an export shows the same forks,
+  and so tells whether two copies are equal, the files behind their links and the replaced paths
+  included. A variant that has a copy in which nothing is replaced keeps its hash, and one that would
+  read like another is hashed once more. Of a file over 50 MB the size on disk is given.
 - The home folder's path is replaced by `~` in every file, the skills' texts included, also where it
   stands inside a longer path or a web address, so no text names it. In a backup that mirrors the home
   path, that part is `~` too, also when a labelled folder (below) ends inside it: `<external-1>~/skills`.
