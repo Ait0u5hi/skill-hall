@@ -28,13 +28,19 @@ def default_cache_dir(env: Mapping[str, str], home: Path) -> Path:
     return xdg_dir(env, "XDG_CACHE_HOME", home, ".cache") / "skill-hall" / "ui"
 
 
+NAME_ENDS = r"(?![\w\-]|\.[\w\-])"  # what may not follow a folder's path in free text: the rest of a longer name
+
+
 class HomeScrubber:
     """Rewrites the home folder to ~ in paths and in any free text (descriptions, error messages).
 
     Both the home path as given and its real path are rewritten, since a home reached through a link
-    shows up in resolved paths under its real name. A longer name that merely starts with the home path
-    (a sibling such as <home>2 or <home>.bak) is another folder and is left as written; a home path at the
-    end of a sentence ("... in <home>.") is still rewritten.
+    shows up in resolved paths under its real name.
+
+    A path (the `path` method) is rewritten only when it is the home folder or lies below it, whole names compared. In
+    free text (the `text` method) the home path is rewritten wherever it stands, also inside an address or a longer
+    path, so that no text names it. A longer name that merely starts with the home path (a sibling such as <home>2 or
+    <home>.bak) is left as written; a home path at the end of a sentence ("... in <home>.") is still rewritten.
     """
 
     def __init__(self, home: Path) -> None:
@@ -43,13 +49,17 @@ class HomeScrubber:
             names.add(os.path.realpath(home).rstrip("/"))
         except OSError:
             pass
-        names = sorted((n for n in names if n and n != "/"), key=len, reverse=True)
-        self._patterns = [re.compile(re.escape(n) + r"(?![\w\-]|\.[\w\-])") for n in names]
+        self._names = sorted((n for n in names if n and n != "/"), key=len, reverse=True)
+        self._patterns = [re.compile(re.escape(n) + NAME_ENDS) for n in self._names]
 
     def path(self, value: Path | str | None) -> str | None:
         if value is None:
             return None
-        return self.text(str(value))
+        value = str(value)
+        for name in self._names:
+            if value == name or value.startswith(name + "/"):
+                return "~" + value[len(name):]
+        return value
 
     def text(self, value: str) -> str:
         for pattern in self._patterns:

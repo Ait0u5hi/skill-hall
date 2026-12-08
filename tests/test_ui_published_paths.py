@@ -21,6 +21,8 @@ from pathlib import Path
 from catalog_fixtures import Home
 
 from skill_hall import bundle as bundle_module
+from skill_hall.catalog import build_catalog
+from skill_hall.config import load_config
 from skill_hall.paths import HomeScrubber
 
 LABEL = r"<external-\d+>"
@@ -475,6 +477,388 @@ class WrittenPaths(Published):
                 os.symlink(target, skill / "ref.md")
         h.config({"sources": ["~/one", "~/two"]})
         self.assertEqual(self.warned(h), [])
+
+
+class WholePaths(Published):
+    """A path field is the home folder's or a labelled folder's only when it starts with that whole path, and each copy
+    is read from the folder the catalog found it in, not from the text that shows it."""
+
+    def views(self, h: Home, source: Path) -> tuple[dict, dict]:
+        """The one copy below source and the bundle's entry for it, checked to be read: in the local view, in an export."""
+        h.config({"sources": [str(source)]})
+        cfg = load_config(h.home / ".config" / "skill-hall" / "config.yaml", h.home, explicit=True)
+        found = []
+        for publish in (False, True):
+            out = h.root / f"view-{publish}"
+            bundle_module.write_bundle(build_catalog(cfg, h.home), cfg, h.home, out, publish=publish)
+            (inst,) = self.catalog(out)["instances"]
+            self.assertIn("Body.", self.text_of(out, inst))
+            self.assertEqual([f["path"] for f in self.bundle(out)["files"][inst["id"]]["items"]], ["SKILL.md"])
+            found.append(inst)
+            if publish:
+                for path in (p for p in out.rglob("*") if p.is_file()):
+                    self.assertNotIn(str(h.home).encode(), path.read_bytes(), str(path.relative_to(out)))
+        return found[0], found[1]
+
+    def test_a_source_below_a_copy_of_the_home_path_is_shown_and_read(self):
+        h = Home(self)
+        source = Path(f"{h.root}/backup{h.home}/skills")
+        write_skill(source / "alpha")
+        local, public = self.views(h, source)
+        self.assertEqual((local["path"], local["seen_at"]), (f"{source}/alpha", [f"{source}/alpha"]))
+        self.assertRegex(public["path"], f"^{LABEL}/alpha$")
+
+    def test_a_copy_of_the_home_path_below_a_source_is_read_and_not_named_in_an_export(self):
+        h = Home(self)
+        source = h.root / "backup"
+        inner = Path(f"{source}{h.home}/skills/alpha")
+        write_skill(inner)
+        local, public = self.views(h, source)
+        self.assertEqual(local["path"], str(inner))
+        self.assertRegex(public["path"], f"^{LABEL}~/skills/alpha$")
+
+    def test_a_copy_of_the_home_path_inside_the_home_folder_is_read_and_not_named_in_an_export(self):
+        h = Home(self)
+        source = Path(f"{h.home}/Backups{h.home}/src")
+        write_skill(source / "alpha")
+        local, public = self.views(h, source)  # checks that no file of the export holds the home path
+        self.assertEqual(local["path"], f"~/Backups{h.home}/src/alpha")
+        self.assertEqual((public["path"], public["seen_at"]), ("~/Backups~/src/alpha", ["~/Backups~/src/alpha"]))
+
+    def test_a_repository_whose_name_is_not_text_publishes_no_ignored_file(self):
+        for above in ("home", "outside"):
+            with self.subTest(above=above):
+                h = Home(self)
+                top = h.home if above == "home" else h.root / "ext"
+                repo = top / "repo"
+                fork = write_skill(repo / "skills" / "alpha", body="Body, changed.\n")
+                (fork / "secret.env").write_text("IGNORED-4c1d\n", encoding="utf-8")
+                (repo / ".gitignore").write_text("secret.env\n", encoding="utf-8")
+                h.git(repo, "init", "-q")
+                h.git(repo, "add", "-A")
+                h.git(repo, "commit", "-q", "-m", "skills")
+                odd = Path(os.fsdecode(os.fsencode(top) + b"/r\xff"))
+                try:
+                    os.rename(repo, odd)
+                except OSError:
+                    self.skipTest("this file system takes only UTF-8 names")
+                h.skill("plain", "alpha")
+                h.link("linked", odd / "skills")
+                h.config({"sources": ["~/plain", "~/linked"]})
+                out = self.export(h)
+                data = self.catalog(out)
+                (inst,) = [i for i in data["instances"] if i["path"] != "~/plain/alpha"]
+                self.assertEqual(inst["hash_basis"], "git")
+                self.assertIn("changed", self.text_of(out, inst))
+                self.assertEqual([f["path"] for f in self.bundle(out)["files"][inst["id"]]["items"]], ["SKILL.md"])
+                for path in (p for p in out.rglob("*") if p.is_file()):
+                    for word in (b"IGNORED-4c1d", b"secret.env"):
+                        self.assertNotIn(word, path.read_bytes(), str(path.relative_to(out)))
+
+    def test_a_folder_beside_the_home_folder_is_not_the_home_folder(self):
+        for end in (" old", "+old", "@old", ",old", "~"):
+            with self.subTest(end=end):
+                h = Home(self)
+                source = Path(f"{h.home}{end}") / "skills"
+                write_skill(source / "alpha")
+                local, public = self.views(h, source)
+                self.assertEqual(local["path"], f"{source}/alpha")
+                self.assertRegex(public["path"], f"^{LABEL}/alpha$")
+                self.assertRegex(" ".join(public["seen_at"]), f"^{LABEL}/alpha$")
+
+    def test_a_copy_behind_a_link_in_a_folder_beside_the_home_folder_is_labelled(self):
+        h = Home(self)
+        beside = Path(f"{h.home} old")
+        write_skill(beside / "customer-7c1e" / "deals-5e1a" / "gamma", "gamma")
+        h.link("src/way", beside)
+        h.config({"sources": ["~/src"]})
+        out = self.export(h)
+        (inst,) = self.catalog(out)["instances"]
+        self.assertRegex(inst["path"], f"^{LABEL}/gamma$")
+        self.assertEqual(inst["seen_at"], ["~/src/way/.../gamma"])
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            for word in (b"customer-7c1e", b"deals-5e1a"):
+                self.assertNotIn(word, path.read_bytes(), str(path.relative_to(out)))
+
+    def test_a_copy_in_a_folder_whose_name_is_not_text_is_read(self):
+        h = Home(self)
+        source = h.home / "src"
+        source.mkdir()
+        write_skill(source / "plain")
+        try:
+            os.rename(source / "plain", os.fsencode(source) + b"/p\xff")
+        except OSError:
+            self.skipTest("this file system takes only UTF-8 names")
+        local, _ = self.views(h, source)
+        self.assertEqual(local["path"], "~/src/p\ufffd")
+
+    def named(self, h: Home, source: Path, word: str, front: str = "description: d", forks: list | None = None) -> dict:
+        """An export of the skill alpha below source, with this front matter. No file written may hold word."""
+        (source / "alpha").mkdir(parents=True)
+        (source / "alpha" / "SKILL.md").write_text(f"---\nname: alpha\n{front}\n---\n\nBody.\n", encoding="utf-8")
+        config = {"sources": [str(source)]}
+        if forks:
+            h.skill("src", "alpha")
+            config = {"sources": ["~/src", str(source)], "known_forks": forks}
+        h.config(config)
+        out = self.export(h)
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(word.encode(), path.read_bytes(), str(path.relative_to(out)))
+        return self.catalog(out)
+
+    def test_a_text_of_the_catalog_that_names_a_labelled_folder_holds_its_label(self):
+        # The home path inside the folder's path, or at its start, must not keep the folder from its label.
+        places = {"mirror": lambda h: Path(f"{h.root}/bk-3d7a{h.home}/skills"),
+                  "mirror of the real home": lambda h: Path(f"{h.root}/bk-3d7a{os.path.realpath(h.home)}/skills"),
+                  "beside": lambda h: Path(f"{h.home} old/bk-3d7a/skills")}
+        for place, where in places.items():
+            for key in ("description", "workdir"):
+                with self.subTest(place=place, key=key):
+                    h = Home(self, linked_home="real" in place)
+                    source = where(h)
+                    front = f"{key}: Lives in {source}/alpha now."
+                    (inst,) = self.named(h, source, "bk-3d7a", front)["instances"]
+                    self.assertRegex(inst["frontmatter"][key], f"^Lives in {LABEL}/alpha now[.]$")
+                    if key == "description":
+                        self.assertEqual(inst["description"], inst["frontmatter"][key])
+            with self.subTest(place=place, key="known_forks"):
+                h = Home(self, linked_home="real" in place)
+                source = where(h)
+                forks = [{"path": f"{source}/alpha", "reason": f"the old copy in {source} stays"}]
+                (skill,) = self.named(h, source, "bk-3d7a", forks=forks)["skills"]
+                (fork,) = [f for v in skill["variants"] for f in v["registered_forks"]]
+                self.assertRegex(fork["reason"], f"^the old copy in {LABEL} stays$")
+
+    def test_a_label_that_ends_inside_a_copy_of_the_home_path_leaves_no_name_of_it(self):
+        # A backup of the folder that holds the home folder: the labelled path ends before the home folder's own name.
+        for linked in (False, True):
+            for below, shown in (("", f"{LABEL}~/skills"), ("shared", f"{LABEL}~/notes")):
+                with self.subTest(linked_home=linked, source=below or "the backup itself"):
+                    h = Home(self, linked_home=linked)
+                    backup = Path(f"{h.root}/bk-3d7a{os.path.realpath(h.root)}")
+                    inside = f"{backup}/{h.real_home.name}" + ("/notes" if below else "/skills")
+                    folder = backup / below / "alpha" if below else Path(inside) / "alpha"
+                    write_skill(folder, body=f"See {inside} now.\n")
+                    text = (folder / "SKILL.md").read_text(encoding="utf-8")
+                    (folder / "SKILL.md").write_text(text.replace("description: d", f"description: In {inside} now."),
+                                                     encoding="utf-8")
+                    h.config({"sources": [str(backup / below)]})
+                    out = self.export(h)
+                    for path in (p for p in out.rglob("*") if p.is_file()):
+                        for word in (h.token, "bk-3d7a"):
+                            self.assertNotIn(word.encode(), path.read_bytes(), str(path.relative_to(out)))
+                    (inst,) = self.catalog(out)["instances"]
+                    self.assertRegex(inst["path"], f"^{LABEL}/alpha$" if below else f"^{LABEL}~/skills/alpha$")
+                    self.assertRegex(inst["description"], f"^In {shown} now[.]$")
+                    self.assertRegex(self.text_of(out, inst), f"See {shown} now[.]")
+
+    def test_a_path_that_enters_a_copy_of_the_home_path_by_a_link_does_not_name_the_home_folder(self):
+        # Behind the link the home path is not whole in the text, so nothing there is replaced by ~.
+        ways = {"a link to the backup": lambda b: b, "a link to the folder above it": lambda b: b.parent}
+        for way, leads_to in ways.items():
+            for end, shown in (("", "~"), (" old", "~ old")):
+                with self.subTest(way=way, end=end):
+                    h = Home(self)
+                    backup = Path(f"{h.root}/bk-3d7a{os.path.realpath(h.root)}")
+                    write_skill(backup / (h.home.name + end) / "skills" / "alpha")
+                    (h.home / "src").mkdir()
+                    h.link("src/way", leads_to(backup))
+                    h.config({"sources": ["~/src", str(backup)]})
+                    out = self.export(h)
+                    for path in (p for p in out.rglob("*") if p.is_file()):
+                        self.assertNotIn(h.token.encode(), path.read_bytes(), str(path.relative_to(out)))
+                    (inst,) = self.catalog(out)["instances"]
+                    self.assertRegex(inst["path"], f"^{LABEL}{shown}/skills/alpha$")
+                    self.assertIn("~/src/way/.../skills/alpha", inst["seen_at"])
+
+    def test_a_link_to_the_folder_above_a_home_folder_whose_name_is_not_text_does_not_name_it(self):
+        h = Home(self)
+        home = Path(os.fsdecode(os.fsencode(h.home) + b"-\xff-x"))
+        try:
+            os.rename(h.home, home)
+        except OSError:
+            self.skipTest("this file system takes only UTF-8 names")
+        h.home = h.real_home = home
+        h.skill("src", "alpha")
+        h.link("src/way", h.root)
+        h.config({"sources": ["~/src", str(h.root)]})
+        out = self.export(h)
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(h.token.encode(), path.read_bytes(), str(path.relative_to(out)))
+
+    def test_a_source_that_is_a_link_into_a_copy_of_the_home_path_does_not_name_the_home_folder(self):
+        h = Home(self)
+        backup = Path(f"{h.root}/bk-3d7a{os.path.realpath(h.root)}")
+        write_skill(backup / h.home.name / "alpha")
+        os.symlink(backup, h.root / "way")
+        for sources in ([backup], [backup, backup / h.home.name]):  # in the second the copy of the home folder has a label
+            with self.subTest(sources=len(sources)):
+                h.config({"sources": [*map(str, sources), str(h.root / "way")]})
+                out = self.export(h)
+                for path in (p for p in out.rglob("*") if p.is_file()):
+                    self.assertNotIn(h.token.encode(), path.read_bytes(), str(path.relative_to(out)))
+                (inst,) = self.catalog(out)["instances"]
+                self.assertIn(True, [bool(re.fullmatch(f"{LABEL}/.../alpha", seen)) for seen in inst["seen_at"]])
+
+    def test_a_backup_that_mirrors_a_labelled_folder_holds_its_label_not_its_path(self):
+        root = lambda h: os.path.realpath(h.root)
+        # Where the backup is, the folder listed as a source there, and the path a copy in it is shown at.
+        cases = {"on a listed disk": (lambda h: h.root / "disk", lambda h: h.root / "disk", f"{LABEL}{LABEL}/beta"),
+                 "below the home folder": (lambda h: h.home / "Backups", lambda h: "~/Backups", f"~/Backups{LABEL}/beta"),
+                 "a source that ends inside the copy": (
+                     lambda h: h.root / "disk", lambda h: f"{h.root}/disk{root(h)}/srv", f"{LABEL}{LABEL}/beta")}
+        for case, (disk, source, shown) in cases.items():
+            for link in (False, True):
+                with self.subTest(case=case, link=link):
+                    h = Home(self)
+                    client = Path(root(h)) / "srv" / "client-4q7e" / "skills"
+                    write_skill(client / "alpha")
+                    copied = Path(f"{disk(h)}{client}")
+                    write_skill(copied / "beta", "beta", f"See {copied}/beta and {client}.\n")
+                    sources = [str(client), str(source(h))]
+                    if link:  # reached by a link to the folder above the copied client folder, too
+                        h.link("src/way", copied.parent.parent)
+                        sources.append("~/src")
+                    h.config({"sources": sources})
+                    out = self.export(h)
+                    for path in (p for p in out.rglob("*") if p.is_file()):
+                        self.assertNotIn(b"client-4q7e", path.read_bytes(), str(path.relative_to(out)))
+                    inst = next(i for i in self.catalog(out)["instances"] if i["name"] == "beta")
+                    self.assertRegex(inst["path"], f"^{shown}$")
+                    self.assertRegex(self.text_of(out, inst), f"See {shown} and {LABEL}[.]")
+                    if link:
+                        self.assertIn("~/src/way/.../beta", inst["seen_at"])
+
+    def assert_unnamed(self, out: Path, word: str) -> None:
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(word.encode(), path.read_bytes(), str(path.relative_to(out)))
+
+    def test_a_file_in_a_skill_whose_path_mirrors_a_labelled_folder_is_listed_under_its_label(self):
+        for inner in ("bk", "docs/bk"):
+            with self.subTest(inner=inner):
+                h = Home(self)
+                client = Path(os.path.realpath(h.root)) / "srv" / "client-4q7e" / "skills"
+                write_skill(client / "beta", "beta")
+                for source, line in (("src", "one\n"), ("src2", "two\n")):
+                    skill = h.skill(source, "alpha", files={f"{inner}{client}/f.md": line})
+                    os.symlink(f"{inner}{client}", skill / f"to-{source}")  # shown in the diff
+                h.config({"sources": [str(client), "~/src", "~/src2"]})
+                out = self.export(h)
+                self.assert_unnamed(out, "client-4q7e")
+                inst = next(i for i in self.catalog(out)["instances"] if i["path"] == "~/src/alpha")
+                listed = [item["path"] for item in self.bundle(out)["files"][inst["id"]]["items"]]
+                self.assertRegex(" ".join(listed), f"{inner}{LABEL}/f[.]md")
+
+    def test_a_file_in_a_skill_that_mirrors_a_labelled_folder_whose_name_is_not_text(self):
+        h = Home(self)
+        client = os.fsencode(os.path.realpath(h.root)) + b"/client-4q7e-\xff/skills"
+        mirror = os.fsencode(h.skill("src", "alpha")) + b"/bk" + client
+        try:
+            os.makedirs(client)
+            os.makedirs(mirror)
+        except OSError:
+            self.skipTest("this file system takes only UTF-8 names")
+        write_skill(Path(os.fsdecode(client)) / "beta", "beta")
+        Path(os.fsdecode(mirror), "f.md").write_text("one\n", encoding="utf-8")
+        h.config({"sources": ["~/src", os.fsdecode(client)]})
+        self.assert_unnamed(self.export(h), "client-4q7e")
+
+    def test_a_backup_of_a_folder_named_like_a_labelled_one_holds_the_label(self):
+        for end in (" old", "+x", ",2", "~"):
+            for place in ("below the home folder", "on a listed disk"):
+                with self.subTest(end=end, place=place):
+                    h = Home(self)
+                    client = Path(os.path.realpath(h.root)) / "client-4q7e"
+                    write_skill(client / "skills" / "alpha")
+                    disk = h.home / "Backups" if "home" in place else h.root / "disk"
+                    write_skill(Path(f"{disk}{client}{end}/skills/beta"), "beta")
+                    h.config({"sources": [str(client / "skills"), str(disk)]})
+                    out = self.export(h)
+                    self.assert_unnamed(out, "client-4q7e")
+                    inst = next(i for i in self.catalog(out)["instances"] if i["name"] == "beta")
+                    self.assertRegex(inst["path"], f"^(?:~/Backups|{LABEL}){LABEL}{re.escape(end)}/skills/beta$")
+
+    def test_a_backup_named_in_a_text_by_a_tilde_holds_the_label(self):
+        h = Home(self)
+        client = Path(os.path.realpath(h.root)) / "client-4q7e" / "skills"
+        write_skill(client / "alpha")
+        write_skill(Path(f"{h.home}/Backups{client}/beta"), "beta", f"See ~/Backups{client}/beta.\n")
+        h.config({"sources": [str(client), "~/Backups"]})
+        out = self.export(h)
+        self.assert_unnamed(out, "client-4q7e")
+        inst = next(i for i in self.catalog(out)["instances"] if i["name"] == "beta")
+        self.assertRegex(self.text_of(out, inst), f"See ~/Backups{LABEL}/beta[.]")
+
+    def test_no_warning_about_a_path_that_is_not_published(self):
+        for folder in ("Backups", "My Backups/2026"):
+            with self.subTest(folder=folder):
+                h = Home(self)
+                client = Path(os.path.realpath(h.root)) / "client-4q7e" / "skills"
+                write_skill(client / "alpha")
+                write_skill(Path(f"{h.home}/{folder}{client}/beta"), "beta")
+                h.config({"sources": [str(client), f"~/{folder}"]})
+                done = h.run("site", "--out", str(h.root / "site"))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assert_unnamed(h.root / "site", "client-4q7e")
+                self.assertNotIn("published as written", done.stderr)
+
+    def test_a_home_path_that_is_not_text_is_replaced_where_the_configuration_spells_it(self):
+        h = Home(self)
+        home = Path(os.fsdecode(os.fsencode(h.home) + b"-\xff-x"))
+        try:
+            os.rename(h.home, home)
+        except OSError:
+            self.skipTest("this file system takes only UTF-8 names")
+        h.home = h.real_home = home
+        h.skill("src", "alpha")
+        h.skill("src2", "alpha", body="Other.\n")
+        # json.dumps spells the byte as an escape, which the configuration is read back from.
+        h.config({"sources": ["~/src", "~/src2"],
+                  "known_forks": [{"path": "~/src2/alpha", "reason": f"old one in {home}/src2"}]})
+        (skill,) = self.catalog(self.export(h))["skills"]
+        (fork,) = [f for v in skill["variants"] for f in v["registered_forks"]]
+        self.assertEqual(fork["reason"], "old one in ~/src2")
+
+    def test_a_skill_named_by_a_path_has_the_same_name_in_every_file(self):
+        h = Home(self)
+        source = Path(f"{h.root}/bk-3d7a{h.home}/skills")
+        for folder, body in ((h.home / "src" / "a", "Body.\n"), (source / "a", "Other.\n")):
+            write_skill(folder, f"{source}/x {h.home}/y", body)
+        h.config({"sources": ["~/src", str(source)]})
+        out = self.export(h)
+        (skill,) = self.catalog(out)["skills"]
+        self.assertRegex(skill["name"], f"^{LABEL}/x ~/y$")
+        (name,) = self.bundle(out)["diffs"]
+        (meta,) = self.bundle(out)["diffs"][name].values()
+        shown = json.loads((out / meta["file"]).read_text(encoding="utf-8"))["skill"]
+        self.assertEqual((name, shown), (skill["name"], skill["name"]))
+
+    def test_a_labelled_folder_is_replaced_in_a_longer_path_and_in_an_address(self):
+        scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme", "/srv/acme/skills"])
+        for before in ("https://example.com", "http://localhost:80", "https://example.com/a", "/mnt/disk", "..", "~",
+                       "../a-b", "-I/mnt/disk", "~/Backups", "/My Disk/old files", "//mnt//disk"):
+            with self.subTest(before=before):
+                self.assertEqual(scrub.text(f"See {before}/srv/acme/x, {before}/srv/acme/skills."),
+                                 f"See {before}<external-1>/x, {before}<external-2>.")
+        self.assertEqual(scrub.unlabelled, set())
+
+    def test_a_labelled_folder_is_replaced_whatever_stands_before_it(self):
+        scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme"])
+        for before in ("", "(", '"', "`", "-I", "-isystem", "PATH=/bin:", "dir=", "2>", "file://", "file://localhost",
+                       "**", "_", "<code>", "backup-host:", "a,", "${DIR:-", "${DIR-", "${DIR:+", "s@", "s_", "s@/old/x@",
+                       "s+/old/x+", "\\033[1;32m", "\\e", "a\\0", "\\n", "/a/b\\n", "/", "open%20", "/a%20", "&quot;", "1.", "~~",
+                       "word-", "word", "ssh://box", "sftp://box:22", "vscode://file", "$ROOT", "example.com", "x" * 600,
+                       "/My Files"):
+            with self.subTest(before=before):
+                self.assertEqual(scrub.text(f"See {before}/srv/acme/x now."), f"See {before}<external-1>/x now.")
+
+    def test_free_text_never_holds_the_home_path(self):
+        scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/mnt/b/users/someone/skills", "/users/someone old"])
+        for text, want in (("https://example.com/users/someone/x", "https://example.com~/x"),
+                           ("-isystem/users/someone/x", "-isystem~/x"), ("/mnt/b/users/someone/skills/a", "<external-1>/a"),
+                           ("/mnt/c/users/someone/skills", "/mnt/c~/skills"), ("/users/someone old/x", "<external-2>/x"),
+                           ("https://example.com/users/someone old/x", "https://example.com<external-2>/x")):
+            self.assertEqual(scrub.text(text), want)
 
 
 class TopLevelFolders(unittest.TestCase):
