@@ -903,9 +903,8 @@ class WithheldErrors(Published):
         self.assertIn("outside the skill's folder", finding["message"])
 
 
-class BehindLinks(Published):
-    """An export says nothing that was read from a file behind a link out of its skill's folder: no size, estimate or
-    hash of it, and no hash or length of the part of the link's target that is replaced or withheld."""
+class SameExport(Published):
+    """Compares whole exports of homes that differ only in what an export must not tell."""
 
     def written(self, h: Home) -> dict[str, bytes]:
         """Every file of a fresh export but the manifest (which hashes them), without the time."""
@@ -919,6 +918,11 @@ class BehindLinks(Published):
         for rel, data in before.items():
             with self.subTest(file=rel):
                 self.assertEqual(data.decode(), after[rel].decode())
+
+
+class BehindLinks(SameExport):
+    """An export says nothing that was read from a file behind a link out of its skill's folder: no size, estimate or
+    hash of it, and no hash or length of the link's target."""
 
     def test_no_number_comes_from_a_skill_md_outside_the_folder(self):
         h = Home(self)
@@ -946,6 +950,34 @@ class BehindLinks(Published):
         before = self.written(h)
         (h.home / "note.md").write_text(f"---\nname: pulled\ndescription: {'d' * 90}\n---\n\nMore.\n", encoding="utf-8")
         self.assertSameExport(before, self.written(h))
+
+    def test_no_finding_says_that_a_linked_skill_md_is_too_large_to_read(self):
+        for ignore in ([], ["SKILL.md"]):
+            with self.subTest(ignore=ignore):
+                h = Home(self)
+                (h.home / "src" / "pulled").mkdir(parents=True)
+                os.symlink("../../note.md", h.home / "src" / "pulled" / "SKILL.md")
+                with open(h.home / "note.md", "wb") as fh:
+                    fh.truncate(51 * 1024 * 1024)
+                h.config({"sources": ["~/src"], "ignore": ignore})
+                _, local = h.catalog()
+                self.assertIn("UNREADABLE", [f["kind"] for f in local["findings"]])
+                public = self.catalog(self.export(h))
+                self.assertEqual([f for f in public["findings"] if f["kind"] == "UNREADABLE"], [])
+                self.assertEqual(public["summary"]["findings"]["UNREADABLE"], 0)
+
+    def test_where_a_link_out_leads_is_in_no_hash(self):
+        h = Home(self)
+        alpha = h.skill("src", "alpha")
+        h.config({"sources": ["~/src"]})
+        exports = []
+        for client in ("acme", "another-client"):
+            (h.home / client).mkdir()
+            (h.home / client / "note.md").write_text("note\n", encoding="utf-8")
+            (alpha / "note.md").unlink(missing_ok=True)
+            os.symlink(h.home / client / "note.md", alpha / "note.md")
+            exports.append(self.written(h))
+        self.assertSameExport(*exports)
 
     def test_the_content_and_size_of_a_file_behind_a_link_change_nothing(self):
         h = Home(self)
@@ -1042,6 +1074,73 @@ class BehindLinks(Published):
         before = self.written(h)
         (private / "notes.md").write_text("private words, and more of them\n", encoding="utf-8")
         self.assertSameExport(before, self.written(h))
+
+
+class OwnFiles(SameExport):
+    """The hashes and sizes of an export are made from the files as it publishes them, so none lets a reader check a
+    guess at the account's name or at a labelled folder's."""
+
+    def test_names_that_are_replaced_in_a_skills_files_are_in_no_hash_and_no_size(self):
+        exports = []
+        for name, client in (("ann", "client"), ("a-much-longer-name", "other-client")):  # both after the home folder
+            h = Home(self)
+            h.home = h.root / name
+            places = (f"{h.home}/notes.md", f"{h.root}/{client}/skills/notes.md")
+            write_skill(h.root / client / "skills" / "gamma", "gamma")  # so that its folder is labelled
+            for n, place in enumerate(places):
+                text = f"---\nname: alpha{n}\ndescription: Reads {place} first.\n---\n\nRead {place}.\n"
+                alpha = h.skill("src", f"alpha{n}", files={"docs/a.md": f"See {place}\n"})
+                (alpha / "SKILL.md").write_text(text, encoding="utf-8")
+                (alpha / "tool.bin").write_bytes(b"\xff\0" + place.encode() + b"\0")
+                fork = h.skill("forks", f"alpha{n}")
+                (fork / "SKILL.md").write_text(text + "More.\n", encoding="utf-8")
+                (fork / "tool.bin").write_bytes(b"\xff\0other " + place.encode() + b"\0")  # compared by size
+                (fork / "long.md").write_text(f"{place}\n" * 2500, encoding="utf-8")  # too long for a diff
+                for kind, broken in (("yaml", f"---\nx: [{place}, }}\n---\n".encode()),
+                                     ("bytes", f"---\nx: {place}\n---\n".encode() + b"\xff\n")):
+                    bad = h.skill("src", f"bad-{kind}{n}")  # the parser says where in the line or file it stopped
+                    (bad / "SKILL.md").write_bytes(broken)
+            mirror = h.home / "src" / "alpha0" / "backup" / str(h.home).lstrip("/")
+            mirror.mkdir(parents=True)
+            (mirror / "x.md").write_text("x\n", encoding="utf-8")
+            os.symlink(os.path.relpath(mirror / "gone.md", h.home / "src" / "alpha0"), h.home / "src" / "alpha0" / "gone.md")
+            h.config({"sources": ["~/src", "~/forks", str(h.root / client / "skills")]})
+            exports.append(self.written(h))
+        self.assertIn(b'"PARSE"', exports[0]["catalog.json"])
+        self.assertSameExport(*exports)
+
+    def test_whether_a_file_is_too_large_for_a_diff_is_told_by_its_published_size(self):
+        h = Home(self)
+        for n, folder in enumerate(("src", "forks")):  # 1,500 lines, over 256 KB only with the home path written out
+            h.skill(folder, "alpha", files={"a.md": f"{h.home}/{'x' * 150}\n" * 1500 + f"{n}\n"})
+        h.config({"sources": ["~/src", "~/forks"]})
+        self.assertGreater((h.home / "src" / "alpha" / "a.md").stat().st_size, bundle_module.DIFF_READ_CAP)
+        self.assertIn("+1", self.diff_lines(self.export(h), "alpha", "a.md"))
+
+    def test_the_sizes_are_those_of_the_published_text(self):
+        h = Home(self)
+        alpha = h.skill("src", "alpha", body=f"Read {h.home}/notes.md.\n")
+        h.config({"sources": ["~/src"]})
+        out = self.export(h)
+        (inst,) = self.catalog(out)["instances"]
+        size = len((alpha / "SKILL.md").read_text(encoding="utf-8").replace(str(h.home), "~").encode())
+        entry = self.bundle(out)["texts"][inst["id"]]
+        self.assertEqual([inst["bytes"], inst["skill_md_bytes"], entry["bytes"]], [size] * 3)
+        self.assertEqual([f["bytes"] for f in self.bundle(out)["files"][inst["id"]]["items"]], [size])
+        self.assertEqual(len(self.text_of(out, inst).encode()), size)
+        self.assertEqual(inst["body_tokens_estimate"], -(-len("\nRead ~/notes.md.\n") // 4))
+
+    def test_copies_that_differ_only_in_what_is_replaced_stay_two_variants(self):
+        h = Home(self)
+        h.skill("src", "alpha", body=f"Read {h.home}/notes.md.\n")
+        h.skill("forks", "alpha", body="Read ~/notes.md.\n")
+        h.config({"sources": ["~/src", "~/forks"]})
+        _, local = h.catalog()
+        (skill,) = self.catalog(self.export(h))["skills"]
+        self.assertEqual(len({v["variant"] for v in skill["variants"]}), 2)
+        plain = next(i for i in local["instances"] if i["path"] == "~/forks/alpha")
+        self.assertIn(plain["variant"], [v["variant"] for v in skill["variants"]], "nothing is replaced in this copy")
+        self.assertNotIn(local["skills"][0]["reference_variant"], [v["variant"] for v in skill["variants"]])
 
 
 class LinkedParents(Published):
