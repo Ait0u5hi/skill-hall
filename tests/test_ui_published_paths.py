@@ -729,6 +729,64 @@ class WholePaths(Published):
                     if link:
                         self.assertIn("~/src/way/.../beta", inst["seen_at"])
 
+    def assert_unnamed(self, out: Path, word: str) -> None:
+        for path in (p for p in out.rglob("*") if p.is_file()):
+            self.assertNotIn(word.encode(), path.read_bytes(), str(path.relative_to(out)))
+
+    def test_a_file_in_a_skill_whose_path_mirrors_a_labelled_folder_is_listed_under_its_label(self):
+        for inner in ("bk", "docs/bk"):
+            with self.subTest(inner=inner):
+                h = Home(self)
+                client = Path(os.path.realpath(h.root)) / "srv" / "client-4q7e" / "skills"
+                write_skill(client / "beta", "beta")
+                for source, line in (("src", "one\n"), ("src2", "two\n")):
+                    skill = h.skill(source, "alpha", files={f"{inner}{client}/f.md": line})
+                    os.symlink(f"{inner}{client}", skill / f"to-{source}")  # shown in the diff
+                h.config({"sources": [str(client), "~/src", "~/src2"]})
+                out = self.export(h)
+                self.assert_unnamed(out, "client-4q7e")
+                inst = next(i for i in self.catalog(out)["instances"] if i["path"] == "~/src/alpha")
+                listed = [item["path"] for item in self.bundle(out)["files"][inst["id"]]["items"]]
+                self.assertRegex(" ".join(listed), f"{inner}{LABEL}/f[.]md")
+
+    def test_a_file_in_a_skill_that_mirrors_a_labelled_folder_whose_name_is_not_text(self):
+        h = Home(self)
+        client = os.fsencode(os.path.realpath(h.root)) + b"/client-4q7e-\xff/skills"
+        mirror = os.fsencode(h.skill("src", "alpha")) + b"/bk" + client
+        try:
+            os.makedirs(client)
+            os.makedirs(mirror)
+        except OSError:
+            self.skipTest("this file system takes only UTF-8 names")
+        write_skill(Path(os.fsdecode(client)) / "beta", "beta")
+        Path(os.fsdecode(mirror), "f.md").write_text("one\n", encoding="utf-8")
+        h.config({"sources": ["~/src", os.fsdecode(client)]})
+        self.assert_unnamed(self.export(h), "client-4q7e")
+
+    def test_a_backup_named_in_a_text_by_a_tilde_holds_the_label(self):
+        h = Home(self)
+        client = Path(os.path.realpath(h.root)) / "client-4q7e" / "skills"
+        write_skill(client / "alpha")
+        write_skill(Path(f"{h.home}/Backups{client}/beta"), "beta", f"See ~/Backups{client}/beta.\n")
+        h.config({"sources": [str(client), "~/Backups"]})
+        out = self.export(h)
+        self.assert_unnamed(out, "client-4q7e")
+        inst = next(i for i in self.catalog(out)["instances"] if i["name"] == "beta")
+        self.assertRegex(self.text_of(out, inst), f"See ~/Backups{LABEL}/beta[.]")
+
+    def test_no_warning_about_a_path_that_is_not_published(self):
+        for folder in ("Backups", "My Backups/2026"):
+            with self.subTest(folder=folder):
+                h = Home(self)
+                client = Path(os.path.realpath(h.root)) / "client-4q7e" / "skills"
+                write_skill(client / "alpha")
+                write_skill(Path(f"{h.home}/{folder}{client}/beta"), "beta")
+                h.config({"sources": [str(client), f"~/{folder}"]})
+                done = h.run("site", "--out", str(h.root / "site"))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assert_unnamed(h.root / "site", "client-4q7e")
+                self.assertNotIn("published as written", done.stderr)
+
     def test_a_home_path_that_is_not_text_is_replaced_where_the_configuration_spells_it(self):
         h = Home(self)
         home = Path(os.fsdecode(os.fsencode(h.home) + b"-\xff-x"))
@@ -760,17 +818,14 @@ class WholePaths(Published):
         shown = json.loads((out / meta["file"]).read_text(encoding="utf-8"))["skill"]
         self.assertEqual((name, shown), (skill["name"], skill["name"]))
 
-    def test_a_longer_path_or_address_that_holds_a_labelled_folder_is_kept(self):
+    def test_a_labelled_folder_is_replaced_in_a_longer_path_and_in_an_address(self):
         scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme", "/srv/acme/skills"])
-        addresses = ("https://example.com/srv/acme/setup", "http://localhost:80/srv/acme", "https://example.com/a/srv/acme")
-        longer = ("/mnt/disk/srv/acme/x", "../srv/acme", "~/srv/acme/x", "../a-b/srv/acme", "-I/mnt/disk/srv/acme")
-        for kept in (*addresses, *longer):
-            scrub.unlabelled.clear()
-            self.assertEqual(scrub.text(f"See {kept} now."), f"See {kept} now.")
-            if kept in longer:
-                self.assertIn("/srv/acme", " ".join(scrub.unlabelled), kept)  # `site` says that it is published
-        self.assertEqual(scrub.text("https://example.com/srv/acme and /srv/acme/skills/x, /srv/acme."),
-                         "https://example.com/srv/acme and <external-2>/x, <external-1>.")
+        for before in ("https://example.com", "http://localhost:80", "https://example.com/a", "/mnt/disk", "..", "~",
+                       "../a-b", "-I/mnt/disk", "~/Backups", "/My Disk/old files", "//mnt//disk"):
+            with self.subTest(before=before):
+                self.assertEqual(scrub.text(f"See {before}/srv/acme/x, {before}/srv/acme/skills."),
+                                 f"See {before}<external-1>/x, {before}<external-2>.")
+        self.assertEqual(scrub.unlabelled, set())
 
     def test_a_labelled_folder_is_replaced_whatever_stands_before_it(self):
         scrub = bundle_module.ExportScrubber(Path("/users/someone"), ["/srv/acme"])
@@ -787,7 +842,7 @@ class WholePaths(Published):
         for text, want in (("https://example.com/users/someone/x", "https://example.com~/x"),
                            ("-isystem/users/someone/x", "-isystem~/x"), ("/mnt/b/users/someone/skills/a", "<external-1>/a"),
                            ("/mnt/c/users/someone/skills", "/mnt/c~/skills"), ("/users/someone old/x", "<external-2>/x"),
-                           ("https://example.com/users/someone old/x", "https://example.com~ old/x")):
+                           ("https://example.com/users/someone old/x", "https://example.com<external-2>/x")):
             self.assertEqual(scrub.text(text), want)
 
 

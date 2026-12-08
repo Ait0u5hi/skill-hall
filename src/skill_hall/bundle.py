@@ -415,31 +415,11 @@ COMMON_TOP_FOLDERS = frozenset(SYSTEM_FOLDERS + (
     "Applications", "Library", "System", "Users", "Volumes", "private"))
 
 
-# What stands right before a labelled path that is the rest of something longer. Anything else is replaced: a path can
-# follow almost any character (a shell default, a sed separator, an escape), and keeping one publishes it.
-# https://example.com, https://example.com/a
-IN_ADDRESS = re.compile(r"(?<![A-Za-z])https?://[\w.\-@:%]*[^\W_](?:/[\w.\-+@%~]*[^\W_])*\Z")
-IN_OTHER_ADDRESS = re.compile(r"[A-Za-z][\w+.\-]*://[^\s/]*\Z")  # ssh://box, file://: the path after it is a path
-# /mnt/disk (not /a%20, an encoded space), and a word that is only ~ or . or ..
-IN_PATH = re.compile(r"""/[\w.\-+@%]*[^\W_](?<!%[0-9A-Fa-f]{2})\Z|(?:^|(?<=[\s"'`(<>\[{|,;=&:]))(?:~|\.\.?)\Z""")
-
-
-SAME_PATH = re.compile(r"""(?:[^\s"'`<>()\[\]{}|;,:=&]*)""")  # between two places of a text that are parts of one path
-
-
-def _part_of(text: str, at: int) -> str | None:
-    """What a path found at this place of a text is the rest of: a web "address", a longer "path", or nothing (None)."""
-    before = text[max(0, at - 2048):at]
-    if IN_ADDRESS.search(before):
-        return "address"
-    return "path" if IN_PATH.search(before) and not IN_OTHER_ADDRESS.search(before) else None
-
-
 class ExportScrubber(HomeScrubber):
-    """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>. Only paths
-    the catalog holds as paths are replaced: free text that merely starts with a slash (a description such as
-    "/deploy runs it") is kept as written, and so is a longer path or a web address that holds a labelled path, unless
-    that longer path starts in the home folder or a labelled one. A labelled path kept inside a longer path is noted in unlabelled, for the warning `site` gives."""
+    """The home folder as ~, and each folder outside it that the catalog names as a numbered <external-N>, wherever its
+    path stands: in a longer path (a backup that mirrors it) and in a web address too, since a path kept there would be
+    published. Only paths the catalog holds as paths are replaced: free text that merely starts with a slash (a
+    description such as "/deploy runs it") is kept as written."""
 
     def __init__(self, home: Path, external: list[str], withhold_links: bool = True) -> None:
         super().__init__(home)
@@ -449,8 +429,8 @@ class ExportScrubber(HomeScrubber):
         self._labels = {path: f"<external-{n}>" for n, path in enumerate(external, 1)}
         self._longest_first = sorted(self._labels, key=len, reverse=True)
         # One pass over a text, the longest path first, so that no replacement hides another path from its label.
-        # A text of the catalog is made encodable before it comes here, so there a home path that is not UTF-8 is spelled
-        # with U+FFFD. Only texts are searched for that spelling: as a path it may be another folder's.
+        # A text is made encodable first, so there a home path that is not UTF-8 is spelled with U+FFFD. Path() does not
+        # take that spelling for the home folder itself: it may be another folder's.
         names = sorted({*self._names, *map(_clean, self._names)}, key=len, reverse=True)
         self._patterns = [re.compile(re.escape(n) + NAME_ENDS) for n in names]
         every = sorted({*self._labels, *names}, key=len, reverse=True)
@@ -474,9 +454,12 @@ class ExportScrubber(HomeScrubber):
 
     def _further_in(self, value: str) -> str:
         """The rest of a path, with every home path and labelled path in it replaced."""
+        return self._replace_all(value, self._in_path)
+
+    def _replace_all(self, value: str, pattern: re.Pattern | None) -> str:
         out, done = [], 0
-        while self._in_path is not None and (match := self._in_path.search(value, done)):
-            new, end = self._replace(value, match.start(), match.group(), self._in_path)
+        while pattern is not None and (match := pattern.search(value, done)):
+            new, end = self._replace(value, match.start(), match.group(), pattern)
             out += [value[done:match.start()], new]
             done = end
         return "".join([*out, value[done:]])
@@ -508,28 +491,10 @@ class ExportScrubber(HomeScrubber):
 
     def place(self, value: str) -> str:
         """Free text with the home folder and every labelled folder rewritten."""
-        out, done, at = [], 0, 0
-        while self._any is not None and (match := self._any.search(value, at)):
-            begin, found = match.start(), match.group()
-            # The rest of a path whose start was just replaced (a backup in the home folder) is replaced as in a path.
-            follows = done and SAME_PATH.fullmatch(value, done, begin)
-            holder = _part_of(value, begin) if found in self._labels and not follows else None
-            if holder == "path":
-                self.unlabelled.add(found)
-            if holder:
-                home = next((m for p in self._patterns if (m := p.match(value, begin))), None)
-                new, end = "~", home.end() if home else None
-            else:
-                new, end = self._replace(value, begin, found, self._any)
-            if end is None:
-                at = begin + 1
-            else:
-                out += [value[done:begin], new]
-                done = at = end
-        return "".join([*out, value[done:]])
+        return self._replace_all(value, self._any)
 
     def text(self, value: str) -> str:
-        value = self.place(value)
+        value = self.place(_clean(value))  # a file's name may hold bytes that are not UTF-8; the labelled paths are clean
         if self.withhold_links:
             for match in (*WRITTEN_PATH.finditer(value), *QUOTED_PATH.finditer(value)):
                 written = match.group(1)
@@ -655,9 +620,12 @@ def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:
         git = source.get("git")
         if isinstance(git, dict) and isinstance(git.get("root"), str) and scrub.path(git["root"]).startswith("<external-"):
             git["head"] = None
+    # A path field is rewritten as a path, never as text: the text pass would also warn about paths it finds there.
+    fields = [(holder, key, holder[key]) for holder, key in _path_fields(public)]
+    for holder, key, _ in fields:
+        holder[key] = None
     shown = scrub.scrub(public)
-    for (holder, key), (target, _) in zip(_path_fields(public), _path_fields(shown)):
-        value = holder[key]
+    for (_, _, value), (target, key) in zip(fields, _path_fields(shown)):
         target[key] = [scrub.path(p) for p in value] if isinstance(value, list) else scrub.path(value)
     return shown
 

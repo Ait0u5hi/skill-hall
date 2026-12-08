@@ -159,10 +159,8 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   `~/Backups<external-1>/alpha`. Where a link leads into a backup of the home folder or of a labelled one, so
   that the shown path does not hold the whole copied path, that folder's name reads `...`.
   A repository outside the home folder has no commit id in the export. In a text, such a folder's
-  path is replaced wherever it stands, with two exceptions: inside a web address
-  (`https://example.com/acme/setup`, and also `http://localhost:8000/acme/setup`), which `site` does not
-  warn about, and as the rest of a longer path (`/mnt/disk/acme`, `../acme`) that does not start in the home
-  folder or a labelled one, which it does. Text that
+  path is replaced wherever it stands, also inside a longer path (`/mnt/disk<external-1>`) and a web address
+  (`https://example.com<external-1>/setup`), so an address that holds such a path no longer works. Text that
   only starts with a slash (a description such as `/deploy runs it`) is kept as written, and so is an absolute path written inside a skill's own text
   that names none of these folders. `site` warns about such paths when they exist on this machine (except under the system's
   own folders: `/usr`, `/etc`, `/dev`, `/var` and the like), and still exits 0. The warning knows the
