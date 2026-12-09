@@ -50,10 +50,11 @@ tasks = []
 for t in spec["tasks"]:
     attempts = []
     for n in range(k):
-        activated = [] if arm == "without" and not leak else [skill]
+        activated = [] if (arm == "without" and not leak) or os.environ.get("FAKE_NOT_LOADED") == "1" else [skill]
         attempts.append({"attempt": n + 1, "output": f"{arm} answer {n} to {t['name']}", "duration_seconds": 2.0,
                          "outcome": "pass" if arm == "with" or (arm == "candidate" and not (
-                             os.environ.get("FAKE_REGRESS") == "1" and t["name"] == "task 0" and n == 0))
+                             t["name"] == "task 0" and (os.environ.get("FAKE_REGRESS") == "all" or
+                                                        (os.environ.get("FAKE_REGRESS") == "one" and n == 0))))
                          else "task_fail",
                          "usage": {"input_tokens": 100, "output_tokens": 10, "cache_read_tokens": 0,
                                    "cache_creation_tokens": 0},
@@ -232,6 +233,14 @@ class Eval(unittest.TestCase):
             i = c["args"].index("--judge-model")
             self.assertEqual(c["args"][i + 1], "claude-code:sonnet")
 
+    def test_skill_never_loaded_gets_no_verdict(self):
+        self.run_eval(str(self.spec()), "--no-placebo", FAKE_NOT_LOADED="1")
+        rec = self.record()
+        self.assertEqual(rec["result"]["verdict"], "not loaded")
+        self.assertFalse(rec["result"]["reportable"])
+        self.assertEqual(rec["result"]["activation_rate"], 0.0)
+        self.assertIn("not loaded: the agent loaded it in none of the attempts", self.done.stdout)
+
     def test_skill_that_loses_hurts(self):
         self.run_eval(str(self.spec()), "--judge-workers", "8", FAKE_JUDGE="without")
         self.assertEqual(self.record()["result"]["verdict"], "hurts")
@@ -327,11 +336,24 @@ class Eval(unittest.TestCase):
                           "a new-version record is not a with/without result")
 
     def test_candidate_that_loses_a_task_is_rejected(self):
-        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate", FAKE_REGRESS="1")
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate", FAKE_REGRESS="all")
         rec = self.candidate_record()
         self.assertEqual(rec["regressions"], ["task 0"])
         self.assertTrue(rec["result"]["decision"].startswith("reject"))
         self.assertIn("tasks lost: task 0", self.done.stdout)
+
+    def test_one_failed_attempt_is_not_a_lost_task(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate", FAKE_REGRESS="one")
+        rec = self.candidate_record()
+        self.assertEqual(rec["regressions"], [])
+        self.assertEqual(rec["result"]["decision"], "accept")
+
+    def test_candidate_never_loaded_is_inconclusive(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_NOT_LOADED="1")
+        rec = self.candidate_record()
+        self.assertTrue(rec["result"]["decision"].startswith("inconclusive: the agent did not load"))
+        self.assertEqual(rec["result"]["activation_rate"], {"current": 0.0, "candidate": 0.0})
 
     def test_worse_or_unproven_candidate_is_not_accepted(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate()))

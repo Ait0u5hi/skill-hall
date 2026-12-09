@@ -197,13 +197,24 @@ these choices, each inside the decision above:
 - **Record:** `skill-hall/eval@0` in `$XDG_STATE_HOME/skill-hall/eval/<skill>/`, holding numbers,
   task names and the spec's file name, never prompts, answers or paths. The scorecard shows each
   skill's latest record.
+- **Not loaded:** an arm whose agent never loaded the skill (caliper's activation record) ran the
+  bare agent, so the result is "not loaded" for a with/without test and inconclusive for a new
+  version, never a verdict. In a real run, a skill's prompts that did not call for it gave two
+  runs of the bare agent, and a noisy task loss nearly passed for a rejection of the candidate.
+- **Known side effect:** with caliper-eval 0.26.0 each run of Claude Code leaves a session folder
+  under `~/.claude/projects/` named after caliper's temporary working folder, hundreds per eval.
+  Any tool that mines past sessions (an optimizer looking for recurring tasks, for one) then
+  reads eval traffic as work: in a real trial an optimizer turned a planning skill into a grading
+  skill that way. Such tools must leave out sessions from caliper's folders; the fix belongs
+  upstream in caliper.
 - **Controls:** `docs/eval-controls/` holds the two control specs: a skill holding the answer key
   and a skill the agent has no reason to load. A first null control, loaded but saying nothing
   useful, was not null: it changed the answers' style and came out as hurting (see its README).
 - **New-version tests (first version):** `--candidate SKILL.md` runs the version in use and the
   candidate under the same spec, engine and judge, judges candidate against current the same
   blind way, and takes caliper's own per-task grading for protected regressions: a task the
-  version in use passed on every attempt and the candidate failed on any rejects it. It is
+  version in use passed on every attempt and the candidate failed on every attempt rejects it.
+  A first rule, failing on any attempt, rejected an unchanged agent on noise in a real run. It is
   accepted only with a gain whose interval is above 50% over at least 20 prompts; otherwise the
   result is inconclusive or a rejection. Held-out prompts and their run limit are not built yet:
   until they are, the person running it keeps the prompts used to make a candidate out of the

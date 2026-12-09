@@ -44,6 +44,7 @@ CALIPER_PACKAGE = "caliper-eval"
 CALIPER_VERSION = "0.26.0"
 MIN_PROMPTS = 20  # ADR 0006: at least 20 prompts for a reported result
 MIN_K = 3  # ADR 0006: k at least 3 for a with/without test
+NOT_LOADED = "not loaded"  # the verdict when the agent never loaded the skill: the arms ran the same agent
 ARMS = ("with", "without", "placebo")
 # Attempts whose answer is a real answer: caliper's own judge failing (judge_error) does not spoil the answer.
 _ANSWERED = ("pass", "task_fail", "cheat", "not_checked", "judge_error")
@@ -577,8 +578,9 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
         "comparisons": comparisons,
         "noise": noise,
         "result": {
-            "verdict": main["verdict"],
-            "reportable": main["prompts"] >= MIN_PROMPTS and k >= MIN_K,
+            "verdict": NOT_LOADED if not loaded(with_run) else main["verdict"],
+            "activation_rate": with_run.summary["activation_rate"],
+            "reportable": main["prompts"] >= MIN_PROMPTS and k >= MIN_K and loaded(with_run),
             "win_rate": main["win_rate"],
             "interval": main["interval"],
             "prompts": main["prompts"],
@@ -663,6 +665,10 @@ def terminal_lines(record: dict) -> list[str]:
     lines = [f"{record['skill']}: {res['verdict']} against no skill: win rate {_pct(res['win_rate'])}"
              + (f", 95% interval {_pct(res['interval'][0])} to {_pct(res['interval'][1])}" if res["interval"] else "")
              + f", over {res['prompts']} prompts"]
+    if res["verdict"] == NOT_LOADED:
+        lines[0] = (f"{record['skill']}: {NOT_LOADED}: the agent loaded it in none of the attempts, so the arms ran the "
+                    f"same agent (win rate {_pct(res['win_rate'])} over {res['prompts']} prompts). Make the prompts "
+                    "call for the skill, or check its description")
     placebo = record["comparisons"].get("vs_placebo")
     if placebo:
         lines.append(f"  against the placebo: {placebo['verdict']}, win rate {_pct(placebo['win_rate'])}")
@@ -740,19 +746,28 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def loaded(run: ArmRun) -> bool:
+    """Whether the agent loaded the skill in any attempt where loading could be seen. A run that never loaded it ran
+    the bare agent, so comparing it with another arm says nothing about the skill."""
+    return bool(run.summary["activated_attempts"])
+
+
 def task_regressions(current: ArmRun, candidate: ArmRun) -> list[str]:
-    """Tasks the version in use passed on every usable attempt and the candidate failed at least once (caliper's own
-    grading against `expect:` and `assert:`). Under ADR 0006 any of them rejects the candidate."""
+    """Tasks the version in use passed on every usable attempt and the candidate failed on every usable attempt
+    (caliper's own grading against `expect:` and `assert:`). Under ADR 0006 any of them rejects the candidate. One
+    failed attempt out of k is not enough: in a real run an unchanged agent lost a task that way, on noise."""
     out = []
     for task in sorted(set(current.tasks) & set(candidate.tasks)):
         cur = [a.outcome for a in current.tasks[task] if a.outcome in ("pass", "task_fail", "cheat")]
         new = [a.outcome for a in candidate.tasks[task] if a.outcome in ("pass", "task_fail", "cheat")]
-        if cur and all(o == "pass" for o in cur) and any(o != "pass" for o in new):
+        if cur and new and all(o == "pass" for o in cur) and all(o != "pass" for o in new):
             out.append(task)
     return out
 
 
-def new_version_decision(comparison: dict, regressions: list[str], reportable: bool) -> str:
+def new_version_decision(comparison: dict, regressions: list[str], reportable: bool, both_loaded: bool = True) -> str:
+    if not both_loaded:
+        return "inconclusive: the agent did not load the skill in one or both arms, so the versions were not compared"
     if regressions:
         return "reject: a task the version in use passes now fails"
     if comparison["verdict"] == "helps":
@@ -805,7 +820,9 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
         "noise": noise,
         "regressions": regressions,
         "result": {
-            "decision": new_version_decision(comparison, regressions, reportable),
+            "decision": new_version_decision(comparison, regressions, reportable,
+                                             loaded(runs["current"]) and loaded(runs["candidate"])),
+            "activation_rate": {arm: run.summary["activation_rate"] for arm, run in runs.items()},
             "verdict": {"helps": "better", "hurts": "worse"}.get(comparison["verdict"], comparison["verdict"]),
             "reportable": reportable,
             "win_rate": comparison["win_rate"],
