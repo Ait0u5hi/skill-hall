@@ -172,8 +172,12 @@ these choices, each inside the decision above:
 - **Pairs:** repeat i of the with arm against repeat i of the other arm, per task; answers from
   attempts caliper marks as timed out or as infrastructure errors are left out.
 - **Judge:** Claude Code in print mode with no tools, skills, MCP servers or settings, in an
-  empty folder, model set by `--judge-model`. It sees the task's prompt and two answers labelled
-  A and B, and replies with one line. Each pair is judged in both orders: a win or a loss needs
+  empty folder, model set by `--judge-model`. It sees the task's prompt, the task's inputs (its
+  `setup:` script, which makes the files the agent had, and any planted history) and two answers
+  labelled A and B, and replies with one line. It is told that inventing a missing input is worse
+  than saying it is missing: a judge that sees only a rubric and an answer rewarded invented inputs
+  in an earlier trial of another optimizer, and two validation tasks run once each let that
+  through. Each pair is judged in both orders: a win or a loss needs
   both orders to agree, anything else is a tie, and the swap-agreement rate is reported. The
   check of the judge against a person's labels on 20 pairs is not built yet; until it is, a
   result's judge is unchecked, which the record states through its judge fields.

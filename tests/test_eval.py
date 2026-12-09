@@ -72,6 +72,10 @@ text = sys.stdin.read()
 a = re.search(r"<answer_a>\n(.*?)\n</answer_a>", text, re.S).group(1)
 b = re.search(r"<answer_b>\n(.*?)\n</answer_b>", text, re.S).group(1)
 prompt = re.search(r"<request>\n(.*?)\n</request>", text, re.S).group(1)
+inputs = re.search(r"<inputs>\n(.*?)\n</inputs>", text, re.S).group(1)
+if os.environ.get("FAKE_JUDGE_LOG"):
+    with open(os.environ["FAKE_JUDGE_LOG"], "a") as fh:
+        fh.write(json.dumps({"prompt": prompt, "inputs": inputs}) + "\n")
 mode = os.environ.get("FAKE_JUDGE", "with")
 arm = lambda s: s.split(" ", 1)[0]
 if arm(a) == arm(b):
@@ -124,7 +128,8 @@ class Eval(unittest.TestCase):
 
     def spec(self, tasks: int = 20, skills: tuple[str, ...] = ("./skills/tidy/SKILL.md",)) -> Path:
         data = {"skills": list(skills), "user_customizations": False,
-                "tasks": [{"name": f"task {i}", "prompt": f"SECRET-PROMPT number {i}", "expect": "it is tidy"}
+                "tasks": [{"name": f"task {i}", "prompt": f"SECRET-PROMPT number {i}", "expect": "it is tidy",
+                           **({"setup": "printf 'note: SETUP-MARK' > handoff.md"} if i == 0 else {})}
                           for i in range(tasks)]}
         import yaml
         path = self.project / "tidy.eval.yaml"
@@ -201,6 +206,17 @@ class Eval(unittest.TestCase):
         self.assertNotIn(str(self.skill), calls["placebo"]["skills"][0]["path"])
         self.assertEqual(sorted(p.name for p in self.project.iterdir()), ["skills", "tidy.eval.yaml"],
                          "the placebo spec is removed after the run")
+
+    def test_judge_sees_the_task_inputs(self):
+        log = self.h.root / "judge.log"
+        self.run_eval(str(self.spec(tasks=2)), "--no-placebo", FAKE_JUDGE_LOG=str(log))
+        seen = [json.loads(line) for line in log.read_text().splitlines()]
+        with_setup = [s for s in seen if s["prompt"] == "SECRET-PROMPT number 0"]
+        self.assertTrue(with_setup and all("SETUP-MARK" in s["inputs"] for s in with_setup))
+        without = [s for s in seen if s["prompt"] == "SECRET-PROMPT number 1"]
+        self.assertTrue(without and all(s["inputs"].startswith("None") for s in without))
+        self.record()
+        self.assertNotIn("SETUP-MARK", self.raw, "the record never holds a task's inputs")
 
     def test_skill_that_loses_hurts(self):
         self.run_eval(str(self.spec()), "--judge-workers", "8", FAKE_JUDGE="without")

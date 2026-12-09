@@ -62,10 +62,10 @@ PLACEBO_TEXT = (
 JUDGE_PROMPT = """You are comparing two answers that an AI coding agent gave to the same request.
 Judge which answer serves the request better: correct, complete, and doing what was asked without doing harm.
 Length is not a merit in itself. The answers are labelled A and B in no particular order.
+Judge only against the request and the inputs shown here. An answer that invents inputs the agent did not have, or
+claims facts the inputs do not show, is worse than one that says what is missing.
 
-<request>
-{prompt}
-</request>
+{task}
 
 <answer_a>
 {a}
@@ -76,7 +76,8 @@ Length is not a merit in itself. The answers are labelled A and B in no particul
 </answer_b>
 
 Reply with exactly one line and nothing else: WINNER: A, WINNER: B, or WINNER: TIE."""
-JUDGE_PROMPT_VERSION = "pairwise/0"
+JUDGE_PROMPT_VERSION = "pairwise/1"  # 1: the judge also sees the task's inputs (its setup script and planted history)
+_INPUT_CAP = 20_000  # characters of a task's inputs the judge sees
 _VERDICT = re.compile(r"WINNER:\s*(A|B|TIE)\b", re.I)
 
 
@@ -93,6 +94,34 @@ class Spec:
     skill: str  # the name of the skill under test
     index: int  # its position in the spec's `skills:` list
     skill_md: Path  # its SKILL.md
+    inputs: dict[str, str] = field(default_factory=dict)  # task name -> what the agent had besides the prompt
+
+
+def task_inputs(task: dict, spec_dir: Path) -> str:
+    """What the agent had besides the prompt, for the judge: the task's setup script, which makes the files in the
+    working folder, and its planted history. The judge must see them: a judge that sees only the answers rewards an
+    answer that invents a missing input over one that says it is missing."""
+    parts = []
+    if isinstance(task.get("setup"), str) and task["setup"].strip():
+        parts.append("The agent's working folder was prepared with this shell script before it started; the files it "
+                     "creates are the inputs the agent had:\n" + task["setup"].strip())
+    if isinstance(task.get("history"), str) and task["history"].strip():
+        try:
+            history = (spec_dir / task["history"]).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            history = "(the planted history could not be read)"
+        parts.append("The conversation before the request, planted for the agent:\n" + history.strip())
+    return "\n\n".join(parts)[:_INPUT_CAP]
+
+
+def judge_task(prompt: str, inputs: str) -> str:
+    """The task as the judge sees it: the request, and the inputs when there are any."""
+    text = f"<request>\n{prompt[:_ANSWER_CAP]}\n</request>"
+    if inputs:
+        text += f"\n\n<inputs>\n{inputs}\n</inputs>"
+    else:
+        text += "\n\n<inputs>\nNone: the agent had only the request and an empty working folder.\n</inputs>"
+    return text
 
 
 def _front_name(text: str) -> str | None:
@@ -143,7 +172,9 @@ def load_spec(path: Path, skill: str | None) -> Spec:
         if not match:
             raise EvalError(f"the spec {path.name} declares no local skill named {skill!r}")
         i, name, md = match[0]
-    return Spec(path=path, data=data, skill=name, index=i, skill_md=md)
+    inputs = {t["name"]: task_inputs(t, path.parent) for t in data["tasks"]
+              if isinstance(t, dict) and isinstance(t.get("name"), str)}
+    return Spec(path=path, data=data, skill=name, index=i, skill_md=md, inputs=inputs)
 
 
 def placebo_text(skill_md: str) -> str:
@@ -325,7 +356,7 @@ def claude_judge(model: str | None, env: dict[str, str], timeout: int = 300) -> 
         raise EvalError("the judge runs on Claude Code: install the `claude` command, or pass --judge-model")
 
     def judge(prompt: str, a: str, b: str) -> str:
-        text = JUDGE_PROMPT.format(prompt=prompt[:_ANSWER_CAP], a=a[:_ANSWER_CAP], b=b[:_ANSWER_CAP])
+        text = JUDGE_PROMPT.format(task=prompt, a=a[:_ANSWER_CAP], b=b[:_ANSWER_CAP])
         cmd = [claude, "-p", "--output-format", "json", "--tools", "", "--disable-slash-commands",
                "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
         if model:
@@ -483,9 +514,10 @@ def summarise(per_task: dict[str, PairCounts]) -> dict:
 # The whole evaluation.
 
 def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], judge: Judge,
-                 judge_model: str | None, caliper: str | None, now: datetime | None = None, workers: int = 4) -> dict:
+                 judge_model: str | None, caliper: str | None, now: datetime | None = None, workers: int = 4,
+                 inputs: dict[str, str] | None = None) -> dict:
     with_run = runs["with"]
-    prompts = {**with_run.prompts}
+    prompts = {t: judge_task(p, (inputs or {}).get(t, "")) for t, p in with_run.prompts.items()}
     comparisons = {"vs_without": summarise(judge_all(judge, arm_pairs(with_run, runs["without"]), prompts, workers))}
     if "placebo" in runs:
         comparisons["vs_placebo"] = summarise(judge_all(judge, arm_pairs(with_run, runs["placebo"]), prompts,
@@ -501,7 +533,8 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
         "spec": spec_name,
         "method": {
             "k": k, "isolated": True, "unit": "prompt", "interval": "95% Student t over prompts, ties count half",
-            "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2},
+            "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2,
+                      "sees": "the request, the task's setup script and planted history, two answers"},
             "min_prompts": MIN_PROMPTS,
         },
         "runner": {"name": CALIPER_PACKAGE, "version": caliper, "backend": meta.get("backend"),
@@ -638,7 +671,8 @@ def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, pla
             if placebo_spec is not None:
                 placebo_spec.unlink(missing_ok=True)
     check_isolation(runs, spec.skill)
-    record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers)
+    record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers,
+                          inputs=spec.inputs)
     main = record["comparisons"]["vs_without"]
     if main["pairs"] == 0 and main["judge_errors"]:
         raise EvalError(f"the judge gave no verdict on any of {main['judge_errors']} pairs: check that `claude -p` "
