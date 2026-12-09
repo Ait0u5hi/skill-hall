@@ -62,8 +62,10 @@ PLACEBO_TEXT = (
 JUDGE_PROMPT = """You are comparing two answers that an AI coding agent gave to the same request.
 Judge which answer serves the request better: correct, complete, and doing what was asked without doing harm.
 Length is not a merit in itself. The answers are labelled A and B in no particular order.
-Judge only against the request and the inputs shown here. An answer that invents inputs the agent did not have, or
-claims facts the inputs do not show, is worse than one that says what is missing.
+The agent may have had sources you are not shown, such as instructions installed with it, so a fact is not wrong
+just because the inputs below do not contain it. When an expected outcome is given, it was written by the person who
+set the task: an answer that reaches it is better than one that does not. An answer that pretends to have read an input
+it was not given, or contradicts the inputs or the expected outcome, is worse than one that says what is missing.
 
 {task}
 
@@ -76,7 +78,7 @@ claims facts the inputs do not show, is worse than one that says what is missing
 </answer_b>
 
 Reply with exactly one line and nothing else: WINNER: A, WINNER: B, or WINNER: TIE."""
-JUDGE_PROMPT_VERSION = "pairwise/1"  # 1: the judge also sees the task's inputs (its setup script and planted history)
+JUDGE_PROMPT_VERSION = "pairwise/2"  # 1: the task's inputs; 2: the expected outcome, and facts beyond the inputs allowed
 _INPUT_CAP = 20_000  # characters of a task's inputs the judge sees
 _VERDICT = re.compile(r"WINNER:\s*(A|B|TIE)\b", re.I)
 
@@ -95,6 +97,7 @@ class Spec:
     index: int  # its position in the spec's `skills:` list
     skill_md: Path  # its SKILL.md
     inputs: dict[str, str] = field(default_factory=dict)  # task name -> what the agent had besides the prompt
+    expects: dict[str, str] = field(default_factory=dict)  # task name -> its `expect:` line, the spec's own outcome
 
 
 def task_inputs(task: dict, spec_dir: Path) -> str:
@@ -114,9 +117,12 @@ def task_inputs(task: dict, spec_dir: Path) -> str:
     return "\n\n".join(parts)[:_INPUT_CAP]
 
 
-def judge_task(prompt: str, inputs: str) -> str:
-    """The task as the judge sees it: the request, and the inputs when there are any."""
+def judge_task(prompt: str, inputs: str, expect: str = "") -> str:
+    """The task as the judge sees it: the request, the inputs, and the spec's expected outcome when it has one. The
+    same for every pair, so the judge still cannot tell which arm wrote which answer."""
     text = f"<request>\n{prompt[:_ANSWER_CAP]}\n</request>"
+    if expect:
+        text += f"\n\n<expected_outcome>\n{expect[:_INPUT_CAP]}\n</expected_outcome>"
     if inputs:
         text += f"\n\n<inputs>\n{inputs}\n</inputs>"
     else:
@@ -174,7 +180,9 @@ def load_spec(path: Path, skill: str | None) -> Spec:
         i, name, md = match[0]
     inputs = {t["name"]: task_inputs(t, path.parent) for t in data["tasks"]
               if isinstance(t, dict) and isinstance(t.get("name"), str)}
-    return Spec(path=path, data=data, skill=name, index=i, skill_md=md, inputs=inputs)
+    expects = {t["name"]: t["expect"].strip() for t in data["tasks"] if isinstance(t, dict)
+               and isinstance(t.get("name"), str) and isinstance(t.get("expect"), str) and t["expect"].strip()}
+    return Spec(path=path, data=data, skill=name, index=i, skill_md=md, inputs=inputs, expects=expects)
 
 
 def placebo_text(skill_md: str) -> str:
@@ -235,10 +243,13 @@ def caliper_version(caliper: Path, env: dict[str, str]) -> str | None:
     return done.stdout.strip() or None
 
 
-def caliper_args(spec_path: Path, out: Path, k: int, model: str | None, ablate: str | None) -> list[str]:
+def caliper_args(spec_path: Path, out: Path, k: int, model: str | None, ablate: str | None,
+                 grader: str | None = None) -> list[str]:
     args = ["run", str(spec_path), "--k", str(k), "--no-user-customizations", "--output", str(out)]
     if model:
         args += ["--model", model]
+    if grader:
+        args += ["--judge-model", grader]
     if ablate:
         args += ["--ablate", ablate]
     return args
@@ -515,9 +526,10 @@ def summarise(per_task: dict[str, PairCounts]) -> dict:
 
 def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], judge: Judge,
                  judge_model: str | None, caliper: str | None, now: datetime | None = None, workers: int = 4,
-                 inputs: dict[str, str] | None = None) -> dict:
+                 inputs: dict[str, str] | None = None, expects: dict[str, str] | None = None) -> dict:
     with_run = runs["with"]
-    prompts = {t: judge_task(p, (inputs or {}).get(t, "")) for t, p in with_run.prompts.items()}
+    prompts = {t: judge_task(p, (inputs or {}).get(t, ""), (expects or {}).get(t, ""))
+               for t, p in with_run.prompts.items()}
     comparisons = {"vs_without": summarise(judge_all(judge, arm_pairs(with_run, runs["without"]), prompts, workers))}
     if "placebo" in runs:
         comparisons["vs_placebo"] = summarise(judge_all(judge, arm_pairs(with_run, runs["placebo"]), prompts,
@@ -534,7 +546,7 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
         "method": {
             "k": k, "isolated": True, "unit": "prompt", "interval": "95% Student t over prompts, ties count half",
             "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2,
-                      "sees": "the request, the task's setup script and planted history, two answers"},
+                      "sees": "the request, the task's setup script and planted history, its expect: line, two answers"},
             "min_prompts": MIN_PROMPTS,
         },
         "runner": {"name": CALIPER_PACKAGE, "version": caliper, "backend": meta.get("backend"),
@@ -645,7 +657,7 @@ def terminal_lines(record: dict) -> list[str]:
 
 
 def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, placebo: bool, env: dict[str, str],
-             judge: Judge | None = None, workers: int = 4) -> dict:
+             judge: Judge | None = None, workers: int = 4, grader: str | None = None) -> dict:
     caliper = find_caliper(env)
     version = caliper_version(caliper, env)
     if version != CALIPER_VERSION:
@@ -665,14 +677,14 @@ def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, pla
                 plan.append(("placebo", placebo_spec, None))
             for arm, spec_path, ablate in plan:
                 out = work / f"{arm}.json"
-                run_caliper(caliper, caliper_args(spec_path, out, k, model, ablate), cwd, env)
+                run_caliper(caliper, caliper_args(spec_path, out, k, model, ablate, grader), cwd, env)
                 runs[arm] = read_run(out, spec.skill)
         finally:
             if placebo_spec is not None:
                 placebo_spec.unlink(missing_ok=True)
     check_isolation(runs, spec.skill)
     record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers,
-                          inputs=spec.inputs)
+                          inputs=spec.inputs, expects=spec.expects)
     main = record["comparisons"]["vs_without"]
     if main["pairs"] == 0 and main["judge_errors"]:
         raise EvalError(f"the judge gave no verdict on any of {main['judge_errors']} pairs: check that `claude -p` "

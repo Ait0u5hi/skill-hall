@@ -73,9 +73,10 @@ a = re.search(r"<answer_a>\n(.*?)\n</answer_a>", text, re.S).group(1)
 b = re.search(r"<answer_b>\n(.*?)\n</answer_b>", text, re.S).group(1)
 prompt = re.search(r"<request>\n(.*?)\n</request>", text, re.S).group(1)
 inputs = re.search(r"<inputs>\n(.*?)\n</inputs>", text, re.S).group(1)
+expect = re.search(r"<expected_outcome>\n(.*?)\n</expected_outcome>", text, re.S)
 if os.environ.get("FAKE_JUDGE_LOG"):
     with open(os.environ["FAKE_JUDGE_LOG"], "a") as fh:
-        fh.write(json.dumps({"prompt": prompt, "inputs": inputs}) + "\n")
+        fh.write(json.dumps({"prompt": prompt, "inputs": inputs, "expect": expect and expect.group(1)}) + "\n")
 mode = os.environ.get("FAKE_JUDGE", "with")
 arm = lambda s: s.split(" ", 1)[0]
 if arm(a) == arm(b):
@@ -198,6 +199,7 @@ class Eval(unittest.TestCase):
             self.assertEqual(c["telemetry"], "1")
             self.assertEqual(Path(c["cwd"]), self.project)
         self.assertEqual(calls["without"]["args"][-2:], ["--ablate", "tidy"])
+        self.assertNotIn("--judge-model", calls["with"]["args"])
         real = (self.skill / "SKILL.md").read_text(encoding="utf-8")
         placebo = calls["placebo"]["skills"][0]["text"]
         self.assertEqual(len(placebo), len(real))
@@ -215,8 +217,15 @@ class Eval(unittest.TestCase):
         self.assertTrue(with_setup and all("SETUP-MARK" in s["inputs"] for s in with_setup))
         without = [s for s in seen if s["prompt"] == "SECRET-PROMPT number 1"]
         self.assertTrue(without and all(s["inputs"].startswith("None") for s in without))
+        self.assertTrue(all(s["expect"] == "it is tidy" for s in seen), "the spec's expect: line, the same for both")
         self.record()
         self.assertNotIn("SETUP-MARK", self.raw, "the record never holds a task's inputs")
+
+    def test_grader_model_goes_to_caliper(self):
+        self.run_eval(str(self.spec(tasks=2)), "--no-placebo", "--grader-model", "claude-code:sonnet")
+        for c in self.calls():
+            i = c["args"].index("--judge-model")
+            self.assertEqual(c["args"][i + 1], "claude-code:sonnet")
 
     def test_skill_that_loses_hurts(self):
         self.run_eval(str(self.spec()), "--judge-workers", "8", FAKE_JUDGE="without")

@@ -129,6 +129,9 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("--judge-model", metavar="MODEL",
                     help="the model for the pairwise judge, passed to `claude --model`; best a model other than the "
                          "one under test")
+    ev.add_argument("--grader-model", metavar="TARGET",
+                    help="caliper's own --judge-model, which grades each answer against the task's expect: line "
+                         "(default: caliper's choice, the --model backend's default model)")
     ev.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
     ev.add_argument("--no-placebo", action="store_true", help="skip the placebo arm (the result says so)")
     return parser
@@ -350,7 +353,7 @@ def _eval(args: argparse.Namespace) -> int:
     try:
         spec = load_spec(_user_path(args.spec, home), args.skill)
         record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
-                          workers=args.judge_workers)
+                          workers=args.judge_workers, grader=args.grader_model)
     except EvalError as exc:
         print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
         return 2

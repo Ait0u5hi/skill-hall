@@ -9,8 +9,8 @@ about Fernhill, a made-up billing service, so no model can know the answers ahea
 | `does-nothing.eval.yaml` | `does-nothing/`: same name and description, says nothing useful | no detectable effect, close to the noise band |
 
 ```
-skill-hall eval docs/eval-controls/answer-key.eval.yaml --judge-model <a model other than the agent's>
-skill-hall eval docs/eval-controls/does-nothing.eval.yaml --judge-model <the same judge>
+skill-hall eval docs/eval-controls/answer-key.eval.yaml --judge-model <a model other than the agent's> --grader-model claude-code:<a model>
+skill-hall eval docs/eval-controls/does-nothing.eval.yaml --judge-model <the same judge> --grader-model claude-code:<the same model>
 ```
 
 If the answer key does not help, the setup cannot see a skill that works: check that caliper

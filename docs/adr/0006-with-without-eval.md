@@ -173,11 +173,17 @@ these choices, each inside the decision above:
   attempts caliper marks as timed out or as infrastructure errors are left out.
 - **Judge:** Claude Code in print mode with no tools, skills, MCP servers or settings, in an
   empty folder, model set by `--judge-model`. It sees the task's prompt, the task's inputs (its
-  `setup:` script, which makes the files the agent had, and any planted history) and two answers
-  labelled A and B, and replies with one line. It is told that inventing a missing input is worse
-  than saying it is missing: a judge that sees only a rubric and an answer rewarded invented inputs
-  in an earlier trial of another optimizer, and two validation tasks run once each let that
-  through. Each pair is judged in both orders: a win or a loss needs
+  `setup:` script, which makes the files the agent had, and any planted history), the task's
+  `expect:` line when it has one, and two answers labelled A and B, and replies with one line.
+  All of that is the same for every pair, so the judge still cannot tell the arms apart. Both
+  extras answer failures seen in trials. A judge that saw only a rubric and an answer rewarded
+  invented inputs, in an earlier trial of another optimizer where two validation tasks, run once
+  each, let that through. A judge told to distrust any fact missing from the inputs ranked an
+  answer that came from the skill below "I could not find it", in the first smoke run of the
+  answer-key control. So the judge is told that a fact is not wrong for being absent from the
+  inputs, that the expected outcome comes from the person who set the task, and that pretending
+  to have read a missing input is worse than saying it is missing. caliper's own grader, which
+  checks each answer against `expect:` on its own, runs on the model `--grader-model` names. Each pair is judged in both orders: a win or a loss needs
   both orders to agree, anything else is a tie, and the swap-agreement rate is reported. The
   check of the judge against a person's labels on 20 pairs is not built yet; until it is, a
   result's judge is unchecked, which the record states through its judge fields.
