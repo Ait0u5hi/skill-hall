@@ -17,8 +17,8 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundl
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
-from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, EvalError, load_spec, run_eval, terminal_lines as eval_lines, \
-    write_record
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, EvalError, candidate_lines, load_spec, run_candidate, run_eval, \
+    terminal_lines as eval_lines, write_record
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, write_scorecard
@@ -133,6 +133,10 @@ def _parser() -> argparse.ArgumentParser:
                     help="caliper's own --judge-model, which grades each answer against the task's expect: line "
                          "(default: caliper's choice, the --model backend's default model)")
     ev.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
+    ev.add_argument("--candidate", metavar="SKILL.md",
+                    help="test a new version instead: the skill as the spec names it against this SKILL.md (its "
+                         "folder is copied whole), judged the same way; accepted only with a gain over 20 or more "
+                         "prompts and no task lost (ADR 0006). Not shown in the scorecard")
     ev.add_argument("--no-placebo", action="store_true", help="skip the placebo arm (the result says so)")
     return parser
 
@@ -352,8 +356,12 @@ def _eval(args: argparse.Namespace) -> int:
         return 2
     try:
         spec = load_spec(_user_path(args.spec, home), args.skill)
-        record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
-                          workers=args.judge_workers, grader=args.grader_model)
+        if args.candidate:
+            record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
+                                   dict(os.environ), workers=args.judge_workers, grader=args.grader_model)
+        else:
+            record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
+                              workers=args.judge_workers, grader=args.grader_model)
     except EvalError as exc:
         print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
         return 2
@@ -366,7 +374,7 @@ def _eval(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"skill-hall: cannot write to {scrub.path(state)}: {exc.strerror or exc}", file=sys.stderr)
         return 2
-    for line in eval_lines(record):
+    for line in (candidate_lines(record) if record["kind"] == "new-version" else eval_lines(record)):
         print(scrub.text(line))
     print(f"wrote {scrub.path(written)}")
     return 0

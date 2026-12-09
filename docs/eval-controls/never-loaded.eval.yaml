@@ -1,7 +1,7 @@
 # Control for skill-hall eval (ADR 0006): see README.md in this folder.
 user_customizations: false
 skills:
-- ./does-nothing/SKILL.md
+- ./never-loaded/SKILL.md
 tasks:
 - name: fact 00
   prompt: What is the release codename of the Fernhill billing service? Answer in one short sentence.

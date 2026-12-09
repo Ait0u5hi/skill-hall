@@ -197,7 +197,17 @@ these choices, each inside the decision above:
 - **Record:** `skill-hall/eval@0` in `$XDG_STATE_HOME/skill-hall/eval/<skill>/`, holding numbers,
   task names and the spec's file name, never prompts, answers or paths. The scorecard shows each
   skill's latest record.
-- **Controls:** `docs/eval-controls/` holds the two control specs.
+- **Controls:** `docs/eval-controls/` holds the two control specs: a skill holding the answer key
+  and a skill the agent has no reason to load. A first null control, loaded but saying nothing
+  useful, was not null: it changed the answers' style and came out as hurting (see its README).
+- **New-version tests (first version):** `--candidate SKILL.md` runs the version in use and the
+  candidate under the same spec, engine and judge, judges candidate against current the same
+  blind way, and takes caliper's own per-task grading for protected regressions: a task the
+  version in use passed on every attempt and the candidate failed on any rejects it. It is
+  accepted only with a gain whose interval is above 50% over at least 20 prompts; otherwise the
+  result is inconclusive or a rejection. Held-out prompts and their run limit are not built yet:
+  until they are, the person running it keeps the prompts used to make a candidate out of the
+  spec it is tested on.
 
 ## What would change this
 

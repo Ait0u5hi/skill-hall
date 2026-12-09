@@ -32,7 +32,8 @@ while i < len(args):
     else:
         opt[args[i]] = True; i += 1
 spec = yaml.safe_load(spec_path.read_text())
-arm = "without" if "--ablate" in opt else ("placebo" if "skill-hall-placebo" in spec_path.name else "with")
+arm = "without" if "--ablate" in opt else ("placebo" if "skill-hall-placebo" in spec_path.name else
+                                          "candidate" if "skill-hall-candidate" in spec_path.name else "with")
 log = Path(os.environ["FAKE_LOG"])
 skills = []
 for entry in spec["skills"]:
@@ -51,7 +52,9 @@ for t in spec["tasks"]:
     for n in range(k):
         activated = [] if arm == "without" and not leak else [skill]
         attempts.append({"attempt": n + 1, "output": f"{arm} answer {n} to {t['name']}", "duration_seconds": 2.0,
-                         "outcome": "pass" if arm == "with" else "task_fail",
+                         "outcome": "pass" if arm == "with" or (arm == "candidate" and not (
+                             os.environ.get("FAKE_REGRESS") == "1" and t["name"] == "task 0" and n == 0))
+                         else "task_fail",
                          "usage": {"input_tokens": 100, "output_tokens": 10, "cache_read_tokens": 0,
                                    "cache_creation_tokens": 0},
                          "transcript": [{"role": "assistant", "content": "", "tool_name": "Bash"}],
@@ -88,6 +91,8 @@ elif mode == "without":
 elif mode == "parity":  # with wins on even-numbered tasks, loses on odd ones
     n = int(re.search(r"(\d+)", prompt).group(1))
     w = ("A" if arm(a) == "with" else "B") if n % 2 == 0 else ("A" if arm(a) != "with" else "B")
+elif mode == "candidate":
+    w = "A" if arm(a) == "candidate" else "B"
 elif mode == "first":  # always picks A: the two orders never agree
     w = "A"
 if mode == "broken":
@@ -287,6 +292,58 @@ class Eval(unittest.TestCase):
         self.assertIn("--skill", self.done.stderr)
         self.run_eval(str(spec), "--skill", "tidy")
         self.assertEqual(self.record()["skill"], "tidy")
+
+
+    def candidate(self, body: str = "Better steps.\n", name: str = "tidy") -> Path:
+        d = self.h.root / "new" / "tidy"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Helps with tidy work.\n---\n\n{body}")
+        (d / "extra.md").write_text("a reference file")
+        return d / "SKILL.md"
+
+    def candidate_record(self) -> dict:
+        files = list((self.state / "eval" / "tidy").glob("*.json"))
+        self.assertEqual(len(files), 1)
+        return json.loads(files[0].read_text(encoding="utf-8"))
+
+    def test_better_candidate_is_accepted(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
+        rec = self.candidate_record()
+        self.assertEqual(rec["kind"], "new-version")
+        self.assertEqual(rec["result"]["decision"], "accept")
+        self.assertEqual(rec["result"]["verdict"], "better")
+        self.assertEqual(rec["regressions"], [])
+        self.assertEqual(set(rec["arms"]), {"current", "candidate"})
+        self.assertEqual(len(rec["versions"]["candidate_sha256"]), 64)
+        calls = {c["arm"]: c for c in self.calls()}
+        self.assertEqual(set(calls), {"with", "candidate"})
+        self.assertIn("Better steps.", calls["candidate"]["skills"][0]["text"])
+        self.assertTrue(all("--ablate" not in c["args"] for c in calls.values()))
+        self.assertIn("tidy: new version accept", self.done.stdout)
+        self.assertEqual(sorted(p.name for p in self.project.iterdir()), ["skills", "tidy.eval.yaml"])
+        card_done = self.h.run("scorecard", "--out", str(self.h.out))
+        card = json.loads((self.h.out / "scorecard.json").read_text(encoding="utf-8"))
+        self.assertIsNone(next(r for r in card["skills"] if r["name"] == "tidy")["with_without"],
+                          "a new-version record is not a with/without result")
+
+    def test_candidate_that_loses_a_task_is_rejected(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate", FAKE_REGRESS="1")
+        rec = self.candidate_record()
+        self.assertEqual(rec["regressions"], ["task 0"])
+        self.assertTrue(rec["result"]["decision"].startswith("reject"))
+        self.assertIn("tasks lost: task 0", self.done.stdout)
+
+    def test_worse_or_unproven_candidate_is_not_accepted(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()))
+        self.assertEqual(self.candidate_record()["result"]["decision"], "reject: worse than the version in use")
+
+    def test_small_better_candidate_is_inconclusive(self):
+        self.run_eval(str(self.spec(tasks=5)), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
+        self.assertTrue(self.candidate_record()["result"]["decision"].startswith("inconclusive"))
+
+    def test_candidate_with_another_name_is_refused(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate(name="other")), code=2)
+        self.assertIn("keeps the skill's name", self.done.stderr)
 
 
 class Pieces(unittest.TestCase):

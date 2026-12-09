@@ -20,6 +20,7 @@ the prompts or a path. caliper keeps its own full results, transcripts included,
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -202,13 +203,33 @@ def write_placebo(spec: Spec, work: Path) -> Path:
     folder = work / "placebo" / spec.skill
     folder.mkdir(parents=True)
     (folder / "SKILL.md").write_text(placebo_text(spec.skill_md.read_text(encoding="utf-8")), encoding="utf-8")
+    return spec_copy(spec, folder / "SKILL.md", "placebo")
+
+
+def spec_copy(spec: Spec, skill_md: Path, label: str) -> Path:
+    """A copy of the spec that installs `skill_md` in place of the skill under test, written next to the spec (as a
+    hidden file the caller removes) so the spec's relative paths still hold."""
     data = dict(spec.data)
     data["skills"] = list(data["skills"])
-    data["skills"][spec.index] = str(folder / "SKILL.md")
+    data["skills"][spec.index] = str(skill_md)
     stem = spec.path.name.removesuffix(".yaml").removesuffix(".yml").removesuffix(".eval")
-    target = spec.path.with_name(f".{stem}.skill-hall-placebo.eval.yaml")
+    target = spec.path.with_name(f".{stem}.skill-hall-{label}.eval.yaml")
     target.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return target
+
+
+def write_candidate(spec: Spec, candidate_md: Path, work: Path) -> Path:
+    """The new version's whole folder, copied under the skill's own name, and a spec copy that installs it."""
+    try:
+        text = candidate_md.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise EvalError(f"cannot read the candidate {candidate_md.name}") from None
+    name = _front_name(text)
+    if name != spec.skill:
+        raise EvalError(f"the candidate's name is {name!r}, not {spec.skill!r}: a new version keeps the skill's name")
+    folder = work / "candidate" / spec.skill
+    shutil.copytree(candidate_md.parent, folder, symlinks=True)
+    return spec_copy(spec, folder / "SKILL.md", "candidate")
 
 
 # caliper.
@@ -539,6 +560,7 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
     meta = with_run.meta
     return {
         "schema": EVAL_SCHEMA,
+        "kind": "with-without",
         "tool": {"name": "skill-hall", "version": __version__},
         "generated_at": iso((now or datetime.now(timezone.utc)).replace(microsecond=0)),
         "skill": skill,
@@ -586,7 +608,8 @@ def _safe(name: str) -> str:
 
 
 def latest_records(state: Path) -> dict[str, dict]:
-    """The newest eval record of each skill, by its generated_at; unreadable files are skipped."""
+    """The newest with/without record of each skill, by its generated_at; unreadable files and new-version records
+    are skipped."""
     out: dict[str, dict] = {}
     root = eval_dir(state)
     if not root.is_dir():
@@ -599,6 +622,8 @@ def latest_records(state: Path) -> dict[str, dict]:
         if not isinstance(rec, dict) or rec.get("schema") != EVAL_SCHEMA or not isinstance(rec.get("skill"), str):
             continue
         if not isinstance(rec.get("result"), dict) or not isinstance(rec.get("generated_at"), str):
+            continue
+        if rec.get("kind", "with-without") != "with-without":
             continue
         old = out.get(rec["skill"])
         if old is None or rec["generated_at"] > old["generated_at"]:
@@ -656,40 +681,155 @@ def terminal_lines(record: dict) -> list[str]:
     return lines
 
 
-def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, placebo: bool, env: dict[str, str],
-             judge: Judge | None = None, workers: int = 4, grader: str | None = None) -> dict:
+def _caliper_ready(env: dict[str, str]) -> tuple[Path, str]:
     caliper = find_caliper(env)
     version = caliper_version(caliper, env)
     if version != CALIPER_VERSION:
         raise EvalError(f"skill-hall eval is tested with {CALIPER_PACKAGE} {CALIPER_VERSION}; found "
                         f"{version or 'an unknown version'}. Install it with "
                         f"`pipx install --force {CALIPER_PACKAGE}=={CALIPER_VERSION}`")
-    judge = judge or claude_judge(judge_model, env)
-    cwd = spec.path.parent
+    return caliper, version
+
+
+def _run_arms(spec: Spec, plan: list[tuple[str, Callable[[Path], Path], str | None]], caliper: Path, k: int,
+              model: str | None, grader: str | None, env: dict[str, str]) -> dict[str, ArmRun]:
+    """Each arm: (name, a function giving the spec to run from a scratch folder, the skill to ablate or None)."""
     runs: dict[str, ArmRun] = {}
+    written: list[Path] = []
     with tempfile.TemporaryDirectory(prefix="skill-hall-eval.") as tmp:
         work = Path(tmp)
-        plan: list[tuple[str, Path, str | None]] = [("with", spec.path, None), ("without", spec.path, spec.skill)]
-        placebo_spec = None
         try:
-            if placebo:
-                placebo_spec = write_placebo(spec, work)
-                plan.append(("placebo", placebo_spec, None))
-            for arm, spec_path, ablate in plan:
+            for arm, make_spec, ablate in plan:
+                spec_path = make_spec(work)
+                if spec_path != spec.path:
+                    written.append(spec_path)
                 out = work / f"{arm}.json"
-                run_caliper(caliper, caliper_args(spec_path, out, k, model, ablate, grader), cwd, env)
+                run_caliper(caliper, caliper_args(spec_path, out, k, model, ablate, grader), spec.path.parent, env)
                 runs[arm] = read_run(out, spec.skill)
         finally:
-            if placebo_spec is not None:
-                placebo_spec.unlink(missing_ok=True)
+            for path in written:
+                path.unlink(missing_ok=True)
+    return runs
+
+
+def _judge_worked(comparison: dict) -> None:
+    if comparison["pairs"] == 0 and comparison["judge_errors"]:
+        raise EvalError(f"the judge gave no verdict on any of {comparison['judge_errors']} pairs: check that "
+                        "`claude -p` works here (signed in, the model named by --judge-model exists)")
+
+
+def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, placebo: bool, env: dict[str, str],
+             judge: Judge | None = None, workers: int = 4, grader: str | None = None) -> dict:
+    caliper, version = _caliper_ready(env)
+    judge = judge or claude_judge(judge_model, env)
+    plan: list[tuple[str, Callable[[Path], Path], str | None]] = [
+        ("with", lambda work: spec.path, None), ("without", lambda work: spec.path, spec.skill)]
+    if placebo:
+        plan.append(("placebo", lambda work: write_placebo(spec, work), None))
+    runs = _run_arms(spec, plan, caliper, k, model, grader, env)
     check_isolation(runs, spec.skill)
     record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers,
                           inputs=spec.inputs, expects=spec.expects)
-    main = record["comparisons"]["vs_without"]
-    if main["pairs"] == 0 and main["judge_errors"]:
-        raise EvalError(f"the judge gave no verdict on any of {main['judge_errors']} pairs: check that `claude -p` "
-                        "works here (signed in, the model named by --judge-model exists)")
+    _judge_worked(record["comparisons"]["vs_without"])
     return record
+
+
+# New-version tests (ADR 0006): is the new version better than the one in use, and does it lose any task?
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def task_regressions(current: ArmRun, candidate: ArmRun) -> list[str]:
+    """Tasks the version in use passed on every usable attempt and the candidate failed at least once (caliper's own
+    grading against `expect:` and `assert:`). Under ADR 0006 any of them rejects the candidate."""
+    out = []
+    for task in sorted(set(current.tasks) & set(candidate.tasks)):
+        cur = [a.outcome for a in current.tasks[task] if a.outcome in ("pass", "task_fail", "cheat")]
+        new = [a.outcome for a in candidate.tasks[task] if a.outcome in ("pass", "task_fail", "cheat")]
+        if cur and all(o == "pass" for o in cur) and any(o != "pass" for o in new):
+            out.append(task)
+    return out
+
+
+def new_version_decision(comparison: dict, regressions: list[str], reportable: bool) -> str:
+    if regressions:
+        return "reject: a task the version in use passes now fails"
+    if comparison["verdict"] == "helps":
+        return "accept" if reportable else "inconclusive: better, but below the minimum prompts or repeats"
+    if comparison["verdict"] == "hurts":
+        return "reject: worse than the version in use"
+    return "inconclusive: no detectable gain"
+
+
+def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, judge_model: str | None,
+                  env: dict[str, str], judge: Judge | None = None, workers: int = 4, grader: str | None = None,
+                  now: datetime | None = None) -> dict:
+    """The version in use (the spec as written) against `candidate_md`, under the same spec, engine and judge."""
+    caliper, version = _caliper_ready(env)
+    judge = judge or claude_judge(judge_model, env)
+    plan: list[tuple[str, Callable[[Path], Path], str | None]] = [
+        ("current", lambda work: spec.path, None),
+        ("candidate", lambda work: write_candidate(spec, candidate_md, work), None)]
+    runs = _run_arms(spec, plan, caliper, k, model, grader, env)
+    check_isolation(runs, spec.skill)
+    prompts = {t: judge_task(p, spec.inputs.get(t, ""), spec.expects.get(t, ""))
+               for t, p in runs["current"].prompts.items()}
+    comparison = summarise(judge_all(judge, arm_pairs(runs["candidate"], runs["current"]), prompts, workers))
+    _judge_worked(comparison)
+    noise = summarise(judge_all(judge, noise_pairs(runs["current"]), prompts, workers))
+    regressions = task_regressions(runs["current"], runs["candidate"])
+    reportable = comparison["prompts"] >= MIN_PROMPTS
+    meta = runs["current"].meta
+    return {
+        "schema": EVAL_SCHEMA,
+        "kind": "new-version",
+        "tool": {"name": "skill-hall", "version": __version__},
+        "generated_at": iso((now or datetime.now(timezone.utc)).replace(microsecond=0)),
+        "skill": spec.skill,
+        "spec": spec.path.name,
+        "versions": {"current_sha256": _sha256(spec.skill_md), "candidate_sha256": _sha256(candidate_md)},
+        "method": {
+            "k": k, "isolated": True, "unit": "prompt", "interval": "95% Student t over prompts, ties count half",
+            "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2,
+                      "sees": "the request, the task's setup script and planted history, its expect: line, "
+                              "two answers"},
+            "min_prompts": MIN_PROMPTS,
+            "rule": "accept only with a gain whose interval is above 50% over at least the minimum prompts, and no "
+                    "task the version in use passes on every attempt failing on any",
+        },
+        "runner": {"name": CALIPER_PACKAGE, "version": version, "backend": meta.get("backend"),
+                   "model": meta.get("model"), "cli_version": meta.get("cli_version")},
+        "arms": {arm: run.summary for arm, run in runs.items()},
+        "comparisons": {"candidate_vs_current": comparison},
+        "noise": noise,
+        "regressions": regressions,
+        "result": {
+            "decision": new_version_decision(comparison, regressions, reportable),
+            "verdict": {"helps": "better", "hurts": "worse"}.get(comparison["verdict"], comparison["verdict"]),
+            "reportable": reportable,
+            "win_rate": comparison["win_rate"],
+            "interval": comparison["interval"],
+            "prompts": comparison["prompts"],
+        },
+    }
+
+
+def candidate_lines(record: dict) -> list[str]:
+    res = record["result"]
+    lines = [f"{record['skill']}: new version {res['decision']}",
+             f"  candidate against the version in use: {res['verdict']}, win rate {_pct(res['win_rate'])}"
+             + (f", 95% interval {_pct(res['interval'][0])} to {_pct(res['interval'][1])}" if res["interval"] else "")
+             + f", over {res['prompts']} prompts"]
+    if record["regressions"]:
+        lines.append(f"  tasks lost: {', '.join(record['regressions'])}")
+    noise = record["noise"]
+    lines.append(f"  noise band (version in use against itself): win rate {_pct(noise['win_rate'])}")
+    for arm, s in record["arms"].items():
+        tok = s["tokens"]
+        lines.append(f"  {arm:<9} success {_pct(s['success_rate'])}  tokens "
+                     f"{'-' if tok is None else format(sum(tok.values()), ',')}  wall {s['wall_seconds']} s")
+    return lines
 
 
 def records_for(skills: Iterable[str], state: Path) -> dict[str, dict | None]:

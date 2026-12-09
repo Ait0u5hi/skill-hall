@@ -14,7 +14,8 @@ change commands or file formats.
   with a same-length placebo, isolated from the user's own customizations; a blind pairwise judge
   on Claude Code, in both orders; a win rate over prompts with a 95% interval and a noise band;
   helps, hurts or no detectable effect, shown in the scorecard's with/without column. Two control
-  specs in `docs/eval-controls/`.
+  specs in `docs/eval-controls/`. `--candidate SKILL.md` tests a new version against the one in
+  use: accepted only with a gain over 20 or more prompts and no task lost.
 
 ## 0.1.0
 
