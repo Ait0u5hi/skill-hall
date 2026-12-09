@@ -201,6 +201,10 @@ these choices, each inside the decision above:
   bare agent, so the result is "not loaded" for a with/without test and inconclusive for a new
   version, never a verdict. In a real run, a skill's prompts that did not call for it gave two
   runs of the bare agent, and a noisy task loss nearly passed for a rejection of the candidate.
+- **One gate:** tools that improve skills (SkillOpt, caliper's hillclimb-skill and others) only
+  propose a new SKILL.md; only `skill-hall eval --candidate` accepts one. In a real trial an
+  optimizer's own gate accepted a rewrite that turned a planning skill into a grading skill. The
+  maintainer chose this rule on 2026-12-09 after that trial.
 - **Known side effect:** with caliper-eval 0.26.0 each run of Claude Code leaves a session folder
   under `~/.claude/projects/` named after caliper's temporary working folder, hundreds per eval.
   Any tool that mines past sessions (an optimizer looking for recurring tasks, for one) then
