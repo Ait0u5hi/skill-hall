@@ -205,12 +205,29 @@ these choices, each inside the decision above:
   propose a new SKILL.md; only `skill-hall eval --candidate` accepts one. In a real trial an
   optimizer's own gate accepted a rewrite that turned a planning skill into a grading skill. The
   maintainer chose this rule on 2026-12-09 after that trial.
-- **Known side effect:** with caliper-eval 0.26.0 each run of Claude Code leaves a session folder
-  under `~/.claude/projects/` named after caliper's temporary working folder, hundreds per eval.
+- **Known side effect:** with caliper-eval 0.26.0 each graded attempt leaves a session folder
+  under `~/.claude/projects/` named after caliper's temporary working folder, hundreds per eval (removed since the
+  review of 2026-12-09, see below).
   Any tool that mines past sessions (an optimizer looking for recurring tasks, for one) then
   reads eval traffic as work: in a real trial an optimizer turned a planning skill into a grading
   skill that way. Such tools must leave out sessions from caliper's folders; the fix belongs
   upstream in caliper.
+- **No answer loses (review 2026-12-09):** an attempt that timed out, that caliper marked as a cheat, or that
+  gave an empty answer loses its pair without a judge call, and fails its task in the new-version check. Dropping
+  them let an arm that hangs on the hard tasks be judged on the easy ones only, and a task the candidate never
+  finished could not count as lost. Only caliper's infrastructure errors are left out; more than 10% of an arm's
+  attempts lost to them makes the result not reportable.
+- **Pass rate (review 2026-12-09):** a new version is accepted only if, besides the judge's gain, its pass rate
+  under caliper's own grading, paired by task, has a lower bound above minus 10 points; a change whose interval is
+  wholly below zero rejects it. The judge alone could accept a version that writes answers it prefers (the first
+  null control showed it preferring longer ones) while passing fewer tasks. A spec with no graded tasks cannot
+  accept a new version.
+- **Repeats:** a new-version result is reportable only with k of 3 or more, as for with/without.
+- **Session history (review 2026-12-09):** caliper-eval 0.26.0 runs its grader as `claude -p` in the user's own
+  environment from its temporary working folder, with sessions saved, so each graded attempt left the task's
+  expected outcome and the agent's answer in the user's Claude Code history. `eval` now removes, after every run,
+  the session folders with caliper's temporary-folder prefix that appeared during it, and leaves older ones alone.
+  That grader also loads the user's own CLAUDE.md and skills; the fix for that belongs upstream in caliper.
 - **Controls:** `docs/eval-controls/` holds the two control specs: a skill holding the answer key
   and a skill the agent has no reason to load. A first null control, loaded but saying nothing
   useful, was not null: it changed the answers' style and came out as hurting (see its README).

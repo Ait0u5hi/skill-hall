@@ -47,7 +47,18 @@ MIN_K = 3  # ADR 0006: k at least 3 for a with/without test
 NOT_LOADED = "not loaded"  # the verdict when the agent never loaded the skill: the arms ran the same agent
 ARMS = ("with", "without", "placebo")
 # Attempts whose answer is a real answer: caliper's own judge failing (judge_error) does not spoil the answer.
-_ANSWERED = ("pass", "task_fail", "cheat", "not_checked", "judge_error")
+_ANSWERED = ("pass", "task_fail", "not_checked", "judge_error")
+# Attempts that ran but gave no answer the arm may stand on: a timeout, a cheat (caliper saw the agent open a forbidden
+# file), or an empty answer. Each loses its pair: dropping them would let an arm that hangs on the hard tasks be judged
+# on the easy ones only. Only caliper's infrastructure errors are left out, and too many of them spoil the result.
+_NO_ANSWER_OUTCOMES = ("timeout", "cheat")
+NO_ANSWER = None  # a slot that ran and gave no answer
+MAX_INFRA_SHARE = 0.1  # above this share of an arm's attempts lost to infrastructure errors, the result is not reportable
+# Outcomes caliper graded against the task's `expect:` and `assert:`; a timeout counts as a fail.
+_GRADED = ("pass", "task_fail", "cheat", "timeout")
+# A new version may not pass fewer tasks: the lower bound of its pass-rate change stays above minus this. At 20 tasks
+# and k=3, one flaky attempt in 60 stays inside it; a slip on every task does not.
+PASS_RATE_MARGIN = 0.10
 _ANSWER_CAP = 20_000  # characters of each answer the judge sees
 _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 
@@ -277,6 +288,38 @@ def caliper_args(spec_path: Path, out: Path, k: int, model: str | None, ablate: 
     return args
 
 
+def claude_projects(env: dict[str, str]) -> Path:
+    """Where Claude Code keeps its sessions, one folder per working folder: `projects/` in its config folder."""
+    config = env.get("CLAUDE_CONFIG_DIR", "").strip()
+    return (Path(config).expanduser() if config else Path(env.get("HOME") or Path.home()) / ".claude") / "projects"
+
+
+def _caliper_session_folders(projects: Path) -> set[str]:
+    try:
+        return {p.name for p in projects.iterdir() if "caliper-" in p.name and p.is_dir() and not p.is_symlink()}
+    except OSError:
+        return set()
+
+
+def remove_new_caliper_sessions(projects: Path, before: set[str]) -> int:
+    """Remove the session folders caliper's runs left in the user's own Claude Code history during this eval.
+
+    caliper-eval 0.26.0 runs its grader (`--judge-model claude-code:...`) as `claude -p` in the user's own environment,
+    from caliper's temporary working folder, with sessions saved. Each graded attempt then leaves a session holding
+    the task's expected outcome and the agent's answer under `projects/`, in a folder named after that working folder.
+    A tool that mines past sessions reads them as the user's work: in a real trial an optimizer learned from them and
+    turned a planning skill into a grading skill. Only folders that are new since `before` and carry caliper's
+    temporary-folder prefix are removed; anything older is left for the user to decide on."""
+    removed = 0
+    for name in sorted(_caliper_session_folders(projects) - before):
+        try:
+            shutil.rmtree(projects / name)
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def run_caliper(caliper: Path, args: list[str], cwd: Path, env: dict[str, str]) -> None:
     env = {**env, "CALIPER_TELEMETRY_DISABLED": "1"}  # ADR 0006: caliper's usage metrics are on by default
     try:
@@ -318,7 +361,7 @@ def read_run(path: Path, skill: str) -> ArmRun:
         raise EvalError(f"{path.name} is not a caliper results file")
     tasks: dict[str, list[Answer]] = {}
     prompts: dict[str, str] = {}
-    attempts = usable = passed = tool_calls = 0
+    attempts = usable = passed = tool_calls = infra = no_answer = 0
     tokens = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_creation_tokens": 0}
     tokens_seen = False
     wall = 0.0
@@ -336,6 +379,10 @@ def read_run(path: Path, skill: str) -> ArmRun:
             if outcome in ("pass", "task_fail", "cheat"):
                 usable += 1
                 passed += outcome == "pass"
+            if outcome == "infra_error":
+                infra += 1
+            elif outcome in _NO_ANSWER_OUTCOMES or not (a.get("output") or "").strip():
+                no_answer += 1
             if isinstance(a.get("duration_seconds"), (int, float)):
                 wall += a["duration_seconds"]
             if isinstance(a.get("usage"), dict):
@@ -360,6 +407,8 @@ def read_run(path: Path, skill: str) -> ArmRun:
         "tool_errors": None,  # caliper's transcript does not mark a failed tool call
         "activation_rate": round(activated / activation_seen, 4) if activation_seen else None,
         "activated_attempts": activated,
+        "infra_errors": infra,  # left out of every comparison
+        "no_answer": no_answer,  # timeouts, cheats and empty answers: each loses its pair
     }
     return ArmRun(meta=data["run"], tasks=tasks, prompts=prompts, summary=summary)
 
@@ -440,9 +489,12 @@ class PairCounts:
         return (self.wins + 0.5 * self.ties) / self.pairs if self.pairs else None
 
 
-def pair_outcome(judge: Judge, prompt: str, first: str, second: str) -> str:
+def pair_outcome(judge: Judge, prompt: str, first: str | None, second: str | None) -> str:
     """`first` against `second`, judged in both orders: "win" for `first` only when both orders say so, "loss" when
-    both say `second`, "disagree" when the orders differ (counted as a tie), "tie", or "error" with no verdict."""
+    both say `second`, "disagree" when the orders differ (counted as a tie), "tie", or "error" with no verdict. An
+    attempt with no answer loses to one with an answer, and two with none tie, without asking the judge."""
+    if first is NO_ANSWER or second is NO_ANSWER:
+        return "tie" if first is second else ("loss" if first is NO_ANSWER else "win")
     one = judge(prompt, first, second)  # first is A
     two = judge(prompt, second, first)  # first is B
     if "ERROR" in (one, two) or one not in ("A", "B", "TIE") or two not in ("A", "B", "TIE"):
@@ -458,15 +510,23 @@ def judge_pair(judge: Judge, prompt: str, first: str, second: str, counts: PairC
     counts.add(pair_outcome(judge, prompt, first, second))
 
 
-def _answers(run: ArmRun, task: str) -> list[str]:
-    return [a.text for a in run.tasks.get(task, []) if a.outcome in _ANSWERED and a.text.strip()]
+def _answers(run: ArmRun, task: str) -> list[str | None]:
+    """Each attempt that ran, in order: its answer, or NO_ANSWER for a timeout, a cheat or an empty answer. Attempts
+    lost to caliper's infrastructure errors are left out."""
+    out: list[str | None] = []
+    for a in run.tasks.get(task, []):
+        if a.outcome in _ANSWERED and a.text.strip():
+            out.append(a.text)
+        elif a.outcome in _ANSWERED or a.outcome in _NO_ANSWER_OUTCOMES:
+            out.append(NO_ANSWER)
+    return out
 
 
-Pairs = list[tuple[str, str, str]]  # (task, first answer, second answer)
+Pairs = list[tuple[str, "str | None", "str | None"]]  # (task, first answer, second answer); None: no answer
 
 
 def arm_pairs(first: ArmRun, second: ArmRun) -> Pairs:
-    """Repeat i of `first` against repeat i of `second`, for each task both arms answered."""
+    """Repeat i of `first` against repeat i of `second`, for each task both arms ran."""
     return [(task, x, y) for task in sorted(set(first.tasks) & set(second.tasks))
             for x, y in zip(_answers(first, task), _answers(second, task))]
 
@@ -510,6 +570,22 @@ def interval(scores: list[float]) -> tuple[float, float] | None:
     sd = math.sqrt(sum((x - mean) ** 2 for x in scores) / (n - 1))
     half = t95(n - 1) * sd / math.sqrt(n)
     return max(0.0, mean - half), min(1.0, mean + half)
+
+
+def mean_interval(values: list[float]) -> tuple[float, float, float] | None:
+    """The mean and its 95% interval (Student's t), not clipped; None under two values."""
+    n = len(values)
+    if n < 2:
+        return None
+    mean = sum(values) / n
+    sd = math.sqrt(sum((x - mean) ** 2 for x in values) / (n - 1))
+    half = t95(n - 1) * sd / math.sqrt(n)
+    return mean, mean - half, mean + half
+
+
+def infra_ok(runs: dict[str, "ArmRun"]) -> bool:
+    """No arm lost more than MAX_INFRA_SHARE of its attempts to infrastructure errors."""
+    return all(r.summary["infra_errors"] <= MAX_INFRA_SHARE * r.summary["attempts"] for r in runs.values())
 
 
 def verdict(low_high: tuple[float, float] | None) -> str:
@@ -580,7 +656,7 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
         "result": {
             "verdict": NOT_LOADED if not loaded(with_run) else main["verdict"],
             "activation_rate": with_run.summary["activation_rate"],
-            "reportable": main["prompts"] >= MIN_PROMPTS and k >= MIN_K and loaded(with_run),
+            "reportable": main["prompts"] >= MIN_PROMPTS and k >= MIN_K and loaded(with_run) and infra_ok(runs),
             "win_rate": main["win_rate"],
             "interval": main["interval"],
             "prompts": main["prompts"],
@@ -702,6 +778,8 @@ def _run_arms(spec: Spec, plan: list[tuple[str, Callable[[Path], Path], str | No
     """Each arm: (name, a function giving the spec to run from a scratch folder, the skill to ablate or None)."""
     runs: dict[str, ArmRun] = {}
     written: list[Path] = []
+    projects = claude_projects(env)
+    before = _caliper_session_folders(projects)
     with tempfile.TemporaryDirectory(prefix="skill-hall-eval.") as tmp:
         work = Path(tmp)
         try:
@@ -715,6 +793,7 @@ def _run_arms(spec: Spec, plan: list[tuple[str, Callable[[Path], Path], str | No
         finally:
             for path in written:
                 path.unlink(missing_ok=True)
+            remove_new_caliper_sessions(projects, before)
     return runs
 
 
@@ -754,27 +833,58 @@ def loaded(run: ArmRun) -> bool:
 
 def task_regressions(current: ArmRun, candidate: ArmRun) -> list[str]:
     """Tasks the version in use passed on every usable attempt and the candidate failed on every usable attempt
-    (caliper's own grading against `expect:` and `assert:`). Under ADR 0006 any of them rejects the candidate. One
-    failed attempt out of k is not enough: in a real run an unchanged agent lost a task that way, on noise."""
+    (caliper's own grading against `expect:` and `assert:`; a timeout or a cheat is a fail). Under ADR 0006 any of
+    them rejects the candidate. One failed attempt out of k is not enough: in a real run an unchanged agent lost a task
+    that way, on noise."""
     out = []
     for task in sorted(set(current.tasks) & set(candidate.tasks)):
-        cur = [a.outcome for a in current.tasks[task] if a.outcome in ("pass", "task_fail", "cheat")]
-        new = [a.outcome for a in candidate.tasks[task] if a.outcome in ("pass", "task_fail", "cheat")]
+        cur = [a.outcome for a in current.tasks[task] if a.outcome in _GRADED]
+        new = [a.outcome for a in candidate.tasks[task] if a.outcome in _GRADED]
         if cur and new and all(o == "pass" for o in cur) and all(o != "pass" for o in new):
             out.append(task)
     return out
 
 
-def new_version_decision(comparison: dict, regressions: list[str], reportable: bool, both_loaded: bool = True) -> str:
+def pass_rate_change(current: ArmRun, candidate: ArmRun) -> dict:
+    """The candidate's pass rate minus the version in use's, paired by task over caliper's own grading (a timeout or
+    a cheat is a fail), with a 95% interval over tasks. The judge alone must not accept a version that passes fewer
+    tasks: a judge can prefer answers that are longer or better written and still wrong."""
+    diffs = []
+    for task in sorted(set(current.tasks) & set(candidate.tasks)):
+        cur = [a.outcome == "pass" for a in current.tasks[task] if a.outcome in _GRADED]
+        new = [a.outcome == "pass" for a in candidate.tasks[task] if a.outcome in _GRADED]
+        if cur and new:
+            diffs.append(sum(new) / len(new) - sum(cur) / len(cur))
+    found = mean_interval(diffs)
+    if found is None:
+        return {"tasks": len(diffs), "change": None, "interval": None, "margin": PASS_RATE_MARGIN, "status": "unknown"}
+    mean, low, high = found
+    status = "worse" if high < 0 else ("not worse" if low >= -PASS_RATE_MARGIN else "may be worse")
+    return {"tasks": len(diffs), "change": round(mean, 4), "interval": [round(low, 4), round(high, 4)],
+            "margin": PASS_RATE_MARGIN, "status": status}
+
+
+def new_version_decision(comparison: dict, regressions: list[str], reportable: bool, both_loaded: bool = True,
+                         pass_rate: dict | None = None) -> str:
+    pass_rate = pass_rate or {"status": "not worse"}
     if not both_loaded:
         return "inconclusive: the agent did not load the skill in one or both arms, so the versions were not compared"
     if regressions:
         return "reject: a task the version in use passes now fails"
-    if comparison["verdict"] == "helps":
-        return "accept" if reportable else "inconclusive: better, but below the minimum prompts or repeats"
+    if pass_rate["status"] == "worse":
+        return "reject: passes fewer tasks than the version in use"
     if comparison["verdict"] == "hurts":
         return "reject: worse than the version in use"
-    return "inconclusive: no detectable gain"
+    if comparison["verdict"] != "helps":
+        return "inconclusive: no detectable gain"
+    if not reportable:
+        return "inconclusive: better, but below the minimum prompts or repeats, or too many infrastructure errors"
+    if pass_rate["status"] == "unknown":
+        return "inconclusive: better, but caliper graded too few tasks to check the pass rate (give tasks `expect:`)"
+    if pass_rate["status"] == "may be worse":
+        return (f"inconclusive: better by the judge, but the pass rate may have dropped more than "
+                f"{round(PASS_RATE_MARGIN * 100)} points")
+    return "accept"
 
 
 def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, judge_model: str | None,
@@ -794,7 +904,8 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
     _judge_worked(comparison)
     noise = summarise(judge_all(judge, noise_pairs(runs["current"]), prompts, workers))
     regressions = task_regressions(runs["current"], runs["candidate"])
-    reportable = comparison["prompts"] >= MIN_PROMPTS
+    pass_rate = pass_rate_change(runs["current"], runs["candidate"])
+    reportable = comparison["prompts"] >= MIN_PROMPTS and k >= MIN_K and infra_ok(runs)
     meta = runs["current"].meta
     return {
         "schema": EVAL_SCHEMA,
@@ -810,8 +921,10 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
                       "sees": "the request, the task's setup script and planted history, its expect: line, "
                               "two answers"},
             "min_prompts": MIN_PROMPTS,
-            "rule": "accept only with a gain whose interval is above 50% over at least the minimum prompts, and no "
-                    "task the version in use passes on every attempt failing on any",
+            "rule": "accept only with a gain whose interval is above 50% over at least the minimum prompts with k of "
+                    "at least the minimum, no task the version in use passes on every attempt failing on every "
+                    "attempt, and a pass rate whose change has a lower bound above minus the margin; a timeout, a "
+                    "cheat or an empty answer loses its pair and fails its task",
         },
         "runner": {"name": CALIPER_PACKAGE, "version": version, "backend": meta.get("backend"),
                    "model": meta.get("model"), "cli_version": meta.get("cli_version")},
@@ -819,9 +932,10 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
         "comparisons": {"candidate_vs_current": comparison},
         "noise": noise,
         "regressions": regressions,
+        "pass_rate": pass_rate,
         "result": {
             "decision": new_version_decision(comparison, regressions, reportable,
-                                             loaded(runs["current"]) and loaded(runs["candidate"])),
+                                             loaded(runs["current"]) and loaded(runs["candidate"]), pass_rate),
             "activation_rate": {arm: run.summary["activation_rate"] for arm, run in runs.items()},
             "verdict": {"helps": "better", "hurts": "worse"}.get(comparison["verdict"], comparison["verdict"]),
             "reportable": reportable,
@@ -840,6 +954,10 @@ def candidate_lines(record: dict) -> list[str]:
              + f", over {res['prompts']} prompts"]
     if record["regressions"]:
         lines.append(f"  tasks lost: {', '.join(record['regressions'])}")
+    pr = record.get("pass_rate") or {}
+    if pr.get("change") is not None:
+        lines.append(f"  pass rate change (caliper's grading): {pr['change'] * 100:+.0f} points, 95% interval "
+                     f"{pr['interval'][0] * 100:+.0f} to {pr['interval'][1] * 100:+.0f}, over {pr['tasks']} tasks")
     noise = record["noise"]
     lines.append(f"  noise band (version in use against itself): win rate {_pct(noise['win_rate'])}")
     for arm, s in record["arms"].items():

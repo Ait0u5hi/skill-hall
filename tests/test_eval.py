@@ -51,16 +51,29 @@ for t in spec["tasks"]:
     attempts = []
     for n in range(k):
         activated = [] if (arm == "without" and not leak) or os.environ.get("FAKE_NOT_LOADED") == "1" else [skill]
-        attempts.append({"attempt": n + 1, "output": f"{arm} answer {n} to {t['name']}", "duration_seconds": 2.0,
-                         "outcome": "pass" if arm == "with" or (arm == "candidate" and not (
-                             t["name"] == "task 0" and (os.environ.get("FAKE_REGRESS") == "all" or
-                                                        (os.environ.get("FAKE_REGRESS") == "one" and n == 0))))
-                         else "task_fail",
+        outcome = ("pass" if arm == "with" or (arm == "candidate" and not (
+                       t["name"] == "task 0" and (os.environ.get("FAKE_REGRESS") == "all" or
+                                                  (os.environ.get("FAKE_REGRESS") == "one" and n == 0))))
+                   else "task_fail")
+        output = f"{arm} answer {n} to {t['name']}"
+        number = int(t["name"].split()[-1])
+        if arm == os.environ.get("FAKE_HANG") and number >= 5:  # hangs on the hard tasks: no answer
+            outcome, output = "timeout", ""
+        if arm == os.environ.get("FAKE_CHEAT") and number >= 5:
+            outcome = "cheat"
+        if arm == os.environ.get("FAKE_INFRA") and n == 0:
+            outcome, output = "infra_error", ""
+        if arm == "candidate" and os.environ.get("FAKE_SPREAD") == "1" and n == 0:
+            outcome = "task_fail"  # one attempt in three fails on every task: no task is lost outright
+        attempts.append({"attempt": n + 1, "output": output, "duration_seconds": 2.0,
+                         "outcome": outcome,
                          "usage": {"input_tokens": 100, "output_tokens": 10, "cache_read_tokens": 0,
                                    "cache_creation_tokens": 0},
                          "transcript": [{"role": "assistant", "content": "", "tool_name": "Bash"}],
                          "activated": None if arm == "without" and not leak else activated})
     tasks.append({"task_id": t["name"], "task_name": t["name"], "prompt": t["prompt"], "attempts": attempts})
+sessions = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path(os.environ["HOME"]) / ".claude") / "projects"
+(sessions / f"-tmp-caliper-{arm}-grader").mkdir(parents=True, exist_ok=True)  # as caliper's grader leaves them
 run = {"spec": spec_path.stem, "timestamp": "2026-12-08T00:00:00Z", "k": k, "backend": "claude-code",
        "model": "fake-model", "ablated": [opt["--ablate"]] if "--ablate" in opt else [],
        "user_customizations": os.environ.get("FAKE_CUSTOM") == "1", "cli_version": "9.9.9 (Claude Code)"}
@@ -363,6 +376,52 @@ class Eval(unittest.TestCase):
         self.run_eval(str(self.spec(tasks=5)), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
         self.assertTrue(self.candidate_record()["result"]["decision"].startswith("inconclusive"))
 
+    def test_candidate_that_hangs_on_hard_tasks_loses_them(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_HANG="candidate")
+        rec = self.candidate_record()
+        self.assertEqual(rec["regressions"], [f"task {i}" for i in sorted(range(5, 20), key=str)])
+        self.assertTrue(rec["result"]["decision"].startswith("reject"))
+        self.assertEqual(rec["arms"]["candidate"]["no_answer"], 45)
+        self.assertEqual(rec["comparisons"]["candidate_vs_current"]["losses"], 45)
+
+    def test_candidate_that_cheats_loses_those_pairs(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_CHEAT="candidate")
+        rec = self.candidate_record()
+        self.assertEqual(rec["comparisons"]["candidate_vs_current"]["losses"], 45)
+        self.assertNotEqual(rec["result"]["decision"], "accept")
+
+    def test_judge_alone_cannot_accept_a_lower_pass_rate(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_SPREAD="1")
+        rec = self.candidate_record()
+        self.assertEqual(rec["regressions"], [])
+        self.assertEqual(rec["pass_rate"]["status"], "worse")
+        self.assertEqual(rec["result"]["decision"], "reject: passes fewer tasks than the version in use")
+        self.assertIn("pass rate change", self.done.stdout)
+
+    def test_candidate_needs_enough_repeats(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), "--k", "1", FAKE_JUDGE="candidate")
+        rec = self.candidate_record()
+        self.assertFalse(rec["result"]["reportable"])
+        self.assertTrue(rec["result"]["decision"].startswith("inconclusive: better, but below the minimum"))
+
+    def test_many_infrastructure_errors_are_not_reportable(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_INFRA="candidate")
+        rec = self.candidate_record()
+        self.assertEqual(rec["arms"]["candidate"]["infra_errors"], 20)
+        self.assertFalse(rec["result"]["reportable"])
+        self.assertNotEqual(rec["result"]["decision"], "accept")
+
+    def test_caliper_sessions_left_in_the_users_history_are_removed(self):
+        projects = self.h.home / ".claude" / "projects"
+        (projects / "-tmp-caliper-from-before").mkdir(parents=True)
+        (projects / "-home-proj").mkdir()
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
+        self.assertEqual(sorted(p.name for p in projects.iterdir()), ["-home-proj", "-tmp-caliper-from-before"])
+
     def test_candidate_with_another_name_is_refused(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate(name="other")), code=2)
         self.assertIn("keeps the skill's name", self.done.stderr)
@@ -395,6 +454,13 @@ class Pieces(unittest.TestCase):
         self.assertEqual((counts.ties, counts.disagreements), (1, 1))
         ev.judge_pair(lambda p, a, b: "ERROR", "q", "x", "y", counts)
         self.assertEqual((counts.errors, counts.pairs), (1, 2))
+
+    def test_no_answer_loses_without_asking_the_judge(self):
+        def judge(p, a, b):
+            raise AssertionError("the judge is not asked")
+        self.assertEqual(ev.pair_outcome(judge, "q", None, "y"), "loss")
+        self.assertEqual(ev.pair_outcome(judge, "q", "x", None), "win")
+        self.assertEqual(ev.pair_outcome(judge, "q", None, None), "tie")
 
 
 if __name__ == "__main__":
