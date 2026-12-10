@@ -17,11 +17,11 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundl
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
-from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, EvalError, candidate_lines, load_spec, run_candidate, run_eval, \
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, EvalError, candidate_lines, load_spec, run_candidate, run_eval, \
     terminal_lines as eval_lines, write_record
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
-from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, write_scorecard
+from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
 from .server import LOOPBACK, UiServer, start_run_folder
 from .usage import TOOLS, claude_code_settings, cost_dir, run_hook, state_dir, usage_dir
 
@@ -137,6 +137,10 @@ def _parser() -> argparse.ArgumentParser:
                     help="test a new version instead: the skill as the spec names it against this SKILL.md (its "
                          "folder is copied whole), judged the same way; accepted only with a gain over 20 or more "
                          "prompts and no task lost (ADR 0006). Not shown in the scorecard")
+    ev.add_argument("--held-out", metavar="SPEC",
+                    help="with --candidate: a second spec, of prompts the candidate was neither made nor tested on, "
+                         "that a gain must also pass; it reports pass or fail only and is used at most "
+                         f"{HELD_OUT_BUDGET} times")
     ev.add_argument("--no-placebo", action="store_true", help="skip the placebo arm (the result says so)")
     return parser
 
@@ -228,7 +232,9 @@ def _ui(args: argparse.Namespace) -> int:
         umask = os.umask(0o077)  # the run's files hold the skills' text: readable by this user only
         try:
             run = start_run_folder(root)
-            manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published)
+            measures = None if args.as_published else ui_measures(catalog, state_dir(os.environ, home))
+            manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published,
+                                    measures=measures)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
@@ -356,9 +362,14 @@ def _eval(args: argparse.Namespace) -> int:
         return 2
     try:
         spec = load_spec(_user_path(args.spec, home), args.skill)
+        if args.held_out and not args.candidate:
+            print("skill-hall eval: --held-out goes with --candidate", file=sys.stderr)
+            return 2
         if args.candidate:
+            held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
             record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
-                                   dict(os.environ), workers=args.judge_workers, grader=args.grader_model)
+                                   dict(os.environ), workers=args.judge_workers, grader=args.grader_model,
+                                   state=state_dir(os.environ, home), held_out=held)
         else:
             record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
                               workers=args.judge_workers, grader=args.grader_model)

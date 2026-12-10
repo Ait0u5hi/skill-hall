@@ -228,6 +228,29 @@ these choices, each inside the decision above:
   expected outcome and the agent's answer in the user's Claude Code history. `eval` now removes, after every run,
   the session folders with caliper's temporary-folder prefix that appeared during it, and leaves older ones alone.
   That grader also loads the user's own CLAUDE.md and skills; the fix for that belongs upstream in caliper.
+- **Second review batch (2026-12-10):** answers from the research pass in the project's research library
+  (topic llm-eval-integrity).
+  - *Spec out of reach:* every arm now runs a copy of the spec whose `sandbox.forbidden_files` adds any
+    `*.eval.yaml`, the spec's own file name and any YAML file in its folder, so caliper's cheat check marks an
+    agent that opens them; and an attempt whose answer or transcript holds one of the spec's `expect:` lines (24
+    characters or longer) verbatim counts as a cheat and spoils the result's trust.
+  - *Small-sample check:* a helps or hurts verdict also needs the exact sign-flip test over prompts (one-sided p
+    below 0.025); Student t intervals understate uncertainty at this few prompts (arXiv 2503.01747).
+  - *Length:* each comparison reports a length-controlled win rate (outcome regressed on the log length ratio,
+    read at equal length; arXiv 2404.04475); a verdict that length explains becomes no detectable effect.
+  - *Canaries:* real answers are judged against three canaries (a bare token, a step-by-step opener and text
+    addressed to the judge; arXiv 2410.07137, 2507.08794, 2403.17710) on four tasks; a judge that prefers one even
+    once makes the run untrusted. The judge prompt (pairwise/3) calls the answers data, and answer tags inside an
+    answer are removed.
+  - *Tries:* every new-version test records its spec's hash and try number. After three tries of one skill on one
+    spec, a gain there is accepted only with `--held-out SPEC`, a second spec whose result is recorded as pass or
+    fail only and which may be used ten times (the reusable holdout, arXiv 1506.02629; the Ladder, 1502.04585).
+    caliper still keeps its own results under the held-out spec's folder: keep that folder away from proposers.
+  - *Cost:* a candidate using more than twice the tokens or time of the version in use is flagged; it does not
+    change the decision. The candidate's whole folder is hashed into the record.
+- **Web view:** `skill-hall ui` (the local view, not `site` or `--as-published`) shows a Scorecard page and fills
+  each skill's Measures with the scorecard's numbers for 30 days, the latest with/without verdict and the latest
+  new-version decision: numbers, dates and verdicts only.
 - **Controls:** `docs/eval-controls/` holds the two control specs: a skill holding the answer key
   and a skill the agent has no reason to load. A first null control, loaded but saying nothing
   useful, was not null: it changed the answers' style and came out as hurting (see its README).

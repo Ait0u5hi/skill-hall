@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__
-from .evaluate import cell_text, records_for
+from .evaluate import cell_text, latest_records, records_for, version_cell
 from .output import _cell
 from .usage import COST_SCHEMA, SCHEMA, cost_dir, iso, read_events, usage_dir, within
 
@@ -163,6 +163,27 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
 def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | None = None) -> dict:
     return build_scorecard(catalog, read_events(usage_dir(state), SCHEMA), read_events(cost_dir(state), COST_SCHEMA),
                            days, now, records_for((s["name"] for s in catalog["skills"]), state))
+
+
+UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
+
+
+def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None = None) -> dict:
+    """What the local web view shows under each skill's Measures: the scorecard's numbers for the last `days`, the
+    latest with/without verdict and the latest new-version decision. Numbers, dates, verdicts and names only: no
+    path, prompt, answer or spec name."""
+    card = scorecard_from_state(catalog, state, days, now)
+    versions = latest_records(state, kind="new-version")
+    skills = {}
+    for row in card["skills"]:
+        cost = row["cost"] or {}
+        skills[row["name"]] = {
+            "runs": row["runs"], "sessions": row["sessions"], "last_used": row["last_used"],
+            "cost_usd": cost.get("cost_usd"), "cost_per_run_usd": cost.get("cost_per_run_usd"),
+            "with_without": row["with_without"], "new_version": version_cell(versions.get(row["name"])),
+        }
+    return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
+            "sources": card["sources"], "skills": skills}
 
 
 # Output.

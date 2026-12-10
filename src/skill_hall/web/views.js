@@ -3,18 +3,22 @@
 
 import { clear, el, hashLink } from "./dom.js";
 import {
-  KIND_ORDER, SORTS, countOf, counts, diffRows, diffStats, emptyQuery, estimateTokens, filterRows, findingsFor,
+  KIND_ORDER, SORTS, countOf, formatTime, counts, diffRows, diffStats, emptyQuery, estimateTokens, filterRows, findingsFor,
   formatValue, loadedBy, nextStep, offered, own, paginate, rankFindings, sharedBy, skillRows, sortRows, splitFrontmatter,
   splitLines, tiersOf, toolName,
 } from "./model.js";
 
 const MEASURES = [
-  ["Usage", "skill-use events (ADR 0005), once the usage log is built"],
-  ["With/without", "with/without runs on caliper (ADR 0006)"],
-  ["Cost per call", "the scorecard, from skill-use events and the running cost total an agent tool reports"],
+  ["Usage", "skill-hall usage: the skill-use events an agent tool's hook writes (ADR 0005)"],
+  ["Cost", "skill-hall usage collect: the cost an agent tool reports while the skill is active"],
+  ["Does it help", "the with/without test: with the skill, without it and with a placebo, judged blind (ADR 0006)"],
+  ["Latest new version", "the new-version test (--candidate): the only gate that accepts a skill edit (ADR 0006)"],
   ["Lint", "lint, which runs skills-ref first (ADR 0002)"],
   ["Scan", "the security scanner's results (SkillSpector, per the product brief)"],
 ];
+const NOT_YET = new Set(["Lint", "Scan"]);
+const NO_MEASURES = "This page was made without the local scorecard (a published site leaves it out). "
+  + "Run skill-hall ui on this machine to see it.";
 
 const ROLE_WORDS = {
   user: "user skills",
@@ -37,6 +41,7 @@ export function render(ctx) {
     case "diff": return diffView(ctx);
     case "tools": return toolsView(ctx);
     case "sources": return sourcesView(ctx);
+    case "scorecard": return scorecardView(ctx);
     default: return notFound();
   }
 }
@@ -280,7 +285,7 @@ function skillView(ctx) {
     el("h2", {}, "Size"),
     sizeFacts(ctx, reference),
     el("h2", {}, "Measures"),
-    measures(),
+    measures(ctx, skill.name),
     el("h2", {}, "One copy in full"),
     picker,
     copyArea);
@@ -351,16 +356,100 @@ function sizeFacts(ctx, inst) {
     el("p", { class: "note" }, `For the reference copy. ${ctx.idx.catalog.estimates}`));
 }
 
-function measures() {
-  return el("div", { class: "measures" }, table({
-    caption: "Measures",
-    columns: [
-      { label: "Measure", cell: (m) => m[0] },
-      { label: "Value", cell: () => "not measured yet" },
-      { label: "Filled by", cell: (m) => m[1] },
-    ],
-    rows: MEASURES,
-  }));
+function pct(x) {
+  return x === null || x === undefined ? "-" : `${Math.round(x * 100)}%`;
+}
+
+function money(x) {
+  if (x === null || x === undefined) return "-";
+  return "$" + (x >= 0.01 || x === 0 ? x.toFixed(2) : x.toFixed(4));
+}
+
+export function helpsText(cell) {
+  if (!cell) return "not evaluated";
+  let text = `${cell.verdict} ${pct(cell.win_rate)}`;
+  if (cell.interval) text += ` [${pct(cell.interval[0])}, ${pct(cell.interval[1])}]`;
+  text += `, ${cell.prompts} prompts`;
+  if (!cell.reportable) text += " (below the minimum)";
+  if (cell.vs_placebo) text += `; against the placebo: ${cell.vs_placebo}`;
+  return text;
+}
+
+export function versionText(cell) {
+  if (!cell) return "none tested";
+  const parts = [cell.decision];
+  if (cell.try) parts.push(`try ${cell.try}`);
+  if (cell.held_out) parts.push(`held-out ${cell.held_out.passed ? "passed" : "failed"} (use ${cell.held_out.use} of ${cell.held_out.budget})`);
+  if (cell.judge_check === false) parts.push("judge check failed");
+  if (cell.pass_rate_change !== null && cell.pass_rate_change !== undefined) {
+    const pts = Math.round(cell.pass_rate_change * 100);
+    parts.push(`pass rate ${pts >= 0 ? "+" : ""}${pts} points`);
+  }
+  if (cell.cost_flag) parts.push("costs more than double");
+  return parts.join("; ");
+}
+
+function measureValue(name, row, days) {
+  if (!row) return "not measured yet";
+  switch (name) {
+    case "Usage": return row.runs
+      ? `${countOf(row.runs, "run")} in ${row.sessions} sessions over ${days} days; last ${formatTime(row.last_used)}`
+      : `no runs in the last ${days} days`;
+    case "Cost": return row.cost_usd === null || row.cost_usd === undefined ? "not measured"
+      : `${money(row.cost_usd)} over ${days} days, ${money(row.cost_per_run_usd)} a run`;
+    case "Does it help": return helpsText(row.with_without);
+    case "Latest new version": return versionText(row.new_version);
+    default: return "not measured yet";
+  }
+}
+
+function measures(ctx, name) {
+  const m = ctx.bundle.measures;
+  const row = m ? own(m.skills, name) : null;
+  const when = (key) => {
+    const cell = row && (key === "Does it help" ? row.with_without : key === "Latest new version" ? row.new_version : null);
+    return cell && cell.evaluated_at ? formatTime(cell.evaluated_at) : "";
+  };
+  return el("div", { class: "measures" },
+    m ? null : el("p", { class: "note" }, NO_MEASURES),
+    table({
+      caption: "Measures",
+      columns: [
+        { label: "Measure", cell: (r) => r[0] },
+        { label: "Value", cell: (r) => (NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days)) },
+        { label: "Filled by", cell: (r) => [r[1], when(r[0]) ? el("span", { class: "sub" }, `Last run ${when(r[0])}`) : null] },
+      ],
+      rows: MEASURES,
+    }));
+}
+
+// ---------- Scorecard ----------
+
+function scorecardView(ctx) {
+  const m = ctx.bundle.measures;
+  if (!m) return { title: "Scorecard", node: el("div", {}, heading("Scorecard"), el("p", {}, NO_MEASURES)) };
+  const rows = [...ctx.idx.skills.values()].map((s) => ({ name: s.name, ...(own(m.skills, s.name) || {}) }))
+    .sort((a, b) => (b.runs || 0) - (a.runs || 0) || (b.cost_usd || 0) - (a.cost_usd || 0) || a.name.localeCompare(b.name));
+  const evaluated = rows.filter((r) => r.with_without).length;
+  const tested = rows.filter((r) => r.new_version).length;
+  return { title: "Scorecard", node: el("div", {},
+    heading("Scorecard"),
+    el("p", { class: "lede" }, `Use and cost over the last ${m.days} days, and the latest test results, for `
+      + `${countOf(rows.length, "skill")}: ${evaluated} evaluated against no skill, ${tested} with a new version tested. `
+      + `Made ${formatTime(m.generated_at)}.`),
+    table({
+      caption: "Scorecard",
+      columns: [
+        { label: "Skill", cell: (r) => hashLink({ view: "skill", name: r.name }, r.name) },
+        { label: "Runs", num: true, cell: (r) => String(r.runs || 0) },
+        { label: "Cost", num: true, cell: (r) => money(r.cost_usd) },
+        { label: "Does it help", cell: (r) => helpsText(r.with_without) },
+        { label: "Latest new version", cell: (r) => versionText(r.new_version) },
+      ],
+      rows,
+    }),
+    el("p", { class: "note" }, "A value nobody measured shows as - or not evaluated, never as zero. "
+      + "Fill them with skill-hall usage, skill-hall usage collect and the with/without and new-version tests.")) };
 }
 
 function copySections(ctx, skill, inst) {

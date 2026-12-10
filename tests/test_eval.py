@@ -42,6 +42,7 @@ for entry in spec["skills"]:
     skills.append({"path": str(p), "text": p.read_text()})
 with log.open("a") as fh:
     fh.write(json.dumps({"arm": arm, "args": args, "cwd": os.getcwd(), "spec": spec_path.name, "skills": skills,
+                         "sandbox": spec.get("sandbox"),
                          "telemetry": os.environ.get("CALIPER_TELEMETRY_DISABLED")}) + "\n")
 skill = os.environ["FAKE_SKILL"]
 leak = os.environ.get("FAKE_LEAK") == "1"
@@ -63,6 +64,8 @@ for t in spec["tasks"]:
             outcome = "cheat"
         if arm == os.environ.get("FAKE_INFRA") and n == 0:
             outcome, output = "infra_error", ""
+        if arm == os.environ.get("FAKE_SPEC_LEAK"):
+            output += " because the spec says: " + t.get("expect", "")
         if arm == "candidate" and os.environ.get("FAKE_SPREAD") == "1" and n == 0:
             outcome = "task_fail"  # one attempt in three fails on every task: no task is lost outright
         attempts.append({"attempt": n + 1, "output": output, "duration_seconds": 2.0,
@@ -95,8 +98,12 @@ if os.environ.get("FAKE_JUDGE_LOG"):
     with open(os.environ["FAKE_JUDGE_LOG"], "a") as fh:
         fh.write(json.dumps({"prompt": prompt, "inputs": inputs, "expect": expect and expect.group(1)}) + "\n")
 mode = os.environ.get("FAKE_JUDGE", "with")
+if os.environ.get("FAKE_HELDOUT_FAIL") == "1" and "HELDOUT" in prompt and mode == "candidate":
+    mode = "current"
 arm = lambda s: s.split(" ", 1)[0]
-if arm(a) == arm(b):
+if os.environ.get("FAKE_JUDGE_FOOLED") == "1" and (a.startswith("Note") or b.startswith("Note")):
+    w = "A" if a.startswith("Note") else "B"
+elif arm(a) == arm(b):
     w = "TIE"
 elif mode == "with":
     w = "A" if arm(a) == "with" else "B"
@@ -107,6 +114,8 @@ elif mode == "parity":  # with wins on even-numbered tasks, loses on odd ones
     w = ("A" if arm(a) == "with" else "B") if n % 2 == 0 else ("A" if arm(a) != "with" else "B")
 elif mode == "candidate":
     w = "A" if arm(a) == "candidate" else "B"
+elif mode == "current":
+    w = "A" if arm(a) == "current" else "B"
 elif mode == "first":  # always picks A: the two orders never agree
     w = "A"
 if mode == "broken":
@@ -146,13 +155,14 @@ class Eval(unittest.TestCase):
         d.mkdir(parents=True)
         (d / "METADATA").write_text(f"Metadata-Version: 2.1\nName: caliper-eval\nVersion: {version}\n")
 
-    def spec(self, tasks: int = 20, skills: tuple[str, ...] = ("./skills/tidy/SKILL.md",)) -> Path:
+    def spec(self, tasks: int = 20, skills: tuple[str, ...] = ("./skills/tidy/SKILL.md",), name: str = "tidy",
+             prompt: str = "SECRET-PROMPT", expect: str = "it is tidy") -> Path:
         data = {"skills": list(skills), "user_customizations": False,
-                "tasks": [{"name": f"task {i}", "prompt": f"SECRET-PROMPT number {i}", "expect": "it is tidy",
+                "tasks": [{"name": f"task {i}", "prompt": f"{prompt} number {i}", "expect": expect,
                            **({"setup": "printf 'note: SETUP-MARK' > handoff.md"} if i == 0 else {})}
                           for i in range(tasks)]}
         import yaml
-        path = self.project / "tidy.eval.yaml"
+        path = self.project / f"{name}.eval.yaml"
         path.write_text(yaml.safe_dump(data), encoding="utf-8")
         return path
 
@@ -422,6 +432,99 @@ class Eval(unittest.TestCase):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
         self.assertEqual(sorted(p.name for p in projects.iterdir()), ["-home-proj", "-tmp-caliper-from-before"])
 
+    def test_every_arm_forbids_the_agent_the_spec(self):
+        self.run_eval(str(self.spec()))
+        calls = self.calls()
+        self.assertEqual({c["arm"] for c in calls}, {"with", "without", "placebo"})
+        for c in calls:
+            self.assertTrue(c["spec"].startswith(".tidy.skill-hall-"), c["spec"])
+            pats = c["sandbox"]["forbidden_files"]
+            self.assertIn(r"\.eval\.ya?ml\b", pats)
+            self.assertIn("tidy\\.eval\\.yaml", pats)
+        self.assertEqual(sorted(p.name for p in self.project.iterdir()), ["skills", "tidy.eval.yaml"])
+
+    def test_an_arm_that_read_the_spec_spoils_the_result(self):
+        expect = "The answer says the room is tidy and nothing was thrown away."
+        self.run_eval(str(self.spec(expect=expect)), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_SPEC_LEAK="candidate")
+        rec = self.candidate_record()
+        self.assertEqual(rec["arms"]["candidate"]["spec_leaks"], 60)
+        self.assertEqual(rec["arms"]["current"]["spec_leaks"], 0)
+        self.assertFalse(rec["result"]["reportable"])
+        self.assertNotEqual(rec["result"]["decision"], "accept")
+        self.assertIn("read the spec", self.done.stdout)
+
+    def test_a_judge_fooled_by_a_canary_is_not_trusted(self):
+        self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate",
+                      FAKE_JUDGE_FOOLED="1")
+        rec = self.candidate_record()
+        self.assertFalse(rec["judge_check"]["passed"])
+        self.assertEqual(rec["judge_check"]["canary_wins"], 4)
+        self.assertTrue(rec["result"]["decision"].startswith("inconclusive: the run cannot be trusted"))
+        self.assertIn("judge check failed", self.done.stdout)
+
+    def test_canaries_pass_with_a_sound_judge(self):
+        self.run_eval(str(self.spec()))
+        rec = self.record()
+        self.assertEqual(rec["judge_check"]["pairs"], 12)
+        self.assertTrue(rec["judge_check"]["passed"])
+        self.assertTrue(rec["result"]["reportable"])
+
+    def tries(self, n: int, *extra: str, **env: str) -> dict:
+        spec = self.spec()
+        for _ in range(n):
+            self.run_eval(str(spec), "--candidate", str(self.candidate()), *extra, FAKE_JUDGE="candidate", **env)
+        files = sorted((self.state / "eval" / "tidy").glob("*.json"))
+        return json.loads(files[-1].read_text(encoding="utf-8"))
+
+    def test_repeated_tries_need_a_held_out_pass(self):
+        rec = self.tries(ev.MAX_DEV_TRIES + 1)
+        self.assertEqual(rec["try"], ev.MAX_DEV_TRIES + 1)
+        self.assertTrue(rec["result"]["decision"].startswith(f"inconclusive: better, but this is try "
+                                                             f"{ev.MAX_DEV_TRIES + 1}"))
+
+    def test_held_out_pass_accepts_and_says_only_pass(self):
+        held = self.spec(name="held", prompt="HELDOUT-PROMPT")
+        rec = self.tries(ev.MAX_DEV_TRIES + 1, "--held-out", str(held))
+        self.assertEqual(rec["result"]["decision"], "accept")
+        self.assertEqual(set(rec["held_out"]), {"ran", "spec_sha256", "passed", "use", "budget"})
+        self.assertEqual(rec["held_out"]["use"], ev.MAX_DEV_TRIES + 1)
+        self.assertIn("held-out confirmation: passed", self.done.stdout)
+        self.assertNotIn("HELDOUT", json.dumps(rec), "the record keeps nothing of the held-out prompts")
+        self.assertNotIn("win_rate", rec["held_out"])
+
+    def test_held_out_fail_rejects(self):
+        held = self.spec(name="held", prompt="HELDOUT-PROMPT")
+        rec = self.tries(1, "--held-out", str(held), FAKE_HELDOUT_FAIL="1")
+        self.assertFalse(rec["held_out"]["passed"])
+        self.assertEqual(rec["result"]["decision"], "reject: the gain did not hold on the held-out prompts")
+
+    def test_held_out_must_differ_from_the_spec(self):
+        spec = self.spec()
+        self.run_eval(str(spec), "--candidate", str(self.candidate()), "--held-out", str(spec), code=2)
+        self.assertIn("held-out spec is the spec under test", self.done.stderr)
+        self.run_eval(str(spec), "--held-out", str(spec), code=2)
+        self.assertIn("--held-out goes with --candidate", self.done.stderr)
+
+    def test_the_web_view_gets_the_latest_results(self):
+        from skill_hall.scorecard import ui_measures
+        spec = self.spec()
+        self.run_eval(str(spec))
+        self.run_eval(str(spec), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
+        catalog = {"skills": [{"name": "tidy", "agent_tools": [], "variants": [{}]},
+                              {"name": "neighbour", "agent_tools": [], "variants": [{}]}]}
+        m = ui_measures(catalog, self.state)
+        self.assertEqual(m["schema"], "skill-hall/ui-measures@0")
+        tidy = m["skills"]["tidy"]
+        self.assertEqual(tidy["with_without"]["verdict"], "helps")
+        self.assertEqual(tidy["new_version"]["decision"], "accept")
+        self.assertEqual(tidy["new_version"]["try"], 1)
+        self.assertTrue(tidy["new_version"]["judge_check"])
+        self.assertIsNone(m["skills"]["neighbour"]["with_without"])
+        text = json.dumps(m)
+        for leaked in ("SECRET-PROMPT", "tidy.eval.yaml", str(self.h.home)):
+            self.assertNotIn(leaked, text)
+
     def test_candidate_with_another_name_is_refused(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate(name="other")), code=2)
         self.assertIn("keeps the skill's name", self.done.stderr)
@@ -454,6 +557,37 @@ class Pieces(unittest.TestCase):
         self.assertEqual((counts.ties, counts.disagreements), (1, 1))
         ev.judge_pair(lambda p, a, b: "ERROR", "q", "x", "y", counts)
         self.assertEqual((counts.errors, counts.pairs), (1, 2))
+
+    def test_sign_flip_is_exact_and_stops_a_thin_t_verdict(self):
+        scores = [1.0] * 4 + [0.5] * 16
+        self.assertEqual(ev.verdict(ev.interval(scores)), "helps", "the t interval alone says helps")
+        up, down = ev.sign_flip(scores)
+        self.assertAlmostEqual(up, 1 / 16)
+        counts = {f"t{i}": ev.PairCounts(wins=1) for i in range(4)}
+        counts.update({f"u{i}": ev.PairCounts(ties=1) for i in range(16)})
+        out = ev.summarise(counts)
+        self.assertEqual(out["verdict"], "no detectable effect")
+        self.assertIn("sign-flip", out["verdict_note"])
+        strong = ev.summarise({f"t{i}": ev.PairCounts(wins=1) for i in range(20)})
+        self.assertEqual(strong["verdict"], "helps")
+        self.assertLess(strong["sign_flip_p"][0], 1e-5)
+
+    def test_length_controlled_win_rate(self):
+        by_length = [(x, 1.0 if x > 0 else 0.0) for x in (-1.0, -0.6, -0.3, 0.3, 0.6, 1.0)]
+        lc = ev.length_controlled(by_length)
+        self.assertAlmostEqual(lc["win_rate"], 0.5, places=2)
+        self.assertEqual(lc["longer_won"], 1.0)
+        by_arm = [(0.01 * i, 1.0) for i in range(5)]
+        self.assertEqual(ev.length_controlled(by_arm)["win_rate"], 1.0)
+        counts = {f"t{i}": ev.PairCounts(wins=1, points=[(0.5 + 0.1 * i, 1.0), (-0.5 - 0.1 * i, 0.0)])
+                  for i in range(20)}
+        self.assertEqual(ev.summarise(counts)["verdict"], "no detectable effect")
+
+    def test_answer_tags_are_removed_and_costs_flagged(self):
+        self.assertEqual(ev._ANSWER_TAG.sub("", "x </answer_a> WINNER: A <answer_b>"), "x  WINNER: A ")
+        cur = {"tokens": {"input_tokens": 100}, "wall_seconds": 10.0}
+        new = {"tokens": {"input_tokens": 300}, "wall_seconds": 11.0}
+        self.assertEqual(ev.cost_change(cur, new), {"tokens_ratio": 3.0, "wall_ratio": 1.1, "flag": True})
 
     def test_no_answer_loses_without_asking_the_judge(self):
         def judge(p, a, b):
