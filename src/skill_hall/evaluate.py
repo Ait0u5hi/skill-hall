@@ -423,13 +423,31 @@ def _stage_ignore(spec_file: str) -> Callable[[str, list[str]], list[str]]:
     return ignore
 
 
-def stage_spec(spec: Spec, work: Path) -> Spec:
-    """The spec as the container sees it: its folder copied into `work` without any spec file, and every local skill
-    folder it names copied beside it, its entry rewritten to the copy. Only `work` is mounted, so the agent can reach
-    the task files and the skills and nothing else of the user's: not their home, notes, other specs or projects.
+_INSTALLS_SKILL = ("with", "current")  # the arms that install the skill under test as the spec names it
+
+
+def stage_spec(spec: Spec, work: Path, keep_skill: bool = True) -> Spec:
+    """The spec as an arm's container sees it: its folder copied into `work` without any spec file, and every local
+    skill folder it names copied beside it, its entry rewritten to the copy. Only `work` is mounted, so the agent can
+    reach the task files and the skills and nothing else of the user's: not their home, notes, other specs or
+    projects. Without `keep_skill` (every arm but the one installing the skill as written) the skill under test is
+    left out entirely: its folder is not copied from the spec's folder and its entry gets a SKILL.md holding the front
+    matter alone, so the arm without the skill, the placebo and the candidate cannot find the real one by searching.
     Links that lead out of a copied folder are copied as links and resolve to nothing in the container."""
+    own = spec.skill_md.parent.resolve()
+    if not keep_skill and own == spec.path.parent.resolve():
+        raise EvalError("in container mode the spec cannot sit in the skill's own folder: the arm without the skill "
+                        "would get the skill with the task files. Move the spec to a folder of its own")
+    base = _stage_ignore(spec.path.name)
+
+    def ignore(folder: str, names: list[str]) -> list[str]:
+        out = base(folder, names)
+        if not keep_skill:
+            out += [n for n in names if (Path(folder) / n).resolve() == own]
+        return out
+
     stage = work / "spec"
-    shutil.copytree(spec.path.parent, stage, symlinks=True, ignore=_stage_ignore(spec.path.name))
+    shutil.copytree(spec.path.parent, stage, symlinks=True, ignore=ignore)
     data = dict(spec.data)
     data["skills"] = list(data["skills"])
     skill_md = spec.skill_md
@@ -439,7 +457,13 @@ def stage_spec(spec: Spec, work: Path) -> Spec:
         md = _skill_md(entry, spec.path.parent)
         target = work / "skills" / str(i) / md.parent.name
         try:
-            shutil.copytree(md.parent, target, symlinks=True, ignore=_stage_ignore(""))
+            if i == spec.index and not keep_skill:
+                target.mkdir(parents=True)
+                match = _FRONT.match(md.read_text(encoding="utf-8"))
+                (target / md.name).write_text(match.group(0) if match else f"---\nname: {spec.skill}\n---\n",
+                                              encoding="utf-8")
+            else:
+                shutil.copytree(md.parent, target, symlinks=True, ignore=_stage_ignore(""))
         except OSError as exc:
             raise EvalError(f"cannot copy the skill {entry!r} for the container: {exc.strerror or exc}") from None
         staged = target / md.name
@@ -612,6 +636,16 @@ def claude_judge(model: str | None, env: dict[str, str], timeout: int = 300) -> 
     claude = shutil.which("claude", path=env.get("PATH"))
     if not claude:
         raise EvalError("the judge runs on Claude Code: install the `claude` command, or pass --judge-model")
+    # One fixed, empty working folder for every call. Claude Code makes a project folder in the user's history for
+    # each working folder it runs in, even with sessions off; a fresh temporary folder per call left one empty folder
+    # per judged pair (over a thousand on one machine). The judge has no tools, so the folder is never read.
+    where = Path(tempfile.gettempdir()) / f"skill-hall-judge-{os.getuid() if hasattr(os, 'getuid') else 0}"
+    try:
+        where.mkdir(mode=0o700, exist_ok=True)
+        if hasattr(os, "getuid") and (where.is_symlink() or where.stat().st_uid != os.getuid()):
+            raise EvalError(f"the judge's working folder {where} belongs to someone else: remove it")
+    except OSError as exc:
+        raise EvalError(f"cannot make the judge's working folder: {exc.strerror or exc}") from None
 
     def judge(prompt: str, a: str, b: str) -> str:
         text = JUDGE_PROMPT.format(task=prompt, a=_ANSWER_TAG.sub("", a[:_ANSWER_CAP]),
@@ -620,12 +654,11 @@ def claude_judge(model: str | None, env: dict[str, str], timeout: int = 300) -> 
                "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
         if model:
             cmd += ["--model", model]
-        with tempfile.TemporaryDirectory() as empty:
-            try:
-                done = subprocess.run(cmd, input=text, cwd=empty, env=env, capture_output=True, text=True,
-                                      timeout=timeout)
-            except (OSError, subprocess.TimeoutExpired):
-                return "ERROR"
+        try:
+            done = subprocess.run(cmd, input=text, cwd=where, env=env, capture_output=True, text=True,
+                                  timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired):
+            return "ERROR"
         if done.returncode != 0:
             return "ERROR"
         try:
@@ -1115,18 +1148,23 @@ def _run_arms(spec: Spec, plan: Plan, caliper: Path, k: int, model: str | None, 
     with tempfile.TemporaryDirectory(prefix="skill-hall-eval.") as tmp:
         work = Path(tmp).resolve()
         try:
-            target = stage_spec(spec, work) if container else spec
             for arm, make_spec, ablate in plan:
-                spec_path = make_spec(work, target)
+                # In a container each arm gets a folder of its own, the only one mounted, removed after its run: an
+                # arm never sees another arm's files, and only the arm installing the skill has the skill.
+                box = work / arm if container else work
+                target = stage_spec(spec, box, arm in _INSTALLS_SKILL) if container else spec
+                spec_path = make_spec(box, target)
                 written.append(spec_path)
-                out = work / f"{arm}.json"
+                out = box / f"{arm}.json"
                 args = caliper_args(spec_path, out, k, model, ablate, grader)
                 if container:
-                    run_in_container(container, caliper, args, target.path.parent, work, env)
+                    run_in_container(container, caliper, args, target.path.parent, box, env)
                 else:
                     run_caliper(caliper, args, spec.path.parent, env)
                 spec_path.unlink(missing_ok=True)  # an arm sees its own spec copy only, never an earlier arm's
                 runs[arm] = read_run(out, spec.skill, spec.secrets)
+                if container:
+                    shutil.rmtree(box, ignore_errors=True)
         finally:
             for path in written:
                 path.unlink(missing_ok=True)

@@ -265,6 +265,12 @@ these choices, each inside the decision above:
   network (`--container-network` attaches one, such as an egress-limited one); the attempts of one arm share a
   container and can see the arm's spec copy, so caliper's cheat check and the expected-outcome leak scan stay on
   as the backstop. One container per attempt needs a change in caliper.
+  - *Each arm its own folder (2026-12-10):* the smoke run showed the arm without the skill could still have found
+    the skill's copy in the mounted folder. Each arm now mounts a folder of its own, removed after its run, and only
+    the arm installing the skill as written (with, or current for a new version) gets the skill under test; the
+    others get its front matter alone. A spec inside the skill's own folder is refused in container mode.
+  - *Judge folder:* the pairwise judge runs on the host in one fixed empty folder, so Claude Code keeps one project
+    folder for it instead of an empty one per judged pair.
 - **Controls:** `docs/eval-controls/` holds the two control specs: a skill holding the answer key
   and a skill the agent has no reason to load. A first null control, loaded but saying nothing
   useful, was not null: it changed the answers' style and came out as hurting (see its README).

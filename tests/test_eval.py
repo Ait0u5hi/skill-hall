@@ -44,6 +44,9 @@ with log.open("a") as fh:
     fh.write(json.dumps({"arm": arm, "args": args, "cwd": os.getcwd(), "spec": spec_path.name, "skills": skills,
                          "sandbox": spec.get("sandbox"), "stage": sorted(os.listdir(spec_path.parent)),
                          "home": os.environ.get("HOME"),
+                         "finds_body": os.environ.get("FAKE_SCAN") == "1" and any(
+                             "Step one" in f.read_text(errors="ignore")
+                             for f in Path(os.environ["HOME"]).parent.rglob("*") if f.is_file()),
                          "telemetry": os.environ.get("CALIPER_TELEMETRY_DISABLED")}) + "\n")
 skill = os.environ["FAKE_SKILL"]
 leak = os.environ.get("FAKE_LEAK") == "1"
@@ -585,7 +588,7 @@ class Eval(unittest.TestCase):
         (self.project / ".caliper").mkdir()
         (self.project / ".caliper" / "old.json").write_text("{}")
         spec = self.spec()
-        self.run_boxed(str(spec), ANTHROPIC_API_KEY="", CLAUDE_CODE_OAUTH_TOKEN="")
+        self.run_boxed(str(spec), ANTHROPIC_API_KEY="", CLAUDE_CODE_OAUTH_TOKEN="", FAKE_SCAN="1")
         runs = [c for c in self.docker_calls() if c["args"][0] == "run" and "--entrypoint" not in c["args"]]
         self.assertEqual(len(runs), 3, "one container per arm")
         for c in runs:
@@ -610,6 +613,9 @@ class Eval(unittest.TestCase):
             self.assertNotIn(".caliper", c["stage"])
             self.assertEqual([n for n in c["stage"] if n.endswith(".eval.yaml")],
                              [f".tidy.skill-hall-{c['arm']}.eval.yaml"])
+            self.assertEqual(work.name, c["arm"], "each arm mounts a folder of its own")
+            self.assertEqual(c["finds_body"], c["arm"] == "with",
+                             "only the arm that installs the skill can find its body anywhere in the container")
         self.assertEqual(sorted(p.name for p in self.project.iterdir()),
                          [".caliper", "history.jsonl", "other.eval.yaml", "skills", "tidy.eval.yaml"],
                          "nothing is written next to the original spec")
