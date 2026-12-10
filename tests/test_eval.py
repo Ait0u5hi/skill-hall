@@ -290,7 +290,8 @@ class Eval(unittest.TestCase):
         self.run_eval(str(self.spec(tasks=5)))
         rec = self.record()
         self.assertFalse(rec["result"]["reportable"])
-        self.assertIn("not a reportable result", self.done.stdout)
+        self.assertIn("not a reportable result: 5 prompts, under the 20 ADR 0006 asks for", self.done.stdout)
+        self.assertEqual(rec["result"]["not_reportable_because"], ["5 prompts, under the 20 ADR 0006 asks for"])
 
     def test_no_placebo(self):
         self.run_eval(str(self.spec()), "--no-placebo")
@@ -441,6 +442,7 @@ class Eval(unittest.TestCase):
             pats = c["sandbox"]["forbidden_files"]
             self.assertIn(r"\.eval\.ya?ml\b", pats)
             self.assertIn("tidy\\.eval\\.yaml", pats)
+            self.assertIn(ev.re.escape(str(self.h.home)) + r"(?![\w.-])", pats, "the real home is out of reach")
         self.assertEqual(sorted(p.name for p in self.project.iterdir()), ["skills", "tidy.eval.yaml"])
 
     def test_an_arm_that_read_the_spec_spoils_the_result(self):
@@ -451,6 +453,7 @@ class Eval(unittest.TestCase):
         self.assertEqual(rec["arms"]["candidate"]["spec_leaks"], 60)
         self.assertEqual(rec["arms"]["current"]["spec_leaks"], 0)
         self.assertFalse(rec["result"]["reportable"])
+        self.assertEqual(rec["result"]["not_reportable_because"], ["60 attempts read the spec's expected outcomes"])
         self.assertNotEqual(rec["result"]["decision"], "accept")
         self.assertIn("read the spec", self.done.stdout)
 

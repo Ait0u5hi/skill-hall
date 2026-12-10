@@ -248,12 +248,18 @@ def write_placebo(spec: Spec, work: Path) -> Path:
     return spec_copy(spec, folder / "SKILL.md", "placebo")
 
 
-def forbidden_patterns(spec: Spec) -> list[str]:
-    """Paths the agent may not open, for caliper's cheat check: any eval spec, the spec under test by name, and any
-    YAML file in its folder. caliper itself forbids only the exact path of the spec it was given, which for every arm
-    is a copy, so the original, with every task's expected outcome, would otherwise be open to the agent."""
+def forbidden_patterns(spec: Spec, home: Path | None = None) -> list[str]:
+    """Paths the agent may not open, for caliper's cheat check: any eval spec, the spec under test by name, any YAML
+    file in its folder, and the user's own home folder. caliper itself forbids only the exact path of the spec it was
+    given, which for every arm is a copy, so the original, with every task's expected outcome, would otherwise be open
+    to the agent. The agent runs from a scratch home that caliper makes, so it has no reason to open the real one; in
+    a real run an agent searched it and found notes of earlier eval sessions holding the expected outcomes."""
     folder = str(spec.path.parent.resolve())
-    return [r"\.eval\.ya?ml\b", re.escape(spec.path.name), re.escape(folder) + r"[/\\][^/\\\s]*\.ya?ml\b"]
+    out = [r"\.eval\.ya?ml\b", re.escape(spec.path.name), re.escape(folder) + r"[/\\][^/\\\s]*\.ya?ml\b"]
+    home = home or Path.home()
+    if len(home.parts) > 2:  # a real home folder (three or more path parts), never / or a top folder
+        out.append(re.escape(str(home)) + r"(?![\w.-])")
+    return out
 
 
 def spec_copy(spec: Spec, skill_md: Path, label: str) -> Path:
@@ -798,8 +804,9 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
         "result": {
             "verdict": NOT_LOADED if not loaded(with_run) else main["verdict"],
             "activation_rate": with_run.summary["activation_rate"],
-            "reportable": (main["prompts"] >= MIN_PROMPTS and k >= MIN_K and loaded(with_run) and infra_ok(runs)
-                           and judge_check["passed"] and not leaks),
+            "reportable": not (because := _not_reportable(main["prompts"], k, runs, judge_check, leaks,
+                                                          loaded(with_run))),
+            "not_reportable_because": because,
             "win_rate": main["win_rate"],
             "interval": main["interval"],
             "prompts": main["prompts"],
@@ -931,8 +938,27 @@ def terminal_lines(record: dict) -> list[str]:
         lines.append(f"  {arm:<8} success {_pct(s['success_rate'])}  tokens {tok_text}  wall {s['wall_seconds']} s  "
                      f"tool calls {s['tool_calls']}  attempts {s['attempts']}")
     if not res["reportable"]:
-        lines.append(f"  not a reportable result: ADR 0006 asks for at least {MIN_PROMPTS} prompts and k >= {MIN_K}")
+        why = res.get("not_reportable_because") or [f"ADR 0006 asks for at least {MIN_PROMPTS} prompts and k >= {MIN_K}"]
+        lines.append(f"  not a reportable result: {'; '.join(why)}")
     return lines
+
+
+def _not_reportable(prompts: int, k: int, runs: dict, judge_check: dict, leaks: int, was_loaded: bool) -> list[str]:
+    """Every reason a result is not reportable, in words; empty when it is."""
+    out = []
+    if prompts < MIN_PROMPTS:
+        out.append(f"{prompts} prompts, under the {MIN_PROMPTS} ADR 0006 asks for")
+    if k < MIN_K:
+        out.append(f"k={k}, under the {MIN_K} ADR 0006 asks for")
+    if not was_loaded:
+        out.append("the agent never loaded the skill")
+    if not infra_ok(runs):
+        out.append(f"over {round(MAX_INFRA_SHARE * 100)}% of an arm's attempts were lost to infrastructure errors")
+    if not judge_check.get("passed", True):
+        out.append("the judge preferred a canary answer")
+    if leaks:
+        out.append(f"{leaks} attempts read the spec's expected outcomes")
+    return out
 
 
 def _caliper_ready(env: dict[str, str]) -> tuple[Path, str]:
@@ -1092,6 +1118,8 @@ def _version_test(spec: Spec, candidate_md: Path, caliper: Path, k: int, model: 
                                     loaded(runs["current"]) and loaded(runs["candidate"]), pass_rate, trusted)
     return {"runs": runs, "prompts": prompts, "comparison": comparison, "judge_check": judge_check,
             "regressions": regressions, "pass_rate": pass_rate, "reportable": reportable and trusted,
+            "not_reportable_because": _not_reportable(comparison["prompts"], k, runs, judge_check, leaks,
+                                                      loaded(runs["current"]) and loaded(runs["candidate"])),
             "decision": decision}
 
 
@@ -1209,6 +1237,7 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
             "activation_rate": {arm: run.summary["activation_rate"] for arm, run in runs.items()},
             "verdict": {"helps": "better", "hurts": "worse"}.get(comparison["verdict"], comparison["verdict"]),
             "reportable": dev["reportable"],
+            "not_reportable_because": dev["not_reportable_because"],
             "win_rate": comparison["win_rate"],
             "interval": comparison["interval"],
             "prompts": comparison["prompts"],
