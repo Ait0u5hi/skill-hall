@@ -17,8 +17,8 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundl
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
-from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, EvalError, candidate_lines, load_spec, run_candidate, run_eval, \
-    terminal_lines as eval_lines, write_record
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
+    load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -142,6 +142,15 @@ def _parser() -> argparse.ArgumentParser:
                          "that a gain must also pass; it reports pass or fail only and is used at most "
                          f"{HELD_OUT_BUDGET} times")
     ev.add_argument("--no-placebo", action="store_true", help="skip the placebo arm (the result says so)")
+    ev.add_argument("--container", metavar="IMAGE",
+                    help="run each arm's caliper in a container of this image (built from docs/eval-container/), "
+                         "which sees a staged copy of the spec's folder and the skills and nothing else of yours: "
+                         "not your home, notes or other specs. The record says which way it ran")
+    ev.add_argument("--container-runtime", metavar="COMMAND",
+                    help="with --container: docker or podman (default: whichever is installed, docker first)")
+    ev.add_argument("--container-network", metavar="NAME",
+                    help="with --container: the network to attach it to (default: the runtime's own); the agent "
+                         "needs to reach its model's API, so `none` cannot work")
     return parser
 
 
@@ -362,6 +371,10 @@ def _eval(args: argparse.Namespace) -> int:
         return 2
     try:
         spec = load_spec(_user_path(args.spec, home), args.skill)
+        if (args.container_runtime or args.container_network) and not args.container:
+            print("skill-hall eval: --container-runtime and --container-network go with --container", file=sys.stderr)
+            return 2
+        box = Container(args.container, args.container_runtime, args.container_network) if args.container else None
         if args.held_out and not args.candidate:
             print("skill-hall eval: --held-out goes with --candidate", file=sys.stderr)
             return 2
@@ -369,10 +382,10 @@ def _eval(args: argparse.Namespace) -> int:
             held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
             record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
                                    dict(os.environ), workers=args.judge_workers, grader=args.grader_model,
-                                   state=state_dir(os.environ, home), held_out=held)
+                                   state=state_dir(os.environ, home), held_out=held, container=box)
         else:
             record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
-                              workers=args.judge_workers, grader=args.grader_model)
+                              workers=args.judge_workers, grader=args.grader_model, container=box)
     except EvalError as exc:
         print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
         return 2

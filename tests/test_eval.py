@@ -42,7 +42,8 @@ for entry in spec["skills"]:
     skills.append({"path": str(p), "text": p.read_text()})
 with log.open("a") as fh:
     fh.write(json.dumps({"arm": arm, "args": args, "cwd": os.getcwd(), "spec": spec_path.name, "skills": skills,
-                         "sandbox": spec.get("sandbox"),
+                         "sandbox": spec.get("sandbox"), "stage": sorted(os.listdir(spec_path.parent)),
+                         "home": os.environ.get("HOME"),
                          "telemetry": os.environ.get("CALIPER_TELEMETRY_DISABLED")}) + "\n")
 skill = os.environ["FAKE_SKILL"]
 leak = os.environ.get("FAKE_LEAK") == "1"
@@ -122,6 +123,37 @@ if mode == "broken":
     print(json.dumps({"type": "result", "is_error": True, "result": "Authentication error"}))
 else:
     print(json.dumps({"type": "result", "result": f"Thinking done.\nWINNER: {w}"}))
+'''
+
+
+# A container runtime that logs how it was called and runs the command on this machine, with only the environment
+# the runtime would give it (plus the test's FAKE_ settings and PATH, which a real image has of its own).
+FAKE_DOCKER = r'''
+import json, os, subprocess, sys
+from pathlib import Path
+args = sys.argv[1:]
+with open(os.environ["FAKE_DOCKER_LOG"], "a") as fh:
+    fh.write(json.dumps({"runtime": Path(sys.argv[0]).name, "args": args}) + "\n")
+if args[0] == "rm":
+    sys.exit(0)
+assert args[0] == "run", args
+if "--entrypoint" in args:
+    print(os.environ.get("FAKE_IMAGE_CALIPER", "0.26.0"))
+    sys.exit(0)
+env = {k: v for k, v in os.environ.items() if k.startswith("FAKE_") or k in ("PATH", "PYTHONPATH")}
+cwd = None
+i = 1
+while not args[i] == os.environ["FAKE_IMAGE"]:
+    if args[i] in ("-e", "-v", "-w", "--name", "--user", "--network"):
+        if args[i] == "-e":
+            name, eq, value = args[i + 1].partition("=")
+            env[name] = value if eq else os.environ.get(name, "")
+        if args[i] == "-w":
+            cwd = args[i + 1]
+        i += 2
+    else:
+        i += 1
+sys.exit(subprocess.run(args[i + 1:], cwd=cwd, env=env).returncode)
 '''
 
 
@@ -531,6 +563,104 @@ class Eval(unittest.TestCase):
     def test_candidate_with_another_name_is_refused(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate(name="other")), code=2)
         self.assertIn("keeps the skill's name", self.done.stderr)
+
+
+    # Container mode: each arm's caliper in a container that sees a staged copy of the spec's folder and nothing else.
+
+    def run_boxed(self, *args: str, code: int = 0, runtime: str = "docker", **env: str):
+        _script(self.bin / runtime, FAKE_DOCKER)
+        self.docker_log = self.h.root / "docker.log"
+        return self.run_eval(*args, "--container", "skill-hall-eval", code=code, FAKE_DOCKER_LOG=str(self.docker_log),
+                             FAKE_IMAGE="skill-hall-eval", **env)
+
+    def docker_calls(self) -> list[dict]:
+        return [json.loads(line) for line in self.docker_log.read_text().splitlines()]
+
+    def test_container_sees_only_a_staged_copy(self):
+        creds = self.h.home / ".claude" / ".credentials.json"
+        creds.parent.mkdir(parents=True, exist_ok=True)
+        creds.write_text("{}")
+        (self.project / "history.jsonl").write_text("{}\n")
+        (self.project / "other.eval.yaml").write_text("tasks: []\n")
+        (self.project / ".caliper").mkdir()
+        (self.project / ".caliper" / "old.json").write_text("{}")
+        spec = self.spec()
+        self.run_boxed(str(spec), ANTHROPIC_API_KEY="", CLAUDE_CODE_OAUTH_TOKEN="")
+        runs = [c for c in self.docker_calls() if c["args"][0] == "run" and "--entrypoint" not in c["args"]]
+        self.assertEqual(len(runs), 3, "one container per arm")
+        for c in runs:
+            a = c["args"]
+            mounts = [a[i + 1] for i, x in enumerate(a) if x == "-v"]
+            work = mounts[0].split(":")[0]
+            self.assertEqual(mounts[0], f"{work}:{work}")
+            self.assertEqual(mounts[1:], [f"{creds}:{work}/home/.claude/.credentials.json:ro"],
+                             "the scratch folder and the sign-in, read-only; never the home folder")
+            self.assertIn(f"HOME={work}/home", a)
+            self.assertIn(f"{os.getuid()}:{os.getgid()}", a)
+            self.assertNotIn("--network", a)
+            self.assertEqual(a[a.index("skill-hall-eval") + 1], "caliper")
+        for c in self.calls():
+            work = Path(c["home"]).parent
+            self.assertEqual(Path(c["cwd"]), work / "spec")
+            for skill in c["skills"]:
+                self.assertTrue(Path(skill["path"]).is_relative_to(work), skill["path"])
+            self.assertIn("history.jsonl", c["stage"])
+            self.assertNotIn("other.eval.yaml", c["stage"], "no other spec reaches the container")
+            self.assertNotIn("tidy.eval.yaml", c["stage"], "nor the spec under test: only its arm's copy")
+            self.assertNotIn(".caliper", c["stage"])
+            self.assertEqual([n for n in c["stage"] if n.endswith(".eval.yaml")],
+                             [f".tidy.skill-hall-{c['arm']}.eval.yaml"])
+        self.assertEqual(sorted(p.name for p in self.project.iterdir()),
+                         [".caliper", "history.jsonl", "other.eval.yaml", "skills", "tidy.eval.yaml"],
+                         "nothing is written next to the original spec")
+        rec = self.record()
+        self.assertEqual(rec["method"]["sandbox"], "container")
+        self.assertEqual(rec["result"]["verdict"], "helps")
+        self.assertFalse([p for p in (self.h.home / ".claude" / "projects").glob("*caliper*")]
+                         if (self.h.home / ".claude" / "projects").exists() else [],
+                         "the grader's sessions stay in the container's scratch home")
+
+    def test_container_takes_keys_by_name_only(self):
+        fake = "-".join(("test", "key", "SECRETVALUE"))  # made up; never a real key
+        self.run_boxed(str(self.spec(tasks=2)), "--no-placebo", ANTHROPIC_API_KEY=fake, CLAUDE_CODE_OAUTH_TOKEN="")
+        for c in self.docker_calls():
+            self.assertNotIn(fake, " ".join(c["args"]))
+        run = next(c for c in self.docker_calls() if "--entrypoint" not in c["args"])
+        a = run["args"]
+        self.assertIn("ANTHROPIC_API_KEY", [a[i + 1] for i, x in enumerate(a) if x == "-e"])
+        self.assertEqual([x for x in a if x == "-v"], ["-v"], "a key, so no credentials file is mounted")
+
+    def test_host_runs_say_so(self):
+        self.run_eval(str(self.spec()))
+        self.assertEqual(self.record()["method"]["sandbox"], "host")
+
+    def test_container_with_podman_and_a_network(self):
+        self.run_boxed(str(self.spec(tasks=2)), "--no-placebo", "--container-runtime", "podman",
+                       "--container-network", "eval-egress", runtime="podman")
+        run = next(c for c in self.docker_calls() if "--entrypoint" not in c["args"])
+        self.assertEqual(run["runtime"], "podman")
+        self.assertIn("--userns=keep-id", run["args"])
+        self.assertNotIn("--user", run["args"])
+        self.assertEqual(run["args"][run["args"].index("--network") + 1], "eval-egress")
+
+    def test_container_image_must_hold_the_pinned_caliper(self):
+        self.run_boxed(str(self.spec(tasks=2)), code=2, FAKE_IMAGE_CALIPER="0.25.0")
+        self.assertIn("the image skill-hall-eval has caliper-eval 0.25.0", self.done.stderr)
+        self.assertFalse(self.log.exists(), "nothing ran")
+
+    def test_container_flags_need_a_container(self):
+        self.run_eval(str(self.spec(tasks=2)), "--container-network", "x", code=2)
+        self.assertIn("go with --container", self.done.stderr)
+
+    def test_candidate_in_a_container(self):
+        self.run_boxed(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate")
+        rec = self.candidate_record()
+        self.assertEqual(rec["result"]["decision"], "accept")
+        self.assertEqual(rec["method"]["sandbox"], "container")
+        cand = next(c for c in self.calls() if c["arm"] == "candidate")
+        work = Path(cand["home"]).parent
+        self.assertTrue(Path(cand["skills"][0]["path"]).is_relative_to(work))
+        self.assertIn("Better steps", cand["skills"][0]["text"])
 
 
 class Pieces(unittest.TestCase):

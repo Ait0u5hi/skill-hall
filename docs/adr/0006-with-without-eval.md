@@ -251,6 +251,20 @@ these choices, each inside the decision above:
 - **Web view:** `skill-hall ui` (the local view, not `site` or `--as-published`) shows a Scorecard page and fills
   each skill's Measures with the scorecard's numbers for 30 days, the latest with/without verdict and the latest
   new-version decision: numbers, dates and verdicts only.
+- **Container mode (2026-12-10):** caliper-eval 0.26.0 runs the agent with
+  `--dangerously-skip-permissions` and a fresh config folder, but with the whole file system readable. In a control
+  run the agent without the skill searched the user's home and read notes of earlier eval sessions that held the
+  expected outcomes; the cheat check caught it only because that home path was forbidden. `--container IMAGE` runs
+  each arm's caliper in a container (docker or podman, the user's own uid) that sees one scratch folder: a copy of
+  the spec's folder without any spec file, version control or `.caliper/` results, a copy of each local skill, the
+  arm's own spec copy and a scratch home. The user's home is never mounted; the sign-in is an API key or a
+  `claude setup-token` token passed by name, else the Claude Code credentials file mounted read-only. caliper's
+  grader then also runs inside, so its sessions never reach the user's history. The image recipe is
+  `docs/eval-container/Dockerfile`, and the caliper-eval version inside is checked before a run. The record's
+  `method.sandbox` says `container` or `host`. Limits: the agent needs its model's API, so the container has a
+  network (`--container-network` attaches one, such as an egress-limited one); the attempts of one arm share a
+  container and can see the arm's spec copy, so caliper's cheat check and the expected-outcome leak scan stay on
+  as the backstop. One container per attempt needs a change in caliper.
 - **Controls:** `docs/eval-controls/` holds the two control specs: a skill holding the answer key
   and a skill the agent has no reason to load. A first null control, loaded but saying nothing
   useful, was not null: it changed the answers' style and came out as hurting (see its README).

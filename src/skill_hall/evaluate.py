@@ -379,6 +379,127 @@ def run_caliper(caliper: Path, args: list[str], cwd: Path, env: dict[str, str]) 
         raise EvalError(f"caliper exited {done.returncode}; its output above says why")
 
 
+# Container mode: each arm's caliper run in a container that sees only a staged copy of the spec's folder.
+
+_STAGE_SKIP = frozenset({".git", ".caliper", ".venv", "node_modules", "__pycache__"})
+_SPEC_FILE = re.compile(r"\.eval\.ya?ml$")
+_CREDENTIAL_VARS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")  # passed by name, so never on a command line
+
+
+@dataclass(frozen=True)
+class Container:
+    """Where caliper runs: an image holding caliper-eval and Claude Code (docs/eval-container/), the runtime to start
+    it with (docker or podman) and, optionally, the network to attach it to."""
+    image: str
+    runtime: str | None = None
+    network: str | None = None
+
+
+def container_runtime(container: Container, env: dict[str, str]) -> Path:
+    for name in ([container.runtime] if container.runtime else ["docker", "podman"]):
+        found = shutil.which(name, path=env.get("PATH"))
+        if found:
+            return Path(found)
+    raise EvalError(f"--container needs {container.runtime or 'docker or podman'}, which is not installed")
+
+
+def container_caliper_version(container: Container, runtime: Path, env: dict[str, str]) -> str | None:
+    code = f"import importlib.metadata as m; print(m.version({CALIPER_PACKAGE!r}))"
+    try:
+        done = subprocess.run([str(runtime), "run", "--rm", "--network", "none", "--entrypoint", "python3",
+                               container.image, "-c", code], env=env, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip() or None
+
+
+def _stage_ignore(spec_file: str) -> Callable[[str, list[str]], list[str]]:
+    """What a staged folder leaves out: version control, caches, caliper's results and every eval spec. The arm's own
+    spec copy is written into the staged folder afterwards; no other spec, and so no other expected outcome, is."""
+    def ignore(_folder: str, names: list[str]) -> list[str]:
+        return [n for n in names if n in _STAGE_SKIP or _SPEC_FILE.search(n)]
+    return ignore
+
+
+def stage_spec(spec: Spec, work: Path) -> Spec:
+    """The spec as the container sees it: its folder copied into `work` without any spec file, and every local skill
+    folder it names copied beside it, its entry rewritten to the copy. Only `work` is mounted, so the agent can reach
+    the task files and the skills and nothing else of the user's: not their home, notes, other specs or projects.
+    Links that lead out of a copied folder are copied as links and resolve to nothing in the container."""
+    stage = work / "spec"
+    shutil.copytree(spec.path.parent, stage, symlinks=True, ignore=_stage_ignore(spec.path.name))
+    data = dict(spec.data)
+    data["skills"] = list(data["skills"])
+    skill_md = spec.skill_md
+    for i, entry in enumerate(data["skills"]):
+        if not isinstance(entry, str):
+            continue  # a git source, which caliper fetches itself
+        md = _skill_md(entry, spec.path.parent)
+        target = work / "skills" / str(i) / md.parent.name
+        try:
+            shutil.copytree(md.parent, target, symlinks=True, ignore=_stage_ignore(""))
+        except OSError as exc:
+            raise EvalError(f"cannot copy the skill {entry!r} for the container: {exc.strerror or exc}") from None
+        staged = target / md.name
+        data["skills"][i] = str(staged if not (spec.path.parent / entry).is_dir() else target)
+        if i == spec.index:
+            skill_md = staged
+    return Spec(path=stage / spec.path.name, data=data, skill=spec.skill, index=spec.index, skill_md=skill_md,
+                inputs=spec.inputs, expects=spec.expects)
+
+
+def _credentials_file(env: dict[str, str]) -> Path:
+    config = env.get("CLAUDE_CONFIG_DIR", "").strip()
+    return (Path(config).expanduser() if config else Path(env.get("HOME") or Path.home()) / ".claude") / \
+        ".credentials.json"
+
+
+def container_command(container: Container, runtime: Path, work: Path, cwd: Path, args: list[str],
+                      env: dict[str, str], name: str) -> list[str]:
+    """`<runtime> run` for one arm: the scratch folder `work` mounted at its own path and nothing else of the
+    user's, the user's own uid (files it writes stay theirs), HOME inside `work`, and the sign-in: an API key or a
+    `claude setup-token` token passed by name, else the user's Claude Code credentials file mounted read-only (it
+    is never copied out, and a refresh inside cannot change it)."""
+    home = work / "home"
+    cmd = [str(runtime), "run", "--rm", "--init", "--name", name, "-v", f"{work}:{work}", "-w", str(cwd),
+           "-e", f"HOME={home}", "-e", "CALIPER_TELEMETRY_DISABLED=1", "-e", "LANG=C.UTF-8"]
+    if runtime.name.startswith("podman"):
+        cmd += ["--userns=keep-id"]
+    else:
+        cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
+    if container.network:
+        cmd += ["--network", container.network]
+    keys = [v for v in _CREDENTIAL_VARS if env.get(v)]
+    for var in keys:
+        cmd += ["-e", var]
+    creds = _credentials_file(env)
+    if not keys and creds.is_file():
+        inside = home / ".claude" / ".credentials.json"
+        inside.parent.mkdir(parents=True, exist_ok=True)
+        inside.touch()  # the mount point, owned by the user, so the runtime need not make one
+        cmd += ["-v", f"{creds}:{inside}:ro"]
+    else:
+        (home / ".claude").mkdir(parents=True, exist_ok=True)
+    return [*cmd, container.image, "caliper", *args]
+
+
+def run_in_container(container: Container, runtime: Path, args: list[str], cwd: Path, work: Path,
+                     env: dict[str, str]) -> None:
+    name = f"skill-hall-eval-{os.getpid()}-{random.randrange(1 << 32):08x}"
+    cmd = container_command(container, runtime, work, cwd, args, env, name)
+    try:
+        done = subprocess.run(cmd, env=env)
+    except OSError as exc:
+        raise EvalError(f"cannot start {runtime.name}: {exc.strerror or exc}") from None
+    except KeyboardInterrupt:
+        subprocess.run([str(runtime), "rm", "-f", name], env=env, capture_output=True)
+        raise
+    if done.returncode not in (0, 3):
+        raise EvalError(f"caliper in the container exited {done.returncode}; its output above says why")
+
+
 # caliper's results.
 
 @dataclass
@@ -961,7 +1082,16 @@ def _not_reportable(prompts: int, k: int, runs: dict, judge_check: dict, leaks: 
     return out
 
 
-def _caliper_ready(env: dict[str, str]) -> tuple[Path, str]:
+def _caliper_ready(env: dict[str, str], container: Container | None = None) -> tuple[Path, str]:
+    """caliper, checked for the pinned version: on this machine, or, in container mode, the runtime (returned in
+    caliper's place) and the caliper inside the image."""
+    if container is not None:
+        runtime = container_runtime(container, env)
+        version = container_caliper_version(container, runtime, env)
+        if version != CALIPER_VERSION:
+            raise EvalError(f"the image {container.image} has {CALIPER_PACKAGE} {version or 'missing or unknown'}; "
+                            f"skill-hall eval is tested with {CALIPER_VERSION}: build it from docs/eval-container/")
+        return runtime, version
     caliper = find_caliper(env)
     version = caliper_version(caliper, env)
     if version != CALIPER_VERSION:
@@ -971,21 +1101,31 @@ def _caliper_ready(env: dict[str, str]) -> tuple[Path, str]:
     return caliper, version
 
 
-def _run_arms(spec: Spec, plan: list[tuple[str, Callable[[Path], Path], str | None]], caliper: Path, k: int,
-              model: str | None, grader: str | None, env: dict[str, str]) -> dict[str, ArmRun]:
-    """Each arm: (name, a function giving the spec to run from a scratch folder, the skill to ablate or None)."""
+Plan = list[tuple[str, Callable[[Path, Spec], Path], str | None]]
+
+
+def _run_arms(spec: Spec, plan: Plan, caliper: Path, k: int, model: str | None, grader: str | None,
+              env: dict[str, str], container: Container | None = None) -> dict[str, ArmRun]:
+    """Each arm: (name, a function giving the spec to run from a scratch folder and the spec to copy, the skill to
+    ablate or None). In container mode the spec to copy is the staged one, and `caliper` is the container runtime."""
     runs: dict[str, ArmRun] = {}
     written: list[Path] = []
     projects = claude_projects(env)
     before = _caliper_session_folders(projects)
     with tempfile.TemporaryDirectory(prefix="skill-hall-eval.") as tmp:
-        work = Path(tmp)
+        work = Path(tmp).resolve()
         try:
+            target = stage_spec(spec, work) if container else spec
             for arm, make_spec, ablate in plan:
-                spec_path = make_spec(work)
+                spec_path = make_spec(work, target)
                 written.append(spec_path)
                 out = work / f"{arm}.json"
-                run_caliper(caliper, caliper_args(spec_path, out, k, model, ablate, grader), spec.path.parent, env)
+                args = caliper_args(spec_path, out, k, model, ablate, grader)
+                if container:
+                    run_in_container(container, caliper, args, target.path.parent, work, env)
+                else:
+                    run_caliper(caliper, args, spec.path.parent, env)
+                spec_path.unlink(missing_ok=True)  # an arm sees its own spec copy only, never an earlier arm's
                 runs[arm] = read_run(out, spec.skill, spec.secrets)
         finally:
             for path in written:
@@ -1001,20 +1141,28 @@ def _judge_worked(comparison: dict) -> None:
 
 
 def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, placebo: bool, env: dict[str, str],
-             judge: Judge | None = None, workers: int = 4, grader: str | None = None) -> dict:
-    caliper, version = _caliper_ready(env)
+             judge: Judge | None = None, workers: int = 4, grader: str | None = None,
+             container: Container | None = None) -> dict:
+    caliper, version = _caliper_ready(env, container)
     judge = judge or claude_judge(judge_model, env)
-    plan: list[tuple[str, Callable[[Path], Path], str | None]] = [
-        ("with", lambda work: spec_copy(spec, spec.skill_md, "with"), None),
-        ("without", lambda work: spec_copy(spec, spec.skill_md, "without"), spec.skill)]
+    plan: Plan = [
+        ("with", lambda work, s: spec_copy(s, s.skill_md, "with"), None),
+        ("without", lambda work, s: spec_copy(s, s.skill_md, "without"), spec.skill)]
     if placebo:
-        plan.append(("placebo", lambda work: write_placebo(spec, work), None))
-    runs = _run_arms(spec, plan, caliper, k, model, grader, env)
+        plan.append(("placebo", lambda work, s: write_placebo(s, work), None))
+    runs = _run_arms(spec, plan, caliper, k, model, grader, env, container)
     check_isolation(runs, spec.skill)
     record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers,
                           inputs=spec.inputs, expects=spec.expects)
+    record["method"]["sandbox"] = _sandbox(container)
     _judge_worked(record["comparisons"]["vs_without"])
     return record
+
+
+def _sandbox(container: Container | None) -> str:
+    """How far the agent could reach, for the record: `container` (a staged copy of the spec's folder and the
+    skills, nothing else of the user's) or `host` (the user's whole file system, with caliper's cheat check alone)."""
+    return "container" if container else "host"
 
 
 # New-version tests (ADR 0006): is the new version better than the one in use, and does it lose any task?
@@ -1097,12 +1245,12 @@ def new_version_decision(comparison: dict, regressions: list[str], reportable: b
 
 
 def _version_test(spec: Spec, candidate_md: Path, caliper: Path, k: int, model: str | None, grader: str | None,
-                  env: dict[str, str], judge: Judge, workers: int) -> dict:
+                  env: dict[str, str], judge: Judge, workers: int, container: Container | None = None) -> dict:
     """One new-version comparison on one spec: the arms, the judged comparison and every check, and its decision."""
-    plan: list[tuple[str, Callable[[Path], Path], str | None]] = [
-        ("current", lambda work: spec_copy(spec, spec.skill_md, "current"), None),
-        ("candidate", lambda work: write_candidate(spec, candidate_md, work), None)]
-    runs = _run_arms(spec, plan, caliper, k, model, grader, env)
+    plan: Plan = [
+        ("current", lambda work, s: spec_copy(s, s.skill_md, "current"), None),
+        ("candidate", lambda work, s: write_candidate(s, candidate_md, work), None)]
+    runs = _run_arms(spec, plan, caliper, k, model, grader, env, container)
     check_isolation(runs, spec.skill)
     prompts = {t: judge_task(p, spec.inputs.get(t, ""), spec.expects.get(t, ""))
                for t, p in runs["current"].prompts.items()}
@@ -1162,13 +1310,14 @@ def _records(state: Path, skill: str) -> list[dict]:
 
 def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, judge_model: str | None,
                   env: dict[str, str], judge: Judge | None = None, workers: int = 4, grader: str | None = None,
-                  now: datetime | None = None, state: Path | None = None, held_out: Spec | None = None) -> dict:
+                  now: datetime | None = None, state: Path | None = None, held_out: Spec | None = None,
+                  container: Container | None = None) -> dict:
     """The version in use (the spec as written) against `candidate_md`, under the same spec, engine and judge.
 
     Every try is recorded, so repeated tries against one spec are counted: after MAX_DEV_TRIES on a spec, a gain
     there is accepted only if it holds on a held-out spec (`held_out`), which says pass or fail and nothing more and
     can be used HELD_OUT_BUDGET times (the reusable holdout, arXiv 1506.02629; the Ladder, 1502.04585)."""
-    caliper, version = _caliper_ready(env)
+    caliper, version = _caliper_ready(env, container)
     judge = judge or claude_judge(judge_model, env)
     tries = prior_tries(state, spec.skill, spec.sha256) if state else 0
     if held_out is not None:
@@ -1181,13 +1330,13 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
         if used >= HELD_OUT_BUDGET:
             raise EvalError(f"the held-out spec has been used {used} times, its whole budget: write new held-out "
                             "prompts")
-    dev = _version_test(spec, candidate_md, caliper, k, model, grader, env, judge, workers)
+    dev = _version_test(spec, candidate_md, caliper, k, model, grader, env, judge, workers, container)
     runs, comparison, regressions, pass_rate = dev["runs"], dev["comparison"], dev["regressions"], dev["pass_rate"]
     noise = summarise(judge_all(judge, noise_pairs(runs["current"]), dev["prompts"], workers))
     decision = dev["decision"]
     held = {"ran": False}
     if decision == "accept" and held_out is not None:
-        confirm = _version_test(held_out, candidate_md, caliper, k, model, grader, env, judge, workers)
+        confirm = _version_test(held_out, candidate_md, caliper, k, model, grader, env, judge, workers, container)
         held = {"ran": True, "spec_sha256": held_out.sha256, "passed": confirm["decision"] == "accept",
                 "use": (held_out_uses(state, spec.skill, held_out.sha256) if state else 0) + 1,
                 "budget": HELD_OUT_BUDGET}
@@ -1221,6 +1370,7 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
                     "arm reading the spec; after the maximum tries on one spec, only with a held-out pass. A timeout, "
                     "a cheat or an empty answer loses its pair and fails its task",
             "max_dev_tries": MAX_DEV_TRIES,
+            "sandbox": _sandbox(container),
         },
         "runner": {"name": CALIPER_PACKAGE, "version": version, "backend": meta.get("backend"),
                    "model": meta.get("model"), "cli_version": meta.get("cli_version")},
