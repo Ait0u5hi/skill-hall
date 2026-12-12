@@ -2,10 +2,11 @@
 // reaches the page as a text node through el() (dom.js); links are hash routes made by hashLink.
 
 import { clear, el, hashLink } from "./dom.js";
+import { evalView, evalsView, latestRecords, setupView, verdictChip } from "./evals.js";
 import {
   KIND_ORDER, SORTS, countOf, formatTime, counts, diffRows, diffStats, emptyQuery, estimateTokens, filterRows, findingsFor,
-  formatValue, loadedBy, nextStep, offered, own, paginate, rankFindings, sharedBy, skillRows, sortRows, splitFrontmatter,
-  splitLines, tiersOf, toolName,
+  formatValue, evalRecords, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, sharedBy, skillRows,
+  sortRows, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName, verdictCounts, verdictKind,
 } from "./model.js";
 
 const MEASURES = [
@@ -42,6 +43,9 @@ export function render(ctx) {
     case "tools": return toolsView(ctx);
     case "sources": return sourcesView(ctx);
     case "scorecard": return scorecardView(ctx);
+    case "evals": return evalsView(ctx);
+    case "result": return evalView(ctx);
+    case "setup": return setupView(ctx);
     default: return notFound();
   }
 }
@@ -97,18 +101,22 @@ function loading(text) {
 function notFound() {
   return {
     title: "Not found",
-    node: el("div", {}, heading("No such page"), el("p", {}, hashLink({ view: "overview" }, "Go to the overview"))),
+    node: el("div", {}, heading("No such page"), el("p", {}, hashLink({ view: "overview" }, "Go to the cockpit"))),
   };
 }
 
-// ---------- Overview ----------
+// ---------- Cockpit ----------
 
 function overview(ctx) {
   const c = counts(ctx.idx, ctx.tool);
   const who = shownFor(ctx);
+  const m = ctx.bundle.measures;
+  const names = ctx.idx.catalog.skills.filter((s) => !ctx.tool || s.agent_tools.includes(ctx.tool)).map((s) => s.name);
   const count = (label, value, key) => el("div", {}, el("dt", {}, label), el("dd", { data: { count: key } }, String(value)));
+  const runs = m ? names.reduce((n, name) => n + ((own(m.skills, name) || {}).runs || 0), 0) : null;
+  const v = m ? verdictCounts(m, names) : null;
   const node = el("div", {},
-    heading("Overview"),
+    heading("Cockpit"),
     el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, ctx.tool
       ? `What ${who} loads, read from the folders it uses on this machine.`
       : "Every skill copy in the configured sources and in the folders each agent tool reads."),
@@ -119,10 +127,80 @@ function overview(ctx) {
       count("Duplicates", c.duplicates, "duplicates"),
       count("Forks", c.forks, "forks"),
       count("Parse errors", c.parse, "parse"),
-      count("Unreadable", c.unreadable, "unreadable")),
+      count("Unreadable", c.unreadable, "unreadable"),
+      m ? count(`Runs, ${m.days} days`, runs, "runs") : null,
+      v ? count("Evaluated", `${names.length - v.unmeasured} of ${names.length}`, "evaluated") : null),
     nextStepCard(ctx),
+    el("div", { class: "grid" }, verdictsCard(ctx, names, v), latestCard(ctx), tiersCard(ctx)),
     attention(ctx));
-  return { title: "Overview", node };
+  return { title: "Cockpit", node };
+}
+
+function verdictsCard(ctx, names, v) {
+  const card = el("section", { class: "card", "aria-labelledby": "helps" }, el("h2", { id: "helps" }, "Does each skill help?"));
+  if (!v) {
+    card.append(el("p", { class: "note" }, NO_MEASURES));
+    return card;
+  }
+  const parts = [["helps", "help"], ["hurts", "hurt"], ["none", "no detectable effect"],
+    ["noverdict", "no verdict (not loaded or not reportable)"], ["unmeasured", "not measured"]];
+  card.append(
+    el("div", { class: "stack-bar", role: "img", "aria-label": parts.map(([k, w]) => `${v[k]} ${w}`).join(", ") },
+      parts.filter(([k]) => v[k] > 0).map(([k]) => el("span", { class: [`sb-${k}`, `w-${Math.max(1, Math.round((v[k] / Math.max(1, names.length)) * 20))}`] }))),
+    el("ul", { class: "legend" }, parts.map(([k, w]) => el("li", { data: { verdict: k } }, el("strong", {}, String(v[k])), ` ${w}`))));
+  const m = ctx.bundle.measures;
+  const ranked = names.map((name) => ({ name, ww: (own(m.skills, name) || {}).with_without }))
+    .filter((r) => r.ww && r.ww.reportable && r.ww.verdict !== "not loaded")
+    .sort((a, b) => (verdictKind(a.ww.verdict) === "hurts" ? -1 : 0) - (verdictKind(b.ww.verdict) === "hurts" ? -1 : 0)
+      || a.name.localeCompare(b.name));
+  if (ranked.length) {
+    card.append(el("ul", { class: "rows" }, ranked.slice(0, 6).map((r) => el("li", {},
+      verdictChip(verdictKind(r.ww.verdict), r.ww.verdict), " ", hashLink({ view: "skill", name: r.name }, r.name),
+      el("span", { class: "note" }, ` ${Math.round((r.ww.win_rate ?? 0) * 100)}% win · ${r.ww.interval
+        ? `${Math.round(r.ww.interval[0] * 100)}-${Math.round(r.ww.interval[1] * 100)}` : "-"}`)))));
+  }
+  return card;
+}
+
+function latestCard(ctx) {
+  const records = evalRecords(ctx.bundle);
+  const card = el("section", { class: "card", "aria-labelledby": "latest" }, el("h2", { id: "latest" }, "Latest results"));
+  if (!records) card.append(el("p", { class: "note" }, NO_MEASURES));
+  else if (records.length === 0) card.append(el("p", { class: "note" }, "Nothing has been evaluated yet."));
+  else card.append(el("ul", { class: "rows" }, latestRecords(ctx, 4)));
+  card.append(el("p", { class: "note" }, hashLink({ view: "evals" }, "All evals"), " · ",
+    hashLink({ view: "setup" }, "Set up an evaluation")));
+  return card;
+}
+
+function tiersCard(ctx) {
+  const tiers = tierCounts(ctx.idx);
+  const card = el("section", { class: "card", "aria-labelledby": "tiers" }, el("h2", { id: "tiers" }, "Tiers"));
+  if (tiers.length === 0) {
+    card.append(el("p", { class: "note" }, "No source is laid out by tiers (ADR 0012), so no skill has a tier."));
+    return card;
+  }
+  card.append(el("ul", { class: "rows" }, tiers.map(([tier, n]) => el("li", {},
+    hashLink({ view: "skills", query: { ...emptyQuery(), tier } }, tier), el("span", { class: "note" }, ` ${countOf(n, "skill")}`)))));
+  return card;
+}
+
+// Skills in the always-on tier with no with/without result: ADR 0012 asks for one before a skill stays there.
+function unprovenAlwaysOn(ctx) {
+  const m = ctx.bundle.measures;
+  if (!m) return [];
+  return skillRows(ctx.idx, ctx.tool).filter((r) => r.tiers.includes("always-on") && !(own(m.skills, r.name) || {}).with_without);
+}
+
+function unprovenNote(ctx) {
+  const rows = unprovenAlwaysOn(ctx);
+  if (rows.length === 0) return null;
+  return el("div", { class: "unproven", data: { step: "unproven" } },
+    el("p", {}, el("strong", {}, `${countOf(rows.length, "always-on skill")} with no with/without result`),
+      ` (about ${rows.reduce((n, r) => n + r.bodyTokens, 0)} body tokens, an estimate). ADR 0012 asks for a result that shows benefit before a skill stays always-on.`),
+    el("ul", { class: "rows" }, rows.map((r) => el("li", {}, hashLink({ view: "skill", name: r.name }, r.name),
+      el("span", { class: "note" }, ` about ${r.bodyTokens} tokens · `),
+      hashLink({ view: "setup", skill: r.name }, "Set up its test")))));
 }
 
 function nextStepCard(ctx) {
@@ -131,14 +209,15 @@ function nextStepCard(ctx) {
   if (!step) {
     card.append(el("p", { class: "all-clear", data: { state: "all-clear" } }, ctx.tool
       ? `All clear for ${shownFor(ctx)}: no duplicate, fork, parse or reading problem.`
-      : "All clear: no duplicate, fork, parse or reading problem."));
+      : "All clear: no duplicate, fork, parse or reading problem."), unprovenNote(ctx));
     return card;
   }
   card.append(
     el("p", {}, badge(step.finding.kind), " ", el("strong", { data: { step: "title" } }, step.title)),
     el("p", {}, step.action),
     codeList(step.where),
-    findingLinks(ctx, step.finding));
+    findingLinks(ctx, step.finding),
+    unprovenNote(ctx));
   return card;
 }
 
@@ -286,6 +365,8 @@ function skillView(ctx) {
     sizeFacts(ctx, reference),
     el("h2", {}, "Measures"),
     measures(ctx, skill.name),
+    el("h2", {}, "Evals"),
+    skillEvals(ctx, skill.name),
     el("h2", {}, "One copy in full"),
     picker,
     copyArea);
@@ -421,6 +502,22 @@ function measures(ctx, name) {
       ],
       rows: MEASURES,
     }));
+}
+
+function skillEvals(ctx, name) {
+  const records = evalRecords(ctx.bundle);
+  if (!records) return el("p", { class: "note" }, NO_MEASURES);
+  const mine = records.filter((r) => r.skill === name);
+  return el("div", { class: "skill-evals" },
+    mine.length
+      ? el("ul", { class: "rows" }, mine.map((r) => {
+        const st = recordState(r);
+        return el("li", {}, verdictChip(st.kind, st.word), " ",
+          hashLink({ view: "result", name, id: r.id }, `${r.kind === "new-version" ? "New version" : "With/without"}, ${formatTime(r.generated_at)}`));
+      }))
+      : el("p", { class: "note" }, "Nothing about this skill has been evaluated yet."),
+    el("p", {}, hashLink({ view: "setup", skill: name }, "Set up a with/without test"), " · ",
+      hashLink({ view: "setup", skill: name, candidate: true }, "Test a new version")));
 }
 
 // ---------- Scorecard ----------

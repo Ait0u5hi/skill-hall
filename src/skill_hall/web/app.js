@@ -11,10 +11,10 @@ const BUNDLE_SCHEMA = "skill-hall/ui-bundle@0";
 const CATALOG_SCHEMA = "skill-hall/catalog@0";
 const THEMES = ["", "light", "dark"];
 const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
-const NAV = [["overview", "Overview"], ["skills", "Skills"], ["scorecard", "Scorecard"], ["tools", "Agent tools"],
-  ["sources", "Sources"]];
+const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], ["scorecard", "Scorecard"],
+  ["tools", "Agent tools"], ["sources", "Sources"]];
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
-  sources: "sources" };
+  sources: "sources", evals: "evals", result: "evals", setup: "evals" };
 
 const state = { idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [] };
 const main = document.getElementById("main");
@@ -94,7 +94,8 @@ function buildTop(catalog) {
       el("span", {}, `Scanned ${formatTime(catalog.generated_at)}`),
       el("span", {}, `${countOf(s.skills, "skill")}, ${countOf(s.instances, "copy", "copies")}`),
       el("span", {}, "Check: ", el("span", { class: ["badge", s.check === "pass" ? "check-pass" : "check-fail"] }, s.check)),
-      el("span", { data: { trust: "line" } }, TRUST)));
+      el("span", { data: { trust: "line" } }, TRUST),
+      el("span", {}, "Read-only: the page never runs a command or changes a file.")));
 }
 
 // ---------- Drawing a view ----------
