@@ -3,7 +3,7 @@
 // only); a value no run recorded shows as "-" or "unchecked", never as a number. The page never runs a command: it
 // shows one for a person to copy into a terminal.
 
-import { clear, el, hashLink } from "./dom.js";
+import { el, fill, hashLink } from "./dom.js";
 import {
   countOf, evalCommand, evalRecords, findRecord, formatTime, gateChecks, intervalRows, own, pctText, promptRows,
   rangeText, recordState, setupWarnings, trustChecks, verdictKind,
@@ -41,7 +41,7 @@ export function copyButton(getText, label = "Copy command") {
   const status = el("span", { class: "note", role: "status", "aria-live": "polite" });
   const button = el("button", { type: "button", on: { click: () => {
     const text = getText();
-    const done = (ok) => clear(status).append(ok ? " Copied." : " The browser refused the clipboard: select the text above.");
+    const done = (ok) => fill(status, ok ? " Copied." : " The browser refused the clipboard: select the text above.");
     try {
       if (!navigator.clipboard) throw new Error("no clipboard");
       navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
@@ -281,8 +281,8 @@ export function setupView(ctx) {
   const out = el("pre", { class: "command", "aria-label": "The command", data: { command: "evaluate" } });
   const warnings = el("ul", { class: "warnings" });
   const redraw = () => {
-    clear(out).append(evalCommand(values(), (ctx.bundle.commands || {}).evaluate));
-    clear(warnings).append(...setupWarnings(values()).map((w) => el("li", {}, w)));
+    fill(out, evalCommand(values(), (ctx.bundle.commands || {}).evaluate));
+    fill(warnings, ...setupWarnings(values()).map((w) => el("li", {}, w)));
   };
   const field = (id, label, key, hint, extra = {}) => el("label", { class: "f", for: id }, el("span", {}, label),
     el("input", { id, type: "text", value: form.get(key), autocomplete: "off", spellcheck: "false", ...extra,

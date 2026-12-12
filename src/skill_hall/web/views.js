@@ -1,7 +1,7 @@
 // The views. Each takes the page context and returns { title, node }. Every string from the catalog or a skill
 // reaches the page as a text node through el() (dom.js); links are hash routes made by hashLink.
 
-import { clear, el, hashLink } from "./dom.js";
+import { append, el, fill, hashLink } from "./dom.js";
 import { evalView, evalsView, latestRecords, setupView, verdictChip } from "./evals.js";
 import {
   KIND_ORDER, SORTS, countOf, formatTime, counts, diffRows, diffStats, emptyQuery, estimateTokens, filterRows, findingsFor,
@@ -207,17 +207,18 @@ function nextStepCard(ctx) {
   const step = nextStep(ctx.idx, ctx.tool);
   const card = el("section", { class: "card next", "aria-labelledby": "next-step" }, el("h2", { id: "next-step" }, "Next step"));
   if (!step) {
-    card.append(el("p", { class: "all-clear", data: { state: "all-clear" } }, ctx.tool
+    append(card, [el("p", { class: "all-clear", data: { state: "all-clear" } }, ctx.tool
       ? `All clear for ${shownFor(ctx)}: no duplicate, fork, parse or reading problem.`
-      : "All clear: no duplicate, fork, parse or reading problem."), unprovenNote(ctx));
+      : "All clear: no duplicate, fork, parse or reading problem."), unprovenNote(ctx)]);
     return card;
   }
-  card.append(
+  // dom.append skips null parts; the DOM's own append would print them as the word "null".
+  append(card, [
     el("p", {}, badge(step.finding.kind), " ", el("strong", { data: { step: "title" } }, step.title)),
     el("p", {}, step.action),
     codeList(step.where),
     findingLinks(ctx, step.finding),
-    unprovenNote(ctx));
+    unprovenNote(ctx)]);
   return card;
 }
 
@@ -249,8 +250,8 @@ function skillsView(ctx) {
     const shown = sortRows(filterRows(rows, query), query.sort);
     const page = paginate(shown, query.page);
     query.page = page.page;
-    clear(status).append(`${page.total} of ${countOf(rows.length, "skill")} shown`);
-    clear(results).append(
+    fill(status, `${page.total} of ${countOf(rows.length, "skill")} shown`);
+    fill(results, 
       page.total === 0 ? el("p", {}, "No skill matches these filters.") : skillTable(page.items),
       pager(query, page));
   };
@@ -340,7 +341,7 @@ function skillView(ctx) {
 
   const copyArea = el("div", {});
   const showCopy = (inst) => {
-    clear(copyArea).append(...copySections(ctx, skill, inst));
+    fill(copyArea, ...copySections(ctx, skill, inst));
   };
   const picker = insts.length > 1
     ? el("p", {}, el("label", { class: "field", for: "copy-pick" }, el("span", {}, "Copy shown below"),
@@ -584,20 +585,20 @@ function copySections(ctx, skill, inst) {
 function fillText(ctx, inst, box) {
   const text = own(ctx.bundle.texts, inst.id);
   if (!text || !text.file) {
-    clear(box).append(el("p", { class: "note" }, text && text.withheld ? `Not shown: ${text.withheld}.` : "The text could not be read."));
+    fill(box, el("p", { class: "note" }, text && text.withheld ? `Not shown: ${text.withheld}.` : "The text could not be read."));
     return;
   }
   ctx.getText(text.file).then((body) => {
     if (!ctx.current()) return;
     const lines = splitLines(body);
     const front = splitFrontmatter(lines);
-    clear(box).append(
+    fill(box, 
       el("p", { class: "note" }, `${countOf(lines.length, "line")}; the shaded lines are the front matter.`,
         text.truncated ? ` Cut at ${ctx.bundle.caps.text_bytes} bytes; the file has ${text.bytes}.` : ""),
       el("pre", { class: "lines", "aria-label": "SKILL.md, numbered" },
         lines.map((line, i) => el("span", { class: i <= front.end ? "fm" : null }, line))));
   }).catch((err) => {
-    if (ctx.current()) clear(box).append(el("p", { class: "note" }, `The text could not be loaded: ${err.message}`));
+    if (ctx.current()) fill(box, el("p", { class: "note" }, `The text could not be loaded: ${err.message}`));
   });
 }
 
@@ -618,9 +619,9 @@ function diffView(ctx) {
   }
   const box = el("div", {}, loading("Loading the differences..."));
   ctx.getJSON(entry.file).then((d) => {
-    if (ctx.current()) clear(box).append(...diffBody(ctx, d));
+    if (ctx.current()) fill(box, ...diffBody(ctx, d));
   }).catch((err) => {
-    if (ctx.current()) clear(box).append(el("p", { class: "note" }, `The differences could not be loaded: ${err.message}`));
+    if (ctx.current()) fill(box, el("p", { class: "note" }, `The differences could not be loaded: ${err.message}`));
   });
   return {
     title: `Differences in ${skill.name}`,
