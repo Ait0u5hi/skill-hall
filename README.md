@@ -74,6 +74,16 @@ skill-hall usage collect               # optional: prints the four variables to 
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
 
+`skill-hall eval SPEC` asks whether a skill helps ([ADR 0006](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0006-with-without-eval.md)). It runs a
+[caliper](https://github.com/edonadei/caliper) spec (`pipx install caliper-eval==0.26.0`) three
+ways, each isolated from your own skills and settings: with the skill, without it, and with a
+placebo that keeps the skill's name and description but swaps its body for unrelated text of the
+same length. A judge on Claude Code compares each pair of answers blind, in both orders, and the
+result is the skill's win rate over prompts with a 95% interval, next to a noise band from two
+runs of the same arm. The verdict lands in the scorecard's with/without column. It needs at least
+20 prompts for a reported result, and two control skills check the setup first
+([docs/eval-controls/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/eval-controls/)).
+
 ## Commands
 
 | Command | Status | What it does |
@@ -81,8 +91,8 @@ skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
 | `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, and the cost of model calls while it was active; never prompt text |
-| `skill-hall scorecard` | Works today | One row per skill with usage, reach and cost per run; lint, scan and the latest with/without result to come |
-| `skill-hall eval` | Planned | Runs a skill's tasks with and without it, through caliper, with a pre-registered method |
+| `skill-hall scorecard` | Works today | One row per skill with usage, reach, cost per run and the latest with/without verdict; lint and scan to come |
+| `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
 
 ## Design
 

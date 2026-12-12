@@ -81,7 +81,7 @@ class Scorecard(unittest.TestCase):
         self.assertIsNone(beta["cost"], "no cost events: missing, never zero")
         gamma = self.row(card, "gamma")
         self.assertEqual(gamma["runs"], 0)
-        self.assertEqual(card["summary"], {"skills": 3, "used": 2, "unused": 1, "runs": 4})
+        self.assertEqual(card["summary"], {"skills": 3, "used": 2, "unused": 1, "runs": 4, "evaluated": 0})
         self.assertEqual(card["sources"]["other_names"], 1)
         self.assertNotIn("not-a-skill", json.dumps(card))
         outside = card["outside_skills"]

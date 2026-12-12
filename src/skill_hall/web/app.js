@@ -11,8 +11,10 @@ const BUNDLE_SCHEMA = "skill-hall/ui-bundle@0";
 const CATALOG_SCHEMA = "skill-hall/catalog@0";
 const THEMES = ["", "light", "dark"];
 const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
-const NAV = [["overview", "Overview"], ["skills", "Skills"], ["tools", "Agent tools"], ["sources", "Sources"]];
-const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", tools: "tools", sources: "sources" };
+const NAV = [["overview", "Overview"], ["skills", "Skills"], ["scorecard", "Scorecard"], ["tools", "Agent tools"],
+  ["sources", "Sources"]];
+const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
+  sources: "sources" };
 
 const state = { idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [] };
 const main = document.getElementById("main");
