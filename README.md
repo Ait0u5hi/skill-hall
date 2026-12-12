@@ -98,6 +98,8 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 
 - [docs/PRODUCT.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/PRODUCT.md): who it is for, what it adopts and what it builds, and how
   it compares with other open tools.
+- [docs/done.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/done.md): what the first full version has to do, as checks
+  anyone can run, and where each stands today.
 - [docs/adr/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/adr/): one decision record per part, each with criteria fixed before the
   options were scored: the tool and content split (0001), the skill format (0002), language and
   packaging (0003), the installer (0004), usage events (0005), with/without tests (0006), the
