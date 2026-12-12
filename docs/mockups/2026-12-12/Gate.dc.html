@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill Hall: version gate and promotion</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0a0a0a}
+a{color:#a5b4fc}a:hover{color:#c7d2fe}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#a3a3a3;text-decoration:none;font-size:14px;min-height:28px}
+.nav:hover{background:#1c1c1c;color:#ededed}
+.p{background:#141414;border:1px solid #262626;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.k{font-size:12px;color:#8a8a8a}
+.n{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
+.chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.row{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 0;border-top:1px solid #262626}
+.btn{background:#818cf8;color:#0a0a0a;border:0;border-radius:8px;padding:10px 14px;font:600 13px system-ui;min-height:40px;cursor:pointer}
+.ghost{background:transparent;color:#ededed;border:1px solid #8a8a8a;border-radius:8px;padding:8px 12px;font:500 13px system-ui;min-height:36px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #262626;border-radius:10px;width:100%}
+.t th,.t td{padding:9px 12px;border-bottom:1px solid #262626;text-align:left;font-size:13px}
+.t thead th{background:#0f0f0f;color:#a3a3a3;font-weight:600;font-size:12px}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+.ck{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;padding:8px 0;border-top:1px solid #262626}
+</style>
+</helmet>
+<div style="min-height: 1000px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
+<nav aria-label="Skill Hall" style="flex: 1 1 200px; max-width: 232px; min-width: 200px; background: #0f0f0f; border-right: 1px solid #262626; padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><strong style="font-size: 15px">Skill Hall</strong></div>
+<a class="nav" href="Cockpit.dc.html">Cockpit</a>
+<a class="nav" href="Skill.dc.html">Skills <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">142</span></a>
+<a class="nav" href="EvalRun.dc.html">Evals <span style="margin-left: auto; font-size: 12px; color: #93c5fd">2 running</span></a>
+<a class="nav" href="Gate.dc.html" aria-current="page" style="background: #1e1b4b; color: #ededed">Tiers and gates</a>
+<a class="nav" href="#">Usage and cost</a>
+<a class="nav" href="#">Agent tools</a>
+<a class="nav" href="#">Sources</a>
+<a class="nav" href="#">Event log</a>
+<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>config.yaml mirrors this sidebar</div>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; padding: 20px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<a href="Cockpit.dc.html" style="font-size: 13px; text-decoration: none; color: #a3a3a3">Tiers and gates /</a>
+<h1 style="margin: 0; font-size: 22px">design-review v3 against v2</h1>
+<span class="k" style="margin-left: auto">Codex · same spec, engine and judge · k = 1</span>
+</div>
+
+<section class="p" style="flex-direction: row; flex-wrap: wrap; align-items: center; gap: 20px; border-color: #fdba74; background: #1f1408">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="k" style="color: #fdba74">Gate</span><span style="font-size: 28px; font-weight: 700; color: #fdba74">Rejected</span></div>
+<p style="margin: 0; flex: 1 1 420px; font-size: 14px; line-height: 1.6">One protected prompt passes on v2 and fails on v3, and a protected regression rejects a new version whatever else it wins. Held-out prompts show no detectable gain (52%, 41–63%).</p>
+<button class="ghost">Open the failing pair</button>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start">
+<section class="p" aria-label="Protected prompts">
+<h2 style="margin: 0; font-size: 15px">Protected prompts</h2>
+<div style="overflow-x: auto">
+<table class="t" style="min-width: 360px">
+<thead><tr><th scope="col" style="width: 12%">#</th><th scope="col" style="width: 52%">Prompt</th><th scope="col" style="width: 18%">v2</th><th scope="col" style="width: 18%">v3</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="color: #8a8a8a">P1</th><td>Review a card with a literal colour</td><td style="color: #86efac">pass</td><td style="color: #86efac">pass</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P2</th><td>Flag a script inside a template</td><td style="color: #86efac">pass</td><td style="color: #fdba74; font-weight: 600">fail</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P3</th><td>Check contrast on a muted label</td><td style="color: #86efac">pass</td><td style="color: #86efac">pass</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P4</th><td>Refuse a truncated canvas pull</td><td style="color: #86efac">pass</td><td style="color: #86efac">pass</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P5–P8</th><td>4 more</td><td style="color: #86efac">4 pass</td><td style="color: #86efac">4 pass</td></tr>
+</tbody>
+</table>
+</div>
+<span class="k">Prompts and judge pinned in evals/design-review/ before v3 was written (frozen-evaluator rule).</span>
+</section>
+
+<section class="p" aria-label="Promotion">
+<h2 style="margin: 0; font-size: 15px">leak-scan: core to always-on</h2>
+<div class="ck" style="border-top: 0"><span style="color: #86efac">✓</span><span>With/without result shows benefit on 2 agent tools<br><a href="Eval.dc.html">r-0187 · Claude Code 62–79%, Codex 54–73%</a></span></div>
+<div class="ck"><span style="color: #86efac">✓</span><span>Eval rows landed in an earlier change (a41c9e2)</span></div>
+<div class="ck"><span style="color: #fcd34d">!</span><span>Always-on budget: 78% used; leak-scan adds 9% → 87%</span></div>
+<div class="ck"><span style="color: #8a8a8a">○</span><span>Maintainer's decision</span></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px"><button class="btn">Open promotion change</button><button class="ghost">Not now</button></div>
+<span class="k">The change moves the folder and edits only SKILL.md; it is a branch for you to review, never merged by the hall.</span>
+</section>
+</div>
+
+<section class="p" aria-label="Tier lanes">
+<h2 style="margin: 0; font-size: 15px">Tier lanes: what moves next</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px">
+<div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px"><strong style="font-size: 13px">experimental · 41</strong><span style="font-size: 12px; color: #a3a3a3">3 have an eval row → ready for domain</span><span style="font-size: 12px; color: #fdba74">12 unused 30 days → review</span></div>
+<div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px"><strong style="font-size: 13px">domain · 64</strong><span style="font-size: 12px; color: #a3a3a3">2 with a current-model result → ready for core</span></div>
+<div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px"><strong style="font-size: 13px">core · 21</strong><span style="font-size: 12px; color: #93c5fd">leak-scan → always-on</span><span style="font-size: 12px; color: #fdba74">commit-style hurts → retire?</span></div>
+<div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px"><strong style="font-size: 13px">always-on · 8</strong><span style="font-size: 12px; color: #a3a3a3">3 lack a result on the current model</span></div>
+<div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px"><strong style="font-size: 13px">vendor · 8</strong><span style="font-size: 12px; color: #a3a3a3">all scanned · Apache-2.0 only</span></div>
+</div>
+</section>
+</main>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

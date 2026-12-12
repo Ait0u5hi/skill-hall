@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill Hall: survey and screen map</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0a0a0a}
+a{color:#a5b4fc}a:hover{color:#c7d2fe}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #262626;border-radius:10px}
+.t th,.t td{padding:10px 12px;border-bottom:1px solid #262626;text-align:left;vertical-align:top;font-size:13px;line-height:1.45}
+.t thead th{background:#141414;color:#a3a3a3;font-weight:600;font-size:12px}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 1180px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; padding: 48px 4vw; box-sizing: border-box">
+<div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; color: #8a8a8a; letter-spacing: .08em; text-transform: uppercase">Skill Hall · mockups · 2026-12-12</div>
+<h1 style="margin: 0; font-size: 36px; line-height: 1.15; font-weight: 650">Know which skills earn their place</h1>
+<p style="margin: 0; max-width: 820px; color: #a3a3a3; font-size: 15px; line-height: 1.55">Six screens for skill-hall's catalog, scorecard and evaluator. The eval screens follow ADR 0006: with, without and placebo arms, a blind judge in both orders, and a 95% interval read as helps, hurts or no detectable effect.</p>
+</div>
+
+<h2 style="margin: 8px 0 0; font-size: 18px">What comparable products show, and what we take</h2>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 900px">
+<thead><tr><th scope="col" style="width: 17%">Product</th><th scope="col" style="width: 33%">What its screens show</th><th scope="col" style="width: 30%">What Skill Hall takes</th><th scope="col" style="width: 20%">What we do differently</th></tr></thead>
+<tbody>
+<tr><th scope="row">Uber Skill Workshop (internal, blog 2026-11-23)</th><td>Twelve measures per skill; blind-judge win rate per skill with 95% intervals over a shaded noise band</td><td>The interval plot with a noise band, as the eval result's hero</td><td>Adds a placebo arm; Uber's post has none</td></tr>
+<tr><th scope="row">Braintrust experiment compare</th><td>A baseline experiment, improved and regressed counts per score, a diff mode, traces side by side</td><td>Per-prompt table with won, lost and tied counts in the header; a side-by-side answer pair</td><td>The pair is blind: labels A and B, arm hidden until you reveal</td></tr>
+<tr><th scope="row">LangSmith compare, pairwise and annotation queues</th><td>A source experiment, red and green rows, pairwise evaluators, a queue for human labels</td><td>A judge-calibration queue: a person labels 20 pairs before a judge is trusted</td><td>Swap agreement shown with every result</td></tr>
+<tr><th scope="row">Anthropic skill-creator (benchmark mode)</th><td>Pass rate, time and tokens per run; a blind comparator for two versions or skill against none</td><td>Cost per arm first: time, model calls, tokens</td><td>A missing cost reads "–", never 0</td></tr>
+<tr><th scope="row">NVIDIA SkillEvaluator (2026-08-19)</th><td>Safety and structure, distinctiveness, live with/without "Skill Lift"; ClawHub shows it in an Evals tab</td><td>An Eval tab on every skill; lint and scan rows beside it</td><td>A verdict, not a 0–100 score</td></tr>
+<tr><th scope="row">caliper (the runner skill-hall adopts)</th><td>k runs per task, --ablate, activates: checks, six agent tools</td><td>Run setup: k, prompts, agent tools, isolation, activation check</td><td>Controls must pass before a real run</td></tr>
+<tr><th scope="row">skills.sh leaderboard</th><td>Skills ranked by installs</td><td>Sort the catalog by runs</td><td>Use is not utility: runs sit next to the verdict</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 style="margin: 8px 0 0; font-size: 18px">Screen map</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
+<a href="Cockpit.dc.html" style="text-decoration: none; background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #ededed"><span style="font-size: 12px; color: #8a8a8a">1</span><strong style="font-size: 15px">Cockpit</strong><span style="font-size: 13px; color: #a3a3a3; line-height: 1.45">Counts, the one next step, findings, tiers, live runs, chat alongside</span></a>
+<a href="Skill.dc.html" style="text-decoration: none; background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #ededed"><span style="font-size: 12px; color: #8a8a8a">2</span><strong style="font-size: 15px">Skill as chat</strong><span style="font-size: 13px; color: #a3a3a3; line-height: 1.45">A skill opens as a chat; scorecard, copies and forks on the right</span></a>
+<a href="EvalRun.dc.html" style="text-decoration: none; background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #ededed"><span style="font-size: 12px; color: #8a8a8a">3</span><strong style="font-size: 15px">Eval: set up and run</strong><span style="font-size: 13px; color: #a3a3a3; line-height: 1.45">Arms, k, prompts, judge, controls; arms visibly running</span></a>
+<a href="Eval.dc.html" style="text-decoration: none; background: #141414; border: 1px solid #818cf8; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #ededed"><span style="font-size: 12px; color: #a5b4fc">4 · the eval screen</span><strong style="font-size: 15px">Eval: result</strong><span style="font-size: 13px; color: #a3a3a3; line-height: 1.45">Verdict, interval plot, cost per arm, per-prompt pairs</span></a>
+<a href="Gate.dc.html" style="text-decoration: none; background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #ededed"><span style="font-size: 12px; color: #8a8a8a">5</span><strong style="font-size: 15px">Version gate</strong><span style="font-size: 13px; color: #a3a3a3; line-height: 1.45">New against old, protected regressions, the next tier's checklist</span></a>
+<a href="Phone.dc.html" style="text-decoration: none; background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #ededed"><span style="font-size: 12px; color: #8a8a8a">6</span><strong style="font-size: 15px">Phone</strong><span style="font-size: 13px; color: #a3a3a3; line-height: 1.45">The eval verdict at 390 px</span></a>
+</div>
+<p style="margin: 0; font-size: 12px; color: #8a8a8a">Sources: uber.com/us/en/blog/optimizing-ubers-agent-skills · docs.braintrust.dev/evaluate/compare-experiments · docs.langchain.com/langsmith/compare-experiment-results · claude.com/blog/improving-skill-creator-test-measure-and-refine-agent-skills · developer.nvidia.com/blog/evaluating-ai-agent-skill-performance-with-nvidia-skillevaluator · skills.sh · github.com/edonadei/caliper. All numbers in the screens are sample data.</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

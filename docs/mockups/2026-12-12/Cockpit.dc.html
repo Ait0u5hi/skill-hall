@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill Hall cockpit</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0a0a0a}
+a{color:#a5b4fc}a:hover{color:#c7d2fe}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#a3a3a3;text-decoration:none;font-size:14px;min-height:28px}
+.nav:hover{background:#1c1c1c;color:#ededed}
+.p{background:#141414;border:1px solid #262626;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.k{font-size:12px;color:#8a8a8a}
+.n{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
+.chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.row{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 0;border-top:1px solid #262626}
+.btn{background:#818cf8;color:#0a0a0a;border:0;border-radius:8px;padding:10px 14px;font:600 13px system-ui;min-height:40px;cursor:pointer}
+.ghost{background:transparent;color:#ededed;border:1px solid #8a8a8a;border-radius:8px;padding:8px 12px;font:500 13px system-ui;min-height:36px}
+</style>
+</helmet>
+<div style="min-height: 980px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
+<nav aria-label="Skill Hall" style="flex: 1 1 200px; max-width: 232px; min-width: 200px; background: #0f0f0f; border-right: 1px solid #262626; padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><strong style="font-size: 15px">Skill Hall</strong></div>
+<a class="nav" href="Cockpit.dc.html" style="background: #1e1b4b; color: #ededed">Cockpit</a>
+<a class="nav" href="Skill.dc.html">Skills <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">142</span></a>
+<a class="nav" href="EvalRun.dc.html">Evals <span style="margin-left: auto; font-size: 12px; color: #93c5fd">2 running</span></a>
+<a class="nav" href="Gate.dc.html">Tiers and gates</a>
+<a class="nav" href="#">Usage and cost</a>
+<a class="nav" href="#">Agent tools</a>
+<a class="nav" href="#">Sources</a>
+<a class="nav" href="#">Event log</a>
+<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>config.yaml mirrors this sidebar</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 20px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<h1 style="margin: 0; font-size: 22px">Cockpit</h1>
+<div role="group" aria-label="Agent tool" style="display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; background: #141414; border: 1px solid #262626; border-radius: 8px; padding: 3px">
+<button style="background: #262626; color: #ededed; border: 0; border-radius: 6px; padding: 6px 10px; font: 500 12px system-ui">All tools</button>
+<button style="background: transparent; color: #a3a3a3; border: 0; border-radius: 6px; padding: 6px 10px; font: 500 12px system-ui">Claude Code</button>
+<button style="background: transparent; color: #a3a3a3; border: 0; border-radius: 6px; padding: 6px 10px; font: 500 12px system-ui">Codex</button>
+<button style="background: transparent; color: #a3a3a3; border: 0; border-radius: 6px; padding: 6px 10px; font: 500 12px system-ui">Pi</button>
+<button style="background: transparent; color: #a3a3a3; border: 0; border-radius: 6px; padding: 6px 10px; font: 500 12px system-ui">OpenCode</button>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px">
+<div class="p" style="gap: 4px"><span class="k">Skills</span><span class="n">142</span><span class="k">211 copies</span></div>
+<div class="p" style="gap: 4px"><span class="k">Findings</span><span class="n" style="color: #fcd34d">9</span><span class="k">3 duplicate · 6 fork</span></div>
+<div class="p" style="gap: 4px"><span class="k">Runs, 30 days</span><span class="n">1,840</span><span class="k">71% chosen by agent</span></div>
+<div class="p" style="gap: 4px"><span class="k">Spend in skills</span><span class="n">$412</span><span class="k">Claude Code only; others –</span></div>
+<div class="p" style="gap: 4px"><span class="k">Evaluated</span><span class="n">9<span style="font-size: 14px; color: #8a8a8a"> / 142</span></span><span class="k">4 help · 1 hurts · 4 none</span></div>
+</div>
+
+<div class="p" style="flex-direction: row; flex-wrap: wrap; align-items: center; border-color: #818cf8; background: #15142a">
+<div style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px"><span class="k" style="color: #a5b4fc">The one next step</span><strong style="font-size: 15px">test-first is always-on but has no with/without result on the current model</strong><span style="font-size: 13px; color: #a3a3a3">It costs ~2,300 tokens in every session. ADR 0012 needs a benefit result on two agent tools to keep it there.</span></div>
+<a class="btn" href="EvalRun.dc.html" style="text-decoration: none">Set up eval</a>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px">
+<section class="p" aria-label="Running evals">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px">Running evals</h2><span style="width: 8px; height: 8px; border-radius: 50%; background: #93c5fd; box-shadow: 0 0 0 4px #1e3a5f"></span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; font-size: 13px"><strong>pdf</strong><span style="margin-left: auto; color: #a3a3a3">with/without · Claude Code</span></div><div style="height: 6px; background: #262626; border-radius: 3px"><div style="width: 62%; height: 6px; background: #93c5fd; border-radius: 3px"></div></div><span class="k">112 of 180 runs · judging 0 of 60 pairs · $3.10 so far</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; font-size: 13px"><strong>design-review v3</strong><span style="margin-left: auto; color: #a3a3a3">new version · Codex</span></div><div style="height: 6px; background: #262626; border-radius: 3px"><div style="width: 28%; height: 6px; background: #93c5fd; border-radius: 3px"></div></div><span class="k">17 of 60 runs · protected prompts first</span></div>
+</section>
+
+<section class="p" aria-label="Verdicts">
+<h2 style="margin: 0; font-size: 15px">Does each skill help?</h2>
+<div style="display: flex; height: 14px; border-radius: 4px; overflow: hidden" role="img" aria-label="4 help, 1 hurts, 4 no detectable effect, 133 not measured"><div style="flex: 4; background: #93c5fd"></div><div style="flex: 1; background: #fdba74"></div><div style="flex: 4; background: #737373"></div><div style="flex: 40; background: #262626"></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: #a3a3a3"><span><b style="color: #93c5fd">4</b> help</span><span><b style="color: #fdba74">1</b> hurts</span><span><b style="color: #ededed">4</b> no detectable effect</span><span><b style="color: #ededed">133</b> not measured</span></div>
+<div class="row"><span class="chip" style="background: #3b1d0a; color: #fdba74">hurts</span><span>commit-style</span><span style="margin-left: auto; color: #a3a3a3">38% win · 31–45</span></div>
+<div class="row"><span class="chip" style="background: #1e3a5f; color: #93c5fd">helps</span><span>leak-scan</span><span style="margin-left: auto; color: #a3a3a3">71% win · 62–79</span></div>
+</section>
+
+<section class="p" aria-label="Findings">
+<h2 style="margin: 0; font-size: 15px">Findings, ranked</h2>
+<div class="row" style="border-top: 0"><span class="chip" style="background: #3f1d1d; color: #fca5a5">DUPLICATE</span><span>pdf: Claude Code reads 2 copies</span></div>
+<div class="row"><span class="chip" style="background: #3f1d1d; color: #fca5a5">DUPLICATE</span><span>docx: Codex reads 2 copies</span></div>
+<div class="row"><span class="chip" style="background: #3a2e0a; color: #fcd34d">FORK</span><span>test-first: 3 variants, 1 unregistered</span></div>
+<a href="#" style="font-size: 13px">All 9 findings</a>
+</section>
+
+<section class="p" aria-label="Tiers">
+<h2 style="margin: 0; font-size: 15px">Tiers</h2>
+<div class="row" style="border-top: 0"><span style="width: 96px">always-on</span><div style="flex: 1; height: 8px; background: #262626; border-radius: 4px"><div style="width: 78%; height: 8px; background: #a5b4fc; border-radius: 4px"></div></div><span class="k">8 · 78% of budget</span></div>
+<div class="row"><span style="width: 96px">core</span><span class="n" style="font-size: 15px">21</span><span class="k" style="margin-left: auto">2 ready to promote</span></div>
+<div class="row"><span style="width: 96px">domain</span><span class="n" style="font-size: 15px">64</span></div>
+<div class="row"><span style="width: 96px">experimental</span><span class="n" style="font-size: 15px">41</span><span class="k" style="margin-left: auto">12 unused 30 days</span></div>
+<div class="row"><span style="width: 96px">vendor</span><span class="n" style="font-size: 15px">8</span><span class="k" style="margin-left: auto">scan: 8 of 8</span></div>
+</section>
+</div>
+
+<section class="p" aria-label="Event log" style="font-family: ui-monospace, 'JetBrains Mono', monospace; font-size: 12px; gap: 6px; color: #a3a3a3">
+<strong style="font-family: system-ui; font-size: 13px; color: #ededed">Event log · what each click did</strong>
+<span>07:31:04 click "Set up eval" (test-first) → opened eval setup, nothing run</span>
+<span>07:29:40 run r-0192 pdf → arm "placebo" 40/60 · arm "without" 36/60</span>
+<span>07:12:02 catalog scan → 142 skills, 211 copies, 9 findings (was 10)</span>
+</section>
+</main>
+
+<aside aria-label="Chat" style="flex: 1 1 300px; max-width: 360px; min-width: 280px; border-left: 1px solid #262626; background: #0f0f0f; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<strong style="font-size: 14px">Ask the hall</strong>
+<div style="align-self: flex-end; background: #1e1b4b; border-radius: 12px 12px 2px 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5; max-width: 88%">Which always-on skills have no proof they help?</div>
+<div style="background: #141414; border: 1px solid #262626; border-radius: 12px 12px 12px 2px; padding: 10px 12px; font-size: 13px; line-height: 1.55; display: flex; flex-direction: column; gap: 8px">
+<span>3 of the 8 always-on skills have no with/without result on the current model:</span>
+<span>· test-first (2,300 tok)<br>· release-notes (1,100 tok)<br>· pre-push (640 tok)</span>
+<span>Together they cost ~4,000 tokens per session. Queue all three?</span>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn" style="min-height: 36px; padding: 8px 12px">Queue 3 evals</button><button class="ghost">Show cost</button></div>
+</div>
+<div style="margin-top: auto; display: flex; gap: 8px; align-items: center; border: 1px solid #8a8a8a; border-radius: 10px; padding: 8px 10px">
+<label for="ask" style="position: absolute; left: -9999px">Ask</label>
+<input id="ask" placeholder="Ask about skills, runs, cost…" style="flex: 1; background: transparent; border: 0; color: #ededed; font: 13px system-ui; min-height: 28px; outline: none">
+<button aria-label="Send" style="background: #818cf8; border: 0; border-radius: 6px; width: 32px; height: 32px; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0a0a0a" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+</div>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

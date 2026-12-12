@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill Hall: set up and run an eval</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0a0a0a}
+a{color:#a5b4fc}a:hover{color:#c7d2fe}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#a3a3a3;text-decoration:none;font-size:14px;min-height:28px}
+.nav:hover{background:#1c1c1c;color:#ededed}
+.p{background:#141414;border:1px solid #262626;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.k{font-size:12px;color:#8a8a8a}
+.n{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
+.chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.row{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 0;border-top:1px solid #262626}
+.btn{background:#818cf8;color:#0a0a0a;border:0;border-radius:8px;padding:10px 14px;font:600 13px system-ui;min-height:40px;cursor:pointer}
+.ghost{background:transparent;color:#ededed;border:1px solid #8a8a8a;border-radius:8px;padding:8px 12px;font:500 13px system-ui;min-height:36px}
+.f{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.opt{display:flex;align-items:center;gap:8px;font-size:13px;min-height:32px}
+.bar{height:8px;background:#262626;border-radius:4px;overflow:hidden}
+</style>
+</helmet>
+<div style="min-height: 1000px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
+<nav aria-label="Skill Hall" style="flex: 1 1 200px; max-width: 232px; min-width: 200px; background: #0f0f0f; border-right: 1px solid #262626; padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><strong style="font-size: 15px">Skill Hall</strong></div>
+<a class="nav" href="Cockpit.dc.html">Cockpit</a>
+<a class="nav" href="Skill.dc.html">Skills <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">142</span></a>
+<a class="nav" href="EvalRun.dc.html" aria-current="page" style="background: #1e1b4b; color: #ededed">Evals <span style="margin-left: auto; font-size: 12px; color: #93c5fd">2 running</span></a>
+<a class="nav" href="Gate.dc.html">Tiers and gates</a>
+<a class="nav" href="#">Usage and cost</a>
+<a class="nav" href="#">Agent tools</a>
+<a class="nav" href="#">Sources</a>
+<a class="nav" href="#">Event log</a>
+<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>config.yaml mirrors this sidebar</div>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; padding: 20px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<a href="Skill.dc.html" style="font-size: 13px; text-decoration: none; color: #a3a3a3">test-first /</a>
+<h1 style="margin: 0; font-size: 22px">New eval</h1>
+<span class="k" style="margin-left: auto">Writes evals/test-first/run.yaml · caliper 0.24.0 pinned</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start">
+<section class="p" aria-label="Setup">
+<div class="f"><span class="k">Question</span>
+<div role="radiogroup" aria-label="Question" style="display: flex; gap: 4px; background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 3px; flex-wrap: wrap">
+<button role="radio" aria-checked="true" style="flex: 1; background: #262626; color: #ededed; border: 0; border-radius: 6px; padding: 8px; font: 600 13px system-ui">Does it help?</button>
+<a role="radio" aria-checked="false" href="Gate.dc.html" style="flex: 1; text-align: center; color: #a3a3a3; text-decoration: none; border-radius: 6px; padding: 8px; font: 500 13px system-ui">Is the new version no worse?</a>
+</div></div>
+<div class="f"><span class="k">Arms</span>
+<div class="opt"><span style="width: 10px; height: 10px; border-radius: 2px; background: #a5b4fc"></span><strong>With</strong><span style="color: #a3a3a3">the library copy (variant A)</span></div>
+<div class="opt"><span style="width: 10px; height: 10px; border-radius: 2px; background: #737373"></span><strong>Without</strong><span style="color: #a3a3a3">caliper --ablate</span></div>
+<div class="opt"><span style="width: 10px; height: 10px; border-radius: 2px; background: #d4d4d4"></span><strong>Placebo</strong><span style="color: #a3a3a3">same name and size, unrelated body</span></div>
+</div>
+<div class="f"><span class="k">Agent tools (2 needed for always-on)</span>
+<label class="opt"><input type="checkbox" checked> Claude Code</label>
+<label class="opt"><input type="checkbox" checked> Codex</label>
+<label class="opt"><input type="checkbox"> Pi</label>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label class="f"><span class="k">Prompts per tool</span><input value="20" style="background: #0f0f0f; color: #ededed; border: 1px solid #8a8a8a; border-radius: 6px; padding: 8px; font: 13px system-ui"><span class="k">from last month's sessions</span></label>
+<label class="f"><span class="k">Repeats k</span><input value="3" style="background: #0f0f0f; color: #ededed; border: 1px solid #8a8a8a; border-radius: 6px; padding: 8px; font: 13px system-ui"><span class="k">noise band, not sample size</span></label>
+</div>
+<label class="f"><span class="k">Judge</span><select style="background: #0f0f0f; color: #ededed; border: 1px solid #8a8a8a; border-radius: 6px; padding: 8px; font: 13px system-ui"><option>Different model from the one under test</option></select><span class="k">Blind, both orders · calibrated on 20 human pairs (agreement 85%)</span></label>
+<div class="row" style="flex-wrap: wrap"><span style="color: #86efac">✓</span><span>Isolation: user_customizations false</span></div>
+<div class="row" style="flex-wrap: wrap; border-top: 0; padding-top: 0"><span style="color: #86efac">✓</span><span>Controls passed: do-nothing skill inside the noise band, answer-key skill wins</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 8px; border-top: 1px solid #262626">
+<span style="font-size: 13px; color: #a3a3a3">Estimate: 360 runs · 240 judged pairs · ~$18 · ~40 min</span>
+<button class="btn" style="margin-left: auto" onClick="{{toggle}}">{{btnLabel}}</button>
+</div>
+</section>
+
+<section class="p" aria-label="Live run" aria-live="polite">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 15px">Run r-0193</h2>
+<sc-if value="{{running}}" hint-placeholder-val="{{ true }}"><span class="chip" style="background: #1e3a5f; color: #93c5fd">● running</span></sc-if>
+<sc-if value="{{idle}}" hint-placeholder-val="{{ false }}"><span class="chip" style="background: #262626; color: #a3a3a3">not started</span></sc-if>
+<span class="k" style="margin-left: auto">{{spent}}</span></div>
+<sc-for list="{{arms}}" as="a" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; font-size: 13px"><strong>{{a.name}}</strong><span style="margin-left: auto; color: #a3a3a3; font-variant-numeric: tabular-nums">{{a.done}} / 120</span></div><div class="bar"><div style="height: 8px; width: {{a.pct}}; background: {{a.color}}"></div></div></div>
+</sc-for>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; font-size: 13px"><strong>Blind judge</strong><span style="margin-left: auto; color: #a3a3a3">{{judged}} / 240 pairs</span></div><div class="bar"><div style="height: 8px; width: {{judgePct}}; background: #a5b4fc"></div></div></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Without arm never loaded test-first (activation check)</span></div>
+<div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; font-family: ui-monospace, monospace; font-size: 12px; color: #a3a3a3; display: flex; flex-direction: column; gap: 4px; min-height: 96px">
+<sc-for list="{{log}}" as="l" hint-placeholder-count="3"><span>{{l}}</span></sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #8a8a8a">The verdict appears only when every pair is judged. Nothing is re-cut after the run.</p>
+<a href="Eval.dc.html" style="font-size: 13px">Open the last finished result</a>
+</section>
+</div>
+</main>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { running: false, t: 0 }; }
+  componentWillUnmount() { clearInterval(this.iv); }
+  tick() { this.setState((s) => ({ t: Math.min(s.t + 3, 120) })); if (this.state.t >= 120) clearInterval(this.iv); }
+  renderVals() {
+    const t = this.state.t, run = this.state.running;
+    const arm = (name, k, color) => { const d = Math.min(120, Math.round(t * k)); return { name, done: d, pct: (d / 120 * 100) + '%', color }; };
+    const judged = Math.max(0, Math.round((t - 30) * 2.6));
+    const j = Math.min(240, judged);
+    const log = t === 0 ? ['Waiting to start. Click Start run.'] : [
+      '07:4' + (t % 10) + ' claude-code prompt ' + (Math.floor(t / 6) + 1) + '/20 · arm with · k ' + (t % 3 + 1),
+      '07:4' + (t % 10) + ' codex prompt ' + (Math.floor(t / 7) + 1) + '/20 · arm placebo',
+      j > 0 ? 'judge pair ' + j + ' · order swapped · agree' : 'judge waits for both arms of a prompt'];
+    return {
+      running: run, idle: !run && t === 0,
+      btnLabel: run ? 'Stop run' : (t > 0 ? 'Resume' : 'Start run'),
+      toggle: () => {
+        if (this.state.running) { clearInterval(this.iv); this.setState({ running: false }); }
+        else { this.iv = setInterval(() => this.tick(), 600); this.setState({ running: true }); }
+      },
+      arms: [arm('With', 1, '#a5b4fc'), arm('Without', 0.9, '#737373'), arm('Placebo', 0.8, '#d4d4d4')],
+      judged: j, judgePct: (j / 240 * 100) + '%',
+      spent: '$' + (t * 0.15).toFixed(2) + ' of ~$18',
+      log
+    };
+  }
+}
+
+</script>
+</body>
+</html>
