@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import signal
@@ -22,7 +23,8 @@ from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Contain
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
-from .server import LOOPBACK, UiServer, start_run_folder
+from .server import LOOPBACK, PASSWORD_MIN, UiServer, password_file, read_password, start_run_folder, \
+    write_password
 from .usage import TOOLS, claude_code_settings, cost_dir, run_hook, state_dir, usage_dir
 
 TRUST_LINE = "Runs on this machine; nothing is uploaded."
@@ -50,13 +52,22 @@ def _parser() -> argparse.ArgumentParser:
 
     ui = sub.add_parser(
         "ui",
-        help="serve a web view of the catalog on 127.0.0.1",
-        description="Build the catalog and serve a read-only web view of it on 127.0.0.1 only, under an address "
-                    "with a fresh random token. To see it from another computer, forward the port over SSH. "
-                    + TRUST_LINE,
+        help="serve a read-only web view of the catalog (127.0.0.1 by default)",
+        description="Build the catalog and serve a read-only web view of it. By default it listens on 127.0.0.1 only, "
+                    "under an address with a fresh random token. With --host it listens on that address instead "
+                    "and asks for a password, set beforehand with `skill-hall ui password`; for HTTPS or access "
+                    "from outside your network, put your own VPN or proxy in front. " + TRUST_LINE,
     )
+    ui.add_argument("action", nargs="?", choices=["password"],
+                    help="password: set the password --host asks for (read twice from the terminal, or once from "
+                         "standard input); only a hash is kept, in $XDG_CONFIG_HOME/skill-hall/ui-password")
     ui.add_argument("--config", metavar="PATH", help=config_help)
-    ui.add_argument("--bind", default=LOOPBACK, help="the address to listen on; only 127.0.0.1 is accepted")
+    ui.add_argument("--host", "--bind", dest="host", default=LOOPBACK,
+                    help="the address to listen on (default 127.0.0.1); any other, such as 0.0.0.0 for every "
+                         "network, needs the password")
+    ui.add_argument("--allow-host", metavar="NAME", action="append", default=[],
+                    help="also accept requests addressed to NAME (the name a proxy or another machine uses for "
+                         "this one); may be given more than once. With --host and no --allow-host, any name passes")
     ui.add_argument("--port", type=int, default=8765, help="the port (default 8765; 0 picks a free one)")
     ui.add_argument("--cache", metavar="DIR", help="a folder for the page's files: each run writes its own folder "
                                                    "there, readable by this user only, and removes it when it stops "
@@ -214,21 +225,60 @@ def _stop(signum, frame) -> None:  # noqa: ARG001 - the signal module's signatur
     raise KeyboardInterrupt
 
 
-def _ui(args: argparse.Namespace) -> int:
-    if args.bind != LOOPBACK:
-        port = args.port or 8765
-        print(f"skill-hall ui: listens on {LOOPBACK} only, never on {args.bind}. To see the page from another computer, "
-              f"forward the port over SSH from that computer:\n  ssh -L {port}:{LOOPBACK}:{port} <this machine>\n"
-              f"then open there the address this command prints.", file=sys.stderr)
+def _config_dir(home: Path) -> Path:
+    return default_config_path(os.environ, home).parent
+
+
+def _ui_password(home: Path) -> int:
+    path = password_file(_config_dir(home))
+    shown = HomeScrubber(home).path(path)
+    try:
+        if sys.stdin.isatty():
+            typed = getpass.getpass("New password for skill-hall ui: ")
+            if getpass.getpass("Again: ") != typed:
+                print("skill-hall ui: the two did not match; nothing was changed", file=sys.stderr)
+                return 2
+        else:
+            typed = sys.stdin.readline().rstrip("\r\n")
+    except (EOFError, KeyboardInterrupt):
+        print("\nskill-hall ui: stopped; nothing was changed", file=sys.stderr)
         return 2
+    if len(typed) < PASSWORD_MIN:
+        print(f"skill-hall ui: use at least {PASSWORD_MIN} characters; nothing was changed", file=sys.stderr)
+        return 2
+    try:
+        write_password(path, typed)
+    except OSError as exc:
+        print(f"skill-hall ui: cannot write {shown}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    print(f"skill-hall ui: kept a hash of it in {shown} (readable by you only). "
+          "`skill-hall ui --host 0.0.0.0` now asks for it.")
+    return 0
+
+
+def _ui(args: argparse.Namespace) -> int:
+    home = _home()
+    if args.action == "password":
+        return _ui_password(home)
     if not 0 <= args.port <= 65535:
         print(f"skill-hall ui: --port {args.port} is not a port number", file=sys.stderr)
         return 2
+    password_hash = None
+    if args.host != LOOPBACK:
+        path = password_file(_config_dir(home))
+        password_hash = read_password(path)
+        if password_hash is None:
+            print(f"skill-hall ui: listening on {args.host} needs a password, and "
+                  f"{HomeScrubber(home).path(path)} holds none. Set one first:\n  skill-hall ui password\n"
+                  f"or leave out --host to stay on {LOOPBACK}.", file=sys.stderr)
+            return 2
     try:
-        server = UiServer(port=args.port)  # listen first: a busy port stops the run before anything is written
+        # listen first: a busy port stops the run before anything is written
+        server = UiServer(port=args.port, host=args.host, password_hash=password_hash,
+                          allow_hosts=tuple(args.allow_host))
     except OSError as exc:
-        print(f"skill-hall ui: cannot listen on {LOOPBACK}:{args.port} ({exc.strerror or exc}); try --port 0",
-              file=sys.stderr)
+        print(f"skill-hall ui: cannot listen on {args.host}:{args.port} ({exc.strerror or exc}); try --port 0 "
+              "or another --host", file=sys.stderr)
         return 2
     signal.signal(signal.SIGTERM, _stop)
     run = None
@@ -254,6 +304,10 @@ def _ui(args: argparse.Namespace) -> int:
         s = catalog["summary"]
         print(f"skill-hall ui: {s['skills']} skills, check {s['check']}")
         print(f"Open {server.url}")
+        if server.network:
+            print(f"Listening on {args.host}: the browser asks for the password (any user name). This is plain "
+                  "HTTP, so the password and the page cross the network unencrypted; beyond a network you trust, "
+                  "reach it through your own VPN or an HTTPS proxy.", file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
