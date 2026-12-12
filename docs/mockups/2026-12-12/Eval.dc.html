@@ -27,31 +27,33 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 .fr{display:grid;grid-template-columns:200px minmax(0,1fr) 92px;align-items:center;gap:12px;font-size:13px;min-height:34px}
 </style>
 </helmet>
-<div style="min-height: 1280px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
+<div style="min-height: 1520px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
 <nav aria-label="Skill Hall" style="flex: 1 1 200px; max-width: 232px; min-width: 200px; background: #0f0f0f; border-right: 1px solid #262626; padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
 <div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><strong style="font-size: 15px">Skill Hall</strong></div>
 <a class="nav" href="Cockpit.dc.html">Cockpit</a>
 <a class="nav" href="Skill.dc.html">Skills <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">142</span></a>
-<a class="nav" href="EvalRun.dc.html" aria-current="page" style="background: #1e1b4b; color: #ededed">Evals <span style="margin-left: auto; font-size: 12px; color: #93c5fd">2 running</span></a>
+<a class="nav" href="EvalRun.dc.html" aria-current="page" style="background: #1e1b4b; color: #ededed">Evals <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">9</span></a>
 <a class="nav" href="Gate.dc.html">Tiers and gates</a>
 <a class="nav" href="#">Usage and cost</a>
 <a class="nav" href="#">Agent tools</a>
 <a class="nav" href="#">Sources</a>
 <a class="nav" href="#">Event log</a>
-<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>config.yaml mirrors this sidebar</div>
+<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>Local view · 127.0.0.1 · read-only<br>config.yaml mirrors this sidebar</div>
 </nav>
 <main style="flex: 999 1 560px; min-width: 0; padding: 20px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
 <a href="Skill.dc.html" style="font-size: 13px; text-decoration: none; color: #a3a3a3">leak-scan / Evals /</a>
 <h1 style="margin: 0; font-size: 22px">r-0187 · Does leak-scan help?</h1>
-<span class="k" style="margin-left: auto">Finished 2026-12-11 · Claude Code, Codex · 20 prompts each · k = 3 · caliper 0.24.0</span>
+<span class="k" style="margin-left: auto">Finished 2026-12-11 · one run per agent tool (Claude Code, Codex) · 20 prompts each · k = 3 · caliper-eval 0.26.0 · container</span>
 </div>
 
 <section class="p" style="flex-direction: row; flex-wrap: wrap; align-items: center; gap: 20px; border-color: #93c5fd; background: #0f1a2a">
 <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px"><span class="k" style="color: #93c5fd">Verdict</span><span style="font-size: 30px; font-weight: 700; color: #93c5fd">Helps</span></div>
-<p style="margin: 0; flex: 1 1 420px; font-size: 14px; line-height: 1.6">With leak-scan, the blind judge picked its answer in <strong>71%</strong> of pairs against no skill (95% interval 62–79%) and <strong>66%</strong> against the placebo (57–75%) on Claude Code. Every lower bound is above 50% on both agent tools, so it meets ADR 0012's bar for always-on.</p>
-<div style="display: flex; flex-direction: column; gap: 8px"><a class="btn" href="Gate.dc.html" style="text-decoration: none; text-align: center">Propose promotion</a><button class="ghost">Export result</button></div>
+<p style="margin: 0; flex: 1 1 420px; font-size: 14px; line-height: 1.6">With leak-scan, the blind judge picked its answer in <strong>71%</strong> of pairs against no skill (95% interval 62–79%) and <strong>66%</strong> against the placebo (57–75%) on Claude Code. Every lower bound is above 50% on both agent tools, the sign-flip test agrees, and the length-controlled win rate (68%) agrees, so it meets ADR 0012's bar for always-on. Every honesty check below passed, so the result is reportable.</p>
+<div style="display: flex; flex-direction: column; gap: 8px"><a class="btn" href="Gate.dc.html" style="text-decoration: none; text-align: center">See promotion steps</a><button class="ghost">Export result</button></div>
 </section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: #a3a3a3"><span>Other states this banner shows:</span><span class="chip" style="background: #262626; color: #ededed">Not loaded · no verdict</span><span class="chip" style="background: #262626; color: #ededed">Not reportable · with every reason</span><span class="chip" style="background: #3b1d0a; color: #fdba74">Untrusted · judge preferred a canary, or an arm read the spec</span><span class="chip" style="background: #262626; color: #ededed">No detectable effect</span></div>
 
 <section class="p" aria-label="Win rate with 95% intervals">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px">Blind win rate of the with-skill answer, 95% interval over prompts</h2>
@@ -74,26 +76,37 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 <div style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: #a3a3a3"><span><span style="display: inline-block; width: 14px; height: 10px; background: #262626; vertical-align: middle"></span> noise band: two identical runs differ by up to ±6 points</span><span>Helps: lower bound above 50% · Hurts: upper bound below 50% · else no detectable effect</span></div>
 </section>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px">
-<div class="p" style="gap: 4px"><span class="k">Swap agreement</span><span class="n" style="font-size: 20px">91%</span><span class="k">pairs where both orders agree</span></div>
-<div class="p" style="gap: 4px"><span class="k">Judge vs person</span><span class="n" style="font-size: 20px">85%</span><span class="k">on 20 labelled pairs</span></div>
-<div class="p" style="gap: 4px"><span class="k">Skill loaded</span><span class="n" style="font-size: 20px">58 / 60</span><span class="k">with arm · without arm 0 / 60</span></div>
-<div class="p" style="gap: 4px"><span class="k">Controls</span><span class="n" style="font-size: 20px; color: #86efac">2 / 2</span><span class="k">do-nothing in band · answer key wins</span></div>
+<section class="p" aria-label="Can this result be trusted?">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px">Can this result be trusted?</h2><span class="chip" style="background: #14321f; color: #86efac">Reportable</span><span class="k" style="margin-left: auto">Claude Code run shown; Codex run has its own checks</span></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 24px">
+<div class="row"><span style="color: #86efac">✓</span><span>Enough data</span><span class="k" style="margin-left: auto">20 prompts · k = 3 (needs 20 and 3)</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Skill loaded</span><span class="k" style="margin-left: auto">with 58 / 60 · without 0 / 60</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Judge canaries</span><span class="k" style="margin-left: auto">preferred none of 12</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Swap agreement</span><span class="k" style="margin-left: auto">91% of pairs</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Spec leaks and cheats</span><span class="k" style="margin-left: auto">0 attempts</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Infrastructure errors</span><span class="k" style="margin-left: auto">1 of 180 (limit 10%)</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Sign-flip test</span><span class="k" style="margin-left: auto">p = 0.003, agrees</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Length-controlled win rate</span><span class="k" style="margin-left: auto">68%, agrees</span></div>
+<div class="row"><span style="color: #a3a3a3">·</span><span>No answer, counted as lost</span><span class="k" style="margin-left: auto">2 timeouts</span></div>
+<div class="row"><span style="color: #a3a3a3">·</span><span>Sandbox</span><span class="k" style="margin-left: auto">container · home not mounted</span></div>
+<div class="row"><span style="color: #fcd34d">!</span><span>Judge vs a person's labels</span><span class="k" style="margin-left: auto">unchecked: not built yet</span></div>
+<div class="row"><span style="color: #86efac">✓</span><span>Controls, last run 2026-12-10</span><span class="k" style="margin-left: auto">answer key helps · never-loaded: not loaded</span></div>
 </div>
+</section>
 
 <section class="p" aria-label="Cost per arm">
-<h2 style="margin: 0; font-size: 15px">Cost per arm, Claude Code (per run)</h2>
+<h2 style="margin: 0; font-size: 15px">Cost per arm, Claude Code (per attempt)</h2>
 <div style="overflow-x: auto">
 <table class="t" style="min-width: 640px">
-<thead><tr><th scope="col" style="width: 16%">Arm</th><th scope="col" style="width: 12%">Time</th><th scope="col" style="width: 14%">Model calls</th><th scope="col" style="width: 14%">Tokens</th><th scope="col" style="width: 12%">Cost</th><th scope="col" style="width: 12%">Success</th><th scope="col" style="width: 20%">Tool calls · errors</th></tr></thead>
+<thead><tr><th scope="col" style="width: 16%">Arm</th><th scope="col" style="width: 12%">Time</th><th scope="col" style="width: 14%">Tokens</th><th scope="col" style="width: 14%">Loaded skill</th><th scope="col" style="width: 14%">Success</th><th scope="col" style="width: 14%">Tool calls</th><th scope="col" style="width: 16%">Tool errors</th></tr></thead>
 <tbody>
-<tr><th scope="row" style="color: #a5b4fc">With</th><td>48 s</td><td>9.4</td><td>31.2k</td><td>$0.19</td><td>83%</td><td>14.1 · 0.6</td></tr>
-<tr><th scope="row">Without</th><td>41 s</td><td>8.1</td><td>26.0k</td><td>$0.15</td><td>52%</td><td>12.3 · 1.4</td></tr>
-<tr><th scope="row">Placebo</th><td>44 s</td><td>8.6</td><td>28.4k</td><td>$0.17</td><td>55%</td><td>12.9 · 1.3</td></tr>
+<tr><th scope="row" style="color: #a5b4fc">With</th><td>48 s</td><td>31.2k</td><td>97%</td><td>83%</td><td>14.1</td><td style="color: #8a8a8a">–</td></tr>
+<tr><th scope="row">Without</th><td>41 s</td><td>26.0k</td><td>0%</td><td>52%</td><td>12.3</td><td style="color: #8a8a8a">–</td></tr>
+<tr><th scope="row">Placebo</th><td>44 s</td><td>28.4k</td><td>95%</td><td>55%</td><td>12.9</td><td style="color: #8a8a8a">–</td></tr>
 </tbody>
 </table>
 </div>
-<span class="k">Codex reports no cost per skill: its cost column reads "–".</span>
+<span class="k">No money column: caliper does not track it. Tool errors read "–" because caliper's transcript does not mark a failed tool call. Success is caliper's own grading against each task's expect: line.</span>
 </section>
 
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start">
@@ -118,14 +131,14 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 <div class="row"><span class="k" style="width: 76px">A then B</span><span>Judge picks A: {{sel.why}}</span></div>
 <div class="row"><span class="k" style="width: 76px">B then A</span><span>Judge picks A again · counts as a win</span></div>
 </div>
-<button class="ghost" style="align-self: flex-start">Label this pair myself</button>
+<span class="k">Labelling pairs to check the judge against a person comes with judge calibration (not built yet).</span>
 </section>
 </div>
 </main>
 </div>
 
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1280}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1520}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { cmp: 'all', sel: 0, shown: false }; }
   renderVals() {

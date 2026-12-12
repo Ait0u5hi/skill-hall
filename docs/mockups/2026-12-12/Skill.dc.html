@@ -27,13 +27,13 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 <div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><strong style="font-size: 15px">Skill Hall</strong></div>
 <a class="nav" href="Cockpit.dc.html">Cockpit</a>
 <a class="nav" href="Skill.dc.html" aria-current="page" style="background: #1e1b4b; color: #ededed">Skills <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">142</span></a>
-<a class="nav" href="EvalRun.dc.html">Evals <span style="margin-left: auto; font-size: 12px; color: #93c5fd">2 running</span></a>
+<a class="nav" href="EvalRun.dc.html">Evals <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">9</span></a>
 <a class="nav" href="Gate.dc.html">Tiers and gates</a>
 <a class="nav" href="#">Usage and cost</a>
 <a class="nav" href="#">Agent tools</a>
 <a class="nav" href="#">Sources</a>
 <a class="nav" href="#">Event log</a>
-<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>config.yaml mirrors this sidebar</div>
+<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>Local view · 127.0.0.1 · read-only<br>config.yaml mirrors this sidebar</div>
 </nav>
 <main style="flex: 999 1 520px; min-width: 0; padding: 20px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
@@ -45,7 +45,7 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 </div>
 <p style="margin: 0; color: #a3a3a3; font-size: 14px; line-height: 1.5; max-width: 720px">Write the failing test first; close with what was measured and what was assumed.</p>
 <div role="tablist" aria-label="Skill views" style="display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #262626">
-<button role="tab" aria-selected="true" style="background: transparent; color: #ededed; border: 0; border-bottom: 2px solid #818cf8; padding: 10px 12px; font: 600 13px system-ui">Chat</button>
+<button role="tab" aria-selected="true" style="background: transparent; color: #ededed; border: 0; border-bottom: 2px solid #818cf8; padding: 10px 12px; font: 600 13px system-ui">Overview</button>
 <button role="tab" style="background: transparent; color: #a3a3a3; border: 0; padding: 10px 12px; font: 500 13px system-ui">SKILL.md</button>
 <button role="tab" style="background: transparent; color: #a3a3a3; border: 0; padding: 10px 12px; font: 500 13px system-ui">Copies and diffs</button>
 <a role="tab" href="Eval.dc.html" style="color: #a3a3a3; text-decoration: none; padding: 10px 12px; font: 500 13px system-ui">Evals</a>
@@ -53,28 +53,24 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 </div>
 
 <div style="display: flex; flex-direction: column; gap: 14px; max-width: 760px">
-<div style="align-self: flex-end; background: #1e1b4b; border-radius: 12px 12px 2px 12px; padding: 10px 14px; font-size: 14px; line-height: 1.5; max-width: 80%">Is this worth keeping always-on?</div>
-<div style="background: #141414; border: 1px solid #262626; border-radius: 12px 12px 12px 2px; padding: 14px; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px">Is this worth keeping always-on?</h2>
+<div style="background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 14px; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px">
 <span>It is used a lot, but use is not proof it helps.</span>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px">
 <div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px"><div class="k">Runs, 30 days</div><div class="n" style="font-size: 18px">214</div><div class="k">88% chosen by agent</div></div>
 <div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px"><div class="k">Weeks used</div><div class="n" style="font-size: 18px">5 of 5</div><div class="k">7 projects</div></div>
 <div style="background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px"><div class="k">Context cost</div><div class="n" style="font-size: 18px">~2,300 tok</div><div class="k">every session</div></div>
 </div>
-<span>To stay always-on, ADR 0012 needs a with/without result showing benefit on at least two agent tools. I suggest Claude Code and Codex, 20 prompts each from last month's sessions, k = 3.</span>
-<div style="display: flex; gap: 8px; flex-wrap: wrap"><a class="btn" href="EvalRun.dc.html" style="text-decoration: none">Set up this eval</a><button class="ghost">Pick prompts myself</button></div>
+<span>To stay always-on, ADR 0012 needs a with/without result showing benefit on at least two agent tools. Suggested: Claude Code and Codex, 20 prompts each from last month's sessions, k = 3. Codex needs its own spec.</span>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><a class="btn" href="EvalRun.dc.html" style="text-decoration: none">Set up this eval</a><a class="ghost" href="EvalRun.dc.html" style="text-decoration: none">Pick prompts myself</a></div>
 </div>
-<div style="align-self: flex-end; background: #1e1b4b; border-radius: 12px 12px 2px 12px; padding: 10px 14px; font-size: 14px; line-height: 1.5; max-width: 80%">Why are there 3 variants?</div>
-<div style="background: #141414; border: 1px solid #262626; border-radius: 12px 12px 12px 2px; padding: 14px; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 15px">Why are there 3 variants?</h2>
+<div style="background: #141414; border: 1px solid #262626; border-radius: 10px; padding: 14px; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 8px">
 <span>The library copy is the reference. Codex reads an older copy (−14 lines, no closeout section). A project folder holds a third copy with one extra rule that is not registered as a fork.</span>
 <div style="font-family: ui-monospace, monospace; font-size: 12px; background: #0f0f0f; border: 1px solid #262626; border-radius: 8px; padding: 10px; line-height: 1.6"><div style="color: #8a8a8a">@@ ~/proj/.claude/skills/test-first/SKILL.md @@</div><div style="color: #86efac">+ Never mark a criterion met from a log line alone.</div></div>
 </div>
 </div>
-<div style="margin-top: auto; max-width: 760px; display: flex; gap: 8px; align-items: center; border: 1px solid #8a8a8a; border-radius: 10px; padding: 8px 10px">
-<label for="q" style="position: absolute; left: -9999px">Message</label>
-<input id="q" placeholder="Ask about test-first…" style="flex: 1; background: transparent; border: 0; color: #ededed; font: 14px system-ui; min-height: 30px; outline: none">
-<button aria-label="Send" style="background: #818cf8; border: 0; border-radius: 6px; width: 34px; height: 34px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0a0a0a" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-</div>
+
 </main>
 
 <aside aria-label="Scorecard" style="flex: 1 1 320px; max-width: 380px; min-width: 280px; border-left: 1px solid #262626; background: #0f0f0f; padding: 20px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
@@ -92,7 +88,7 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 <h2 style="margin: 0; font-size: 14px">Copies</h2>
 <div style="background: #141414; border: 1px solid #262626; border-radius: 8px; padding: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 4px"><div style="display: flex"><strong>A · reference</strong><span class="k" style="margin-left: auto">2 copies</span></div><span class="k">library/core/test-first · Claude Code, Pi</span></div>
 <div style="background: #141414; border: 1px solid #262626; border-radius: 8px; padding: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 4px"><div style="display: flex"><strong>B · registered fork</strong><span class="k" style="margin-left: auto">−14 lines</span></div><span class="k">~/.codex/skills · Codex</span></div>
-<div style="background: #141414; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 4px"><div style="display: flex"><strong>C · unregistered fork</strong><span class="k" style="margin-left: auto">+1 line</span></div><span class="k">~/proj/.claude/skills · Claude Code</span><div style="display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap"><button class="ghost" style="min-height: 32px; padding: 6px 10px">Register</button><button class="ghost" style="min-height: 32px; padding: 6px 10px">Fold into A</button></div></div>
+<div style="background: #141414; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 4px"><div style="display: flex"><strong>C · unregistered fork</strong><span class="k" style="margin-left: auto">+1 line</span></div><span class="k">~/proj/.claude/skills · Claude Code</span><span class="k" style="margin-top: 6px">Register it or fold it into A in the library; the hall only reads.</span></div>
 </section>
 <section style="display: flex; flex-direction: column; gap: 6px">
 <h2 style="margin: 0; font-size: 14px">Size</h2>

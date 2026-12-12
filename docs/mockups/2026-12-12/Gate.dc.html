@@ -27,30 +27,52 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 .ck{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;padding:8px 0;border-top:1px solid #262626}
 </style>
 </helmet>
-<div style="min-height: 1000px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
+<div style="min-height: 1300px; background: #0a0a0a; color: #ededed; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; flex-wrap: wrap">
 <nav aria-label="Skill Hall" style="flex: 1 1 200px; max-width: 232px; min-width: 200px; background: #0f0f0f; border-right: 1px solid #262626; padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
 <div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><strong style="font-size: 15px">Skill Hall</strong></div>
 <a class="nav" href="Cockpit.dc.html">Cockpit</a>
 <a class="nav" href="Skill.dc.html">Skills <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">142</span></a>
-<a class="nav" href="EvalRun.dc.html">Evals <span style="margin-left: auto; font-size: 12px; color: #93c5fd">2 running</span></a>
+<a class="nav" href="EvalRun.dc.html">Evals <span style="margin-left: auto; font-size: 12px; color: #8a8a8a">9</span></a>
 <a class="nav" href="Gate.dc.html" aria-current="page" style="background: #1e1b4b; color: #ededed">Tiers and gates</a>
 <a class="nav" href="#">Usage and cost</a>
 <a class="nav" href="#">Agent tools</a>
 <a class="nav" href="#">Sources</a>
 <a class="nav" href="#">Event log</a>
-<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>config.yaml mirrors this sidebar</div>
+<div style="margin-top: auto; padding: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.5">Scanned 07:12 · library @ a41c9e2<br>Local view · 127.0.0.1 · read-only<br>config.yaml mirrors this sidebar</div>
 </nav>
 <main style="flex: 999 1 560px; min-width: 0; padding: 20px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
 <a href="Cockpit.dc.html" style="font-size: 13px; text-decoration: none; color: #a3a3a3">Tiers and gates /</a>
-<h1 style="margin: 0; font-size: 22px">design-review v3 against v2</h1>
-<span class="k" style="margin-left: auto">Codex · same spec, engine and judge · k = 1</span>
+<h1 style="margin: 0; font-size: 22px">design-review: candidate against the version in use</h1>
+<span class="k" style="margin-left: auto">Codex · same spec, engine and judge · k = 3 · try 2 of 3 on this spec</span>
 </div>
 
 <section class="p" style="flex-direction: row; flex-wrap: wrap; align-items: center; gap: 20px; border-color: #fdba74; background: #1f1408">
 <div style="display: flex; flex-direction: column; gap: 6px"><span class="k" style="color: #fdba74">Gate</span><span style="font-size: 28px; font-weight: 700; color: #fdba74">Rejected</span></div>
-<p style="margin: 0; flex: 1 1 420px; font-size: 14px; line-height: 1.6">One protected prompt passes on v2 and fails on v3, and a protected regression rejects a new version whatever else it wins. Held-out prompts show no detectable gain (52%, 41–63%).</p>
+<p style="margin: 0; flex: 1 1 420px; font-size: 14px; line-height: 1.6">P2 passed on every attempt with the version in use and failed on every attempt with the candidate. A protected regression rejects a candidate whatever else it wins. The judge also saw no detectable gain (52%, 41–63%).</p>
 <button class="ghost">Open the failing pair</button>
+</section>
+
+<div class="p" style="flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 16px">
+<span style="font-size: 13px"><span class="k">Proposed by</span> SkillOpt, 2026-12-11</span>
+<span style="font-size: 13px"><span class="k">Decided by</span> skill-hall eval --candidate</span>
+<span class="k" style="flex: 1 1 320px">Improvers only propose a new SKILL.md. This gate is the only thing that accepts one.</span>
+</div>
+
+<section class="p" aria-label="Gate checks">
+<h2 style="margin: 0; font-size: 15px">What the gate checked</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 24px">
+<div class="ck"><span style="color: #fdba74">✗</span><span>Protected regressions: 1 (P2)</span></div>
+<div class="ck"><span style="color: #fdba74">✗</span><span>Pass rate change −8 pts, lower bound −21 (needs above −10)</span></div>
+<div class="ck"><span style="color: #a3a3a3">·</span><span>Judge gain 52%, 41–63%: no detectable gain</span></div>
+<div class="ck"><span style="color: #86efac">✓</span><span>Both versions loaded the skill</span></div>
+<div class="ck"><span style="color: #86efac">✓</span><span>Judge canaries: preferred none of 12</span></div>
+<div class="ck"><span style="color: #86efac">✓</span><span>Spec leaks and cheats: 0</span></div>
+<div class="ck"><span style="color: #86efac">✓</span><span>Infrastructure errors 0% (limit 10%)</span></div>
+<div class="ck"><span style="color: #a3a3a3">·</span><span>Cost 1.3× the version in use (flag above 2×)</span></div>
+<div class="ck"><span style="color: #a3a3a3">·</span><span>Held-out spec: not needed until try 4 · 0 of 10 uses</span></div>
+<div class="ck"><span style="color: #a3a3a3">·</span><span>Candidate folder hash 9f3c…e21 · container</span></div>
+</div>
 </section>
 
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start">
@@ -58,17 +80,17 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 <h2 style="margin: 0; font-size: 15px">Protected prompts</h2>
 <div style="overflow-x: auto">
 <table class="t" style="min-width: 360px">
-<thead><tr><th scope="col" style="width: 12%">#</th><th scope="col" style="width: 52%">Prompt</th><th scope="col" style="width: 18%">v2</th><th scope="col" style="width: 18%">v3</th></tr></thead>
+<thead><tr><th scope="col" style="width: 10%">#</th><th scope="col" style="width: 46%">Prompt</th><th scope="col" style="width: 22%">In use</th><th scope="col" style="width: 22%">Candidate</th></tr></thead>
 <tbody>
-<tr><th scope="row" style="color: #8a8a8a">P1</th><td>Review a card with a literal colour</td><td style="color: #86efac">pass</td><td style="color: #86efac">pass</td></tr>
-<tr><th scope="row" style="color: #8a8a8a">P2</th><td>Flag a script inside a template</td><td style="color: #86efac">pass</td><td style="color: #fdba74; font-weight: 600">fail</td></tr>
-<tr><th scope="row" style="color: #8a8a8a">P3</th><td>Check contrast on a muted label</td><td style="color: #86efac">pass</td><td style="color: #86efac">pass</td></tr>
-<tr><th scope="row" style="color: #8a8a8a">P4</th><td>Refuse a truncated canvas pull</td><td style="color: #86efac">pass</td><td style="color: #86efac">pass</td></tr>
-<tr><th scope="row" style="color: #8a8a8a">P5–P8</th><td>4 more</td><td style="color: #86efac">4 pass</td><td style="color: #86efac">4 pass</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P1</th><td>Review a card with a literal colour</td><td style="color: #86efac">3 / 3</td><td style="color: #86efac">3 / 3</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P2</th><td>Flag a script inside a template</td><td style="color: #86efac">3 / 3</td><td style="color: #fdba74; font-weight: 600">0 / 3</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P3</th><td>Check contrast on a muted label</td><td style="color: #86efac">3 / 3</td><td style="color: #a3a3a3">2 / 3</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P4</th><td>Refuse a truncated canvas pull</td><td style="color: #86efac">3 / 3</td><td style="color: #86efac">3 / 3</td></tr>
+<tr><th scope="row" style="color: #8a8a8a">P5–P8</th><td>4 more</td><td style="color: #86efac">all 3 / 3</td><td style="color: #86efac">all 3 / 3</td></tr>
 </tbody>
 </table>
 </div>
-<span class="k">Prompts and judge pinned in evals/design-review/ before v3 was written (frozen-evaluator rule).</span>
+<span class="k">Rejects only when the version in use passed every attempt and the candidate failed every attempt (P3 is noise, not a regression). Prompts and judge pinned in evals/design-review/ before the candidate was written (frozen-evaluator rule).</span>
 </section>
 
 <section class="p" aria-label="Promotion">
@@ -77,8 +99,8 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 <div class="ck"><span style="color: #86efac">✓</span><span>Eval rows landed in an earlier change (a41c9e2)</span></div>
 <div class="ck"><span style="color: #fcd34d">!</span><span>Always-on budget: 78% used; leak-scan adds 9% → 87%</span></div>
 <div class="ck"><span style="color: #8a8a8a">○</span><span>Maintainer's decision</span></div>
-<div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px"><button class="btn">Open promotion change</button><button class="ghost">Not now</button></div>
-<span class="k">The change moves the folder and edits only SKILL.md; it is a branch for you to review, never merged by the hall.</span>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px"><button class="btn">Copy promotion steps</button></div>
+<span class="k">You make the change in the library: move the folder and edit only SKILL.md, on a branch you review. The hall shows the steps; it never writes files or merges.</span>
 </section>
 </div>
 
@@ -96,7 +118,7 @@ a{color:#a5b4fc}a:hover{color:#c7d2fe}
 </div>
 
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
 class Component extends DCLogic {
 renderVals() { return {}; }
 }

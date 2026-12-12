@@ -1,14 +1,1 @@
-{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-12T07:45:00Z"},"title":"Skill Hall screens","launch":{"view":"canvas"},"pages":[],
-"boards":{
-"Main.dc.html":{"x":0,"y":0,"w":1440,"h":1180,"title":"0 · Survey and screen map","expand":"fill"},
-"Cockpit.dc.html":{"x":1520,"y":0,"w":1440,"h":980,"title":"1 · Cockpit","expand":"fill"},
-"Skill.dc.html":{"x":3040,"y":0,"w":1440,"h":980,"title":"2 · Skill opens as chat","expand":"fill"},
-"EvalRun.dc.html":{"x":0,"y":1300,"w":1440,"h":1000,"title":"3 · Eval: set up and run","expand":"fill","is_interactive":true},
-"Eval.dc.html":{"x":1520,"y":1300,"w":1440,"h":1280,"title":"4 · Eval: result","expand":"fill","is_interactive":true},
-"Gate.dc.html":{"x":3040,"y":1300,"w":1440,"h":1000,"title":"5 · New-version gate and promotion","expand":"fill"},
-"Phone.dc.html":{"x":4560,"y":1300,"w":390,"h":844,"title":"6 · Eval result on a phone"}
-},
-"order":["Main.dc.html","Cockpit.dc.html","Skill.dc.html","EvalRun.dc.html","Eval.dc.html","Gate.dc.html","Phone.dc.html"],
-"notes":{"t1":{"x":0,"y":-300,"text":"Skill Hall: cockpit, catalog, eval","kind":"title1","maxW":4950},
-"s1":{"x":4560,"y":0,"w":360,"text":"Look: skill-hall's own ADR 0009 dark values (neutral greys, one indigo accent). Verdict colours: blue = helps, orange = hurts, grey = no detectable effect (blue/orange so colour-blind readers can tell them apart). All numbers are sample data.","fill":"gray"}},
-"designSystems":[]}
+{"v": 3, "createdOnFiles": {"v": 1, "at": "2026-12-12T07:45:00Z"}, "title": "Skill Hall screens", "launch": {"view": "canvas"}, "pages": [], "boards": {"Main.dc.html": {"x": 0, "y": 0, "w": 1440, "h": 1180, "title": "0 · Survey and screen map", "expand": "fill"}, "Cockpit.dc.html": {"x": 1520, "y": 0, "w": 1440, "h": 980, "title": "1 · Cockpit", "expand": "fill"}, "Skill.dc.html": {"x": 3040, "y": 0, "w": 1440, "h": 980, "title": "2 · Skill opens as chat", "expand": "fill"}, "EvalRun.dc.html": {"x": 0, "y": 1300, "w": 1440, "h": 1000, "title": "3 · Eval: set up and run", "expand": "fill", "is_interactive": true}, "Eval.dc.html": {"x": 1520, "y": 1300, "w": 1440, "h": 1520, "title": "4 · Eval: result", "expand": "fill", "is_interactive": true}, "Gate.dc.html": {"x": 3040, "y": 1300, "w": 1440, "h": 1300, "title": "5 · New-version gate and promotion", "expand": "fill"}, "Phone.dc.html": {"x": 4560, "y": 1300, "w": 390, "h": 844, "title": "6 · Later, not v1: eval result on a phone"}}, "order": ["Main.dc.html", "Cockpit.dc.html", "Skill.dc.html", "EvalRun.dc.html", "Eval.dc.html", "Gate.dc.html", "Phone.dc.html"], "notes": {"t1": {"x": 0, "y": -300, "text": "Skill Hall: cockpit, catalog, eval", "kind": "title1", "maxW": 4950}, "s1": {"x": 4560, "y": 0, "w": 360, "text": "Look: skill-hall's own ADR 0009 dark values (neutral greys, one indigo accent). Verdict colours: blue = helps, orange = hurts, grey = no detectable effect (blue/orange so colour-blind readers can tell them apart). All numbers are sample data. Revised 2026-12-12 against the real eval and scorecard: local and read-only (127.0.0.1), buttons copy CLI commands, trust checks shown, no money per arm.", "fill": "gray"}}, "designSystems": []}

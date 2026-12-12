@@ -17,3 +17,11 @@ number in these screens is sample data.
 
 Colours follow ADR 0009's dark values. Verdicts use blue for helps and orange for hurts, so they
 differ for colour-blind readers too.
+
+## Source
+
+These files are a pinned copy. The canonical canvas lives in the design-workbench repo
+(`systems/skill-hall/canvases/0d26689a/`); `DESIGN-SOURCE` holds that repo's commit, its date and a
+sha256 per file of this copy. The copy differs from the canonical one only in sample names, made
+generic for this public repo. To refresh: copy the canvas files again, redo the renames, and rewrite
+`DESIGN-SOURCE`.
