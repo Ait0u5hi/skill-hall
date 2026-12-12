@@ -45,11 +45,15 @@ skill-hall catalog --check   # exit 1 on a DUPLICATE or an unregistered FORK
   every field of `catalog.json`.
 - [docs/config.example.yaml](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/config.example.yaml): a configuration to start from.
 
-`skill-hall ui` shows the same catalog as a web page on 127.0.0.1: an overview with the one next
-step, a searchable list, a page per skill with its copies, diffs between them and its SKILL.md
-text, the agent tools and the sources. A switch narrows every view to one agent tool. Usage,
-with/without results, cost per call, lint and scan show as "not measured yet" until the parts
-that measure them are built. `skill-hall site --out DIR` writes the same page as static files.
+`skill-hall ui` shows the same catalog as a web page on 127.0.0.1: a cockpit with the one next
+step, how many skills help, hurt or were never measured, the latest eval results and the tiers; a
+searchable list; a page per skill with its copies, diffs between them, its SKILL.md text and its
+measures; the agent tools and the sources. Evals lists every `skill-hall eval` record and opens
+each one: the verdict, the win rate with its interval and noise band, the checks behind it, cost
+per arm and per-prompt scores, or a new version's decision with the gate's checks. A form builds
+an eval command to copy; the page itself only reads. A switch narrows every view to one agent
+tool. A value nothing measured shows as "-", "not measured yet" or "unchecked", never as zero.
+`skill-hall site --out DIR` writes the same page as static files, without usage or eval results.
 
 ```
 skill-hall ui                  # prints the address to open, with this run's token
