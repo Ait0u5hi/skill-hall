@@ -185,7 +185,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
     p = w.page
     try:
         w.go(base + "#/")
-        r.check(h1(w) == "Overview", f"{label}: the overview opens")
+        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens")
         shown = {k: count(w, k) for k in ("skills", "copies", "duplicates", "forks", "parse", "unreadable")}
         want = {"skills": s["skills"], "copies": s["instances"], "duplicates": s["findings"]["DUPLICATE"],
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
@@ -206,8 +206,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 f"{label}: the skill page has copies and files")
         measures = p.locator(".measures tbody tr")
         cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
-        r.check([c[0] for c in cells] == ["Usage", "With/without", "Cost per call", "Lint", "Scan"]
-                and all(c[1] == "not measured yet" for c in cells), f"{label}: the measures panel", str(cells))
+        r.check([c[0] for c in cells] == ["Usage", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
+                and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
         r.check(p.locator("span.badge.reference").count() == 1, f"{label}: the reference variant is marked")
         r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
 
@@ -330,7 +330,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources"]
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:
