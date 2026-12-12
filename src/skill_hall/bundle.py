@@ -44,7 +44,7 @@ from .scan import LARGE_FILE_BYTES, body_of, file_set, variant_of
 
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
-WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "icon.svg")
+WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "icon.svg")
 TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
 DIFF_READ_CAP = 256 * 1024  # a file larger than this is compared by size, not by lines
 DIFF_LINES_CAP = 4000  # lines of one fork's diff
@@ -317,7 +317,8 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     extra = {"measures": measures} if measures is not None else {}
     write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
                                 "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
-                                                         "files": FILES_CAP}, **extra}))
+                                                         "files": FILES_CAP},
+                                "commands": {"evaluate": ["skill-hall", "eval"]}, **extra}))
     for name in WEB_FILES:
         data = (WEB / name).read_bytes()
         if name == "index.html":

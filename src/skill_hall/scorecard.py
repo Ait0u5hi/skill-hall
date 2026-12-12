@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__
-from .evaluate import cell_text, latest_records, records_for, version_cell
+from .evaluate import all_records, cell_text, latest_records, records_for, ui_record, version_cell
 from .output import _cell
 from .usage import COST_SCHEMA, SCHEMA, cost_dir, iso, read_events, usage_dir, within
 
@@ -170,20 +170,22 @@ UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
 
 def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None = None) -> dict:
     """What the local web view shows under each skill's Measures: the scorecard's numbers for the last `days`, the
-    latest with/without verdict and the latest new-version decision. Numbers, dates, verdicts and names only: no
-    path, prompt, answer or spec name."""
+    latest with/without verdict and the latest new-version decision, and the eval records themselves (ui_record), newest
+    first. Numbers, dates, verdicts and names only: no path, prompt, answer or spec name."""
     card = scorecard_from_state(catalog, state, days, now)
     versions = latest_records(state, kind="new-version")
     skills = {}
     for row in card["skills"]:
         cost = row["cost"] or {}
         skills[row["name"]] = {
-            "runs": row["runs"], "sessions": row["sessions"], "last_used": row["last_used"],
+            "runs": row["runs"], "invoked_by": row["invoked_by"], "sessions": row["sessions"],
+            "projects": row["projects"], "weeks_used": row["weeks_used"], "last_used": row["last_used"],
             "cost_usd": cost.get("cost_usd"), "cost_per_run_usd": cost.get("cost_per_run_usd"),
             "with_without": row["with_without"], "new_version": version_cell(versions.get(row["name"])),
         }
     return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
-            "sources": card["sources"], "skills": skills}
+            "sources": card["sources"], "skills": skills,
+            "evals": [ui_record(stem, rec) for stem, rec in all_records(state)]}
 
 
 # Output.
