@@ -30,5 +30,23 @@ PyPI trusts the workflow through trusted publishing, so no PyPI token is kept an
 4. Approve the `pypi` deployment if the environment asks for it, then check
    https://pypi.org/project/skill-hall/ and `pipx install skill-hall` on a clean machine.
 
+## Checking where a release came from
+
+The release workflow signs two attestations for the wheel and the sdist it built, using GitHub's
+artifact attestations: SLSA build provenance (which workflow run, commit and tag built the file)
+and an SBOM. The SBOM, `sbom.cdx.json` (CycloneDX JSON), lists the packages in the fresh
+environment `make dist-check` installs the wheel into, which is what a user gets. It is kept as the
+`sbom` artifact of the workflow run.
+
+To check a file you downloaded, with the GitHub CLI:
+
+```
+gh attestation verify skill_hall-0.1.0-py3-none-any.whl --repo Ait0u5hi/skill-hall
+gh attestation verify skill_hall-0.1.0-py3-none-any.whl --repo Ait0u5hi/skill-hall \
+    --predicate-type https://cyclonedx.org/bom
+```
+
+The first checks the build provenance; the second checks the SBOM attestation.
+
 A version on PyPI cannot be uploaded twice. If a release is wrong, fix it and release the next
 patch version; yank the bad one on PyPI if it should not be installed.
