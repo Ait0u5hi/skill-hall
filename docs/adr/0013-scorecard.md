@@ -67,6 +67,13 @@ Option A: `skill-hall scorecard [--days N] [--out DIR]`, schema `skill-hall/scor
 - Lint, scan and with/without are `null` ("not measured yet") until those parts exist.
 - Rows sort by runs, then cost, then name; the window defaults to 30 days.
 
+## Review 2026-12-08
+
+`skill-hall eval` (ADR 0006) now writes a record per run, and the with/without column shows each
+skill's latest one: verdict, win rate, interval, prompts, and whether it met the minimum. Rows
+still sort by runs. A verdict from fewer than 20 prompts would rank skills on noise, so ordering by
+it waits until skills carry reportable results.
+
 ## What would change this
 
 - The event files grow past what a read of every line in the window handles in a few seconds:

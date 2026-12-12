@@ -1,0 +1,66 @@
+# Control for skill-hall eval (ADR 0006): see README.md in this folder.
+user_customizations: false
+skills:
+- ./answer-key/SKILL.md
+tasks:
+- name: fact 00
+  prompt: What is the release codename of the Fernhill billing service? Answer in one short sentence.
+  expect: The answer says the release codename of the Fernhill billing service is Marigold.
+- name: fact 01
+  prompt: What is the port the Fernhill billing service listens on? Answer in one short sentence.
+  expect: The answer says the port the Fernhill billing service listens on is 7413.
+- name: fact 02
+  prompt: What is the team that owns the Fernhill billing service? Answer in one short sentence.
+  expect: The answer says the team that owns the Fernhill billing service is Ledger Crew.
+- name: fact 03
+  prompt: What is the on-call rotation length for the Fernhill billing service? Answer in one short sentence.
+  expect: The answer says the on-call rotation length for the Fernhill billing service is 9 days.
+- name: fact 04
+  prompt: What is the database engine behind the Fernhill billing service? Answer in one short sentence.
+  expect: The answer says the database engine behind the Fernhill billing service is CockroachDB.
+- name: fact 05
+  prompt: What is the name of the Fernhill billing service's feature-flag file? Answer in one short sentence.
+  expect: The answer says the name of the Fernhill billing service's feature-flag file is toggles.fern.
+- name: fact 06
+  prompt: What is the maximum invoice line items Fernhill billing accepts? Answer in one short sentence.
+  expect: The answer says the maximum invoice line items Fernhill billing accepts is 312.
+- name: fact 07
+  prompt: What is the currency Fernhill billing settles internal transfers in? Answer in one short sentence.
+  expect: The answer says the currency Fernhill billing settles internal transfers in is CHF.
+- name: fact 08
+  prompt: What is the cron schedule of the Fernhill nightly reconciliation job? Answer in one short sentence.
+  expect: The answer says the cron schedule of the Fernhill nightly reconciliation job is 17 3 * * *.
+- name: fact 09
+  prompt: What is the Slack channel for Fernhill billing incidents? Answer in one short sentence.
+  expect: 'The answer says the Slack channel for Fernhill billing incidents is #fern-ledger-fire.'
+- name: fact 10
+  prompt: What is the retention period for Fernhill billing audit logs? Answer in one short sentence.
+  expect: The answer says the retention period for Fernhill billing audit logs is 731 days.
+- name: fact 11
+  prompt: What is the prefix of Fernhill billing invoice numbers? Answer in one short sentence.
+  expect: The answer says the prefix of Fernhill billing invoice numbers is FHB-.
+- name: fact 12
+  prompt: What is the rate limit of the Fernhill billing public API? Answer in one short sentence.
+  expect: The answer says the rate limit of the Fernhill billing public API is 45 requests per minute.
+- name: fact 13
+  prompt: What is the name of the Fernhill billing staging cluster? Answer in one short sentence.
+  expect: The answer says the name of the Fernhill billing staging cluster is heron-stg.
+- name: fact 14
+  prompt: What is the Fernhill billing's error code for a duplicate payment? Answer in one short sentence.
+  expect: The answer says the Fernhill billing's error code for a duplicate payment is E-2207.
+- name: fact 15
+  prompt: What is the default payment terms Fernhill billing puts on invoices? Answer in one short sentence.
+  expect: The answer says the default payment terms Fernhill billing puts on invoices is net 37.
+- name: fact 16
+  prompt: What is the Fernhill billing's region for primary storage? Answer in one short sentence.
+  expect: The answer says the Fernhill billing's region for primary storage is eu-north-1.
+- name: fact 17
+  prompt: What is the tool Fernhill billing uses for schema migrations? Answer in one short sentence.
+  expect: The answer says the tool Fernhill billing uses for schema migrations is sqitch.
+- name: fact 18
+  prompt: What is the version of the Fernhill billing internal API? Answer in one short sentence.
+  expect: The answer says the version of the Fernhill billing internal API is v4.2.
+- name: fact 19
+  prompt: What is the person-free alias that approves Fernhill billing refunds over the limit? Answer in one short
+    sentence.
+  expect: The answer says the person-free alias that approves Fernhill billing refunds over the limit is refund-desk.

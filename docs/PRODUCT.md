@@ -53,7 +53,7 @@ with with/without results.
 3. `scorecard`: one row per skill joining usage, reach, cost per run where the agent tool
    attributes cost to the active skill (Claude Code's telemetry does), lint result, scan result
    and the latest with/without result ([ADR 0013](adr/0013-scorecard.md)).
-4. `eval`: drives caliper's with/without runs and adds the pre-registered parts of ADR 0006.
+4. `eval`: drives caliper's with/without runs and adds the pre-registered parts of ADR 0006 (with against without built for Claude Code; new-version tests next).
 5. A skill that searches the catalog and the scorecard (its name is still open: Vercel's CLI already ships a `find-skills` skill, and the catalog check would flag a second one).
 
 The design decisions are in [docs/adr/](adr/).

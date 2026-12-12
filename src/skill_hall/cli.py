@@ -17,9 +17,11 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundl
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
+    load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
-from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, write_scorecard
+from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
 from .server import LOOPBACK, UiServer, start_run_folder
 from .usage import TOOLS, claude_code_settings, cost_dir, run_hook, state_dir, usage_dir
 
@@ -108,6 +110,47 @@ def _parser() -> argparse.ArgumentParser:
     card.add_argument("--config", metavar="PATH", help=config_help)
     card.add_argument("--out", metavar="DIR", help="output folder (default: $XDG_STATE_HOME/skill-hall/)")
     card.add_argument("--days", type=int, default=30, help="how many days back to read (default 30)")
+
+    ev = sub.add_parser(
+        "eval",
+        help="does a skill help? run its tasks with it, without it and with a placebo, and judge the answers blind",
+        description=f"Run a caliper spec ({CALIPER_PACKAGE} {CALIPER_VERSION}) three ways, each isolated from your own "
+                    "skills and settings: with the skill, without it, and with a placebo of the same name, "
+                    "description and length. A blind judge (Claude Code) compares the answers pairwise in both "
+                    "orders; the result is a win rate over prompts with a 95% interval, read as helps, hurts or no "
+                    "detectable effect (ADR 0006). The result goes to $XDG_STATE_HOME/skill-hall/eval/ and into "
+                    "`skill-hall scorecard`; it holds numbers and task names, never answers or paths. "
+                    "Runs the agent and the judge, which costs model calls.",
+    )
+    ev.add_argument("spec", help="the caliper spec (.eval.yaml) whose tasks to run")
+    ev.add_argument("--skill", metavar="NAME", help="the declared skill to test (needed when the spec declares several)")
+    ev.add_argument("--k", type=int, default=3, help="attempts per task and arm (default 3; ADR 0006 asks for 3 or more)")
+    ev.add_argument("--model", metavar="TARGET", help="caliper's --model: the agent under test (default claude-code)")
+    ev.add_argument("--judge-model", metavar="MODEL",
+                    help="the model for the pairwise judge, passed to `claude --model`; best a model other than the "
+                         "one under test")
+    ev.add_argument("--grader-model", metavar="TARGET",
+                    help="caliper's own --judge-model, which grades each answer against the task's expect: line "
+                         "(default: caliper's choice, the --model backend's default model)")
+    ev.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
+    ev.add_argument("--candidate", metavar="SKILL.md",
+                    help="test a new version instead: the skill as the spec names it against this SKILL.md (its "
+                         "folder is copied whole), judged the same way; accepted only with a gain over 20 or more "
+                         "prompts and no task lost (ADR 0006). Not shown in the scorecard")
+    ev.add_argument("--held-out", metavar="SPEC",
+                    help="with --candidate: a second spec, of prompts the candidate was neither made nor tested on, "
+                         "that a gain must also pass; it reports pass or fail only and is used at most "
+                         f"{HELD_OUT_BUDGET} times")
+    ev.add_argument("--no-placebo", action="store_true", help="skip the placebo arm (the result says so)")
+    ev.add_argument("--container", metavar="IMAGE",
+                    help="run each arm's caliper in a container of this image (built from docs/eval-container/), "
+                         "which sees a staged copy of the spec's folder and the skills and nothing else of yours: "
+                         "not your home, notes or other specs. The record says which way it ran")
+    ev.add_argument("--container-runtime", metavar="COMMAND",
+                    help="with --container: docker or podman (default: whichever is installed, docker first)")
+    ev.add_argument("--container-network", metavar="NAME",
+                    help="with --container: the network to attach it to (default: the runtime's own); the agent "
+                         "needs to reach its model's API, so `none` cannot work")
     return parser
 
 
@@ -125,7 +168,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
-    return {"catalog": _catalog, "ui": _ui, "site": _site, "usage": _usage, "scorecard": _scorecard}[args.command](args)
+    return {"catalog": _catalog, "ui": _ui, "site": _site, "usage": _usage, "scorecard": _scorecard,
+            "eval": _eval}[args.command](args)
 
 
 def _home() -> Path:
@@ -197,7 +241,9 @@ def _ui(args: argparse.Namespace) -> int:
         umask = os.umask(0o077)  # the run's files hold the skills' text: readable by this user only
         try:
             run = start_run_folder(root)
-            manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published)
+            measures = None if args.as_published else ui_measures(catalog, state_dir(os.environ, home))
+            manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published,
+                                    measures=measures)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
@@ -314,4 +360,45 @@ def _scorecard(args: argparse.Namespace) -> int:
         print(scrub.text(line))
     for p in written:
         print(f"wrote {scrub.path(p)}")
+    return 0
+
+
+def _eval(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    if args.k < 1 or args.judge_workers < 1:
+        print("skill-hall eval: --k and --judge-workers must be 1 or more", file=sys.stderr)
+        return 2
+    try:
+        spec = load_spec(_user_path(args.spec, home), args.skill)
+        if (args.container_runtime or args.container_network) and not args.container:
+            print("skill-hall eval: --container-runtime and --container-network go with --container", file=sys.stderr)
+            return 2
+        box = Container(args.container, args.container_runtime, args.container_network) if args.container else None
+        if args.held_out and not args.candidate:
+            print("skill-hall eval: --held-out goes with --candidate", file=sys.stderr)
+            return 2
+        if args.candidate:
+            held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
+            record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
+                                   dict(os.environ), workers=args.judge_workers, grader=args.grader_model,
+                                   state=state_dir(os.environ, home), held_out=held, container=box)
+        else:
+            record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
+                              workers=args.judge_workers, grader=args.grader_model, container=box)
+    except EvalError as exc:
+        print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("skill-hall eval: stopped; nothing was recorded", file=sys.stderr)
+        return 130
+    state = state_dir(os.environ, home)
+    try:
+        written = write_record(record, state)
+    except OSError as exc:
+        print(f"skill-hall: cannot write to {scrub.path(state)}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    for line in (candidate_lines(record) if record["kind"] == "new-version" else eval_lines(record)):
+        print(scrub.text(line))
+    print(f"wrote {scrub.path(written)}")
     return 0

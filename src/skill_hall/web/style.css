@@ -264,6 +264,7 @@ th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom
 tr:last-child > td { border-bottom: 0; }
 th { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+th.num { white-space: nowrap; }
 td a { display: inline-block; min-height: 24px; }
 td .badge { margin-top: 2px; }
 

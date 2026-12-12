@@ -10,6 +10,12 @@ change commands or file formats.
   on 127.0.0.1 that keeps the cost, tokens and time of model calls per active skill.
 - `skill-hall scorecard`: one row per catalogued skill with runs, sessions, projects, weeks used
   and cost per run, written to `scorecard.json` and `SCORECARD.md`.
+- `skill-hall eval SPEC`: runs a caliper spec (caliper-eval 0.26.0) with the skill, without it and
+  with a same-length placebo, isolated from the user's own customizations; a blind pairwise judge
+  on Claude Code, in both orders; a win rate over prompts with a 95% interval and a noise band;
+  helps, hurts or no detectable effect, shown in the scorecard's with/without column. Two control
+  specs in `docs/eval-controls/`. `--candidate SKILL.md` tests a new version against the one in
+  use: accepted only with a gain over 20 or more prompts and no task lost.
 
 ## 0.1.0
 

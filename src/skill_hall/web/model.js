@@ -81,6 +81,7 @@ export function parseRoute(hash) {
   }
   if (head === "tools" && rest.length === 0) return { view: "tools" };
   if (head === "sources" && rest.length === 0) return { view: "sources" };
+  if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
   return { view: "notfound" };
 }
 
@@ -99,6 +100,8 @@ export function formatRoute(route) {
       return "#/tools";
     case "sources":
       return "#/sources";
+    case "scorecard":
+      return "#/scorecard";
     default:
       return "#/";
   }
