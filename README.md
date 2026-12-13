@@ -61,11 +61,11 @@ skill-hall site --out ./site   # static files for any web host
 
 `skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person
 typed it, in which session and repository (both as keyed hashes), from a hook Claude Code runs. It
-never records prompt text, arguments, file contents or paths ([ADR 0005](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0005-usage-events.md)).
+never records prompt text, arguments, file contents or paths.
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
 else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
-projects, weeks used and cost per run ([ADR 0013](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0013-scorecard.md)). A value nobody
+projects, weeks used and cost per run. A value nobody
 measured shows as -, never as zero.
 
 ```
@@ -74,7 +74,7 @@ skill-hall usage collect               # optional: prints the four variables to 
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
 
-`skill-hall eval SPEC` asks whether a skill helps ([ADR 0006](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/adr/0006-with-without-eval.md)). It runs a
+`skill-hall eval SPEC` asks whether a skill helps. It runs a
 [caliper](https://github.com/edonadei/caliper) spec (`pipx install caliper-eval==0.26.0`) three
 ways, each isolated from your own skills and settings: with the skill, without it, and with a
 placebo that keeps the skill's name and description but swaps its body for unrelated text of the
@@ -94,21 +94,11 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 | `skill-hall scorecard` | Works today | One row per skill with usage, reach, cost per run and the latest with/without verdict; lint and scan to come |
 | `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
 
-## Design
-
-- [docs/PRODUCT.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/PRODUCT.md): who it is for, what it adopts and what it builds, and how
-  it compares with other open tools.
-- [docs/adr/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/adr/): one decision record per part, each with criteria fixed before the
-  options were scored: the tool and content split (0001), the skill format (0002), language and
-  packaging (0003), the installer (0004), usage events (0005), with/without tests (0006), the
-  licence (0007), the web view's stack (0008), its look (0009), and the scorecard (0013).
-
 ## Contributing
 
 From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
-package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer, ADR 0003; PyYAML is the one
-run-time dependency, installed as a hash-pinned wheel), checks that every decision record has its
-sections and rests on no convenience reason, checks that the text reads for an outside reader
+package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML is the one
+run-time dependency, installed as a hash-pinned wheel), checks that the text reads for an outside reader
 (`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
 same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs
