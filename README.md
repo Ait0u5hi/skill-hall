@@ -56,7 +56,7 @@ skill-hall ui                  # prints the address to open, with this run's tok
 skill-hall site --out ./site   # static files for any web host
 ```
 
-- [docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md): running it (and reaching it from another machine through SSH), what
+- [docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md): running it (and opening it from another device, behind a password), what
   each view shows, what keeps a hostile skill's text from running, and how it is tested.
 
 `skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person

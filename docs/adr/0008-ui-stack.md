@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed 2026-12-02. Accepted when the maintainer merges the change that adds it.
+Proposed 2026-12-02. Accepted when the maintainer merges the change that adds it. Amended
+2026-12-12: `ui --host` serves the view on the network behind a password (see "Amendment
+2026-12-12" below); the stack is unchanged.
 
 ## Context
 
@@ -59,13 +61,14 @@ needs, is never a reason.
 | 6. 5,000 skills; skill page; diff | Meets: filtering, sorting and pages of 200 in memory; diffs made in Python once per run | Partly: 5,000 pages written per run, and filtering still needs a script over an index | Meets for filtering, facets and sorting; diffs need a plugin or a precomputed table | Meets | Partly: its own views; no diff between copies found (it refuses some imports when copies differ) |
 | 7. Upkeep churn | Meets: web platform features only, no framework or bundler releases to follow | Meets | Partly: 1.0 alphas still change templates and hooks (1.0a46 on 2026-12-01) | Partly: framework and bundler majors to follow (Vite 8.4.1 on 2026-12-02) | Partly: upstream's release pace (1.44.0 on 2026-11-12) |
 | 8. Unit and browser tests | Meets: pure modules under Node's test runner; Playwright with axe-core end to end | Partly: Python tests for the pages; the filtering script still needs a browser test | Partly: Datasette's test client for routes; templates need browser tests | Meets | Fails: no tests we own |
-| 9. Phone or laptop, headless server | Partly: loopback only in this change; an SSH tunnel reaches it, the export can sit on any web host, and a LAN mode with a token is later work | Partly: as A | Partly: it can listen on all interfaces, but with no login | Partly: as A | Fails: runs only where it is installed |
+| 9. Phone or laptop, headless server | Meets since 2026-12-12: `ui --host` behind a password (amendment below); before it, loopback only, an SSH tunnel, or the export on any web host | Partly: as A | Partly: it can listen on all interfaces, but with no login | Partly: as A | Fails: runs only where it is installed |
 | 10. Licence | Meets: our own code, Apache-2.0 | Meets: our own code | Meets: Apache-2.0 | Meets: MIT | Meets: MIT |
 
 ## Decision
 
 Option A: a static app in plain ES modules, shipped inside the package, served by `skill-hall ui` on
-127.0.0.1 and written out by `skill-hall site`.
+127.0.0.1 (or, since 2026-12-12, on another address behind a password) and written out by
+`skill-hall site`.
 
 - Against D, the closest option, A leads on two criteria and trails on none. On third-party code
   (5) A ships nothing and needs nothing outside our repository to produce what ships, while D ships
@@ -86,8 +89,42 @@ Option A: a static app in plain ES modules, shipped inside the package, served b
   under the same policy and with Trusted Types tested first.
 - Datasette ships a CSP-clean release and a supported static export: reconsider C for the table
   views.
-- People need the view from other devices on the network: a LAN mode behind a token (later work),
-  not a change of stack.
+- Teams need one shared view with their own sign-in: a container image with single sign-on built
+  in, or a mode that trusts an identity header from the team's proxy, still not a change of stack.
+
+## Amendment 2026-12-12: reaching the view from another device
+
+Skills often sit on a dev box without a screen, and an SSH tunnel per visit is a chore. Options
+weighed on 2026-12-12, against criteria 1, 3, 5 and 9 above:
+
+- **Bundle a web server (Caddy) for HTTPS.** Fails criterion 5: a Go binary per platform shipped
+  inside a Python package. None of the self-hosted tools surveyed bundle one.
+- **Point users at a VPN or proxy and change nothing.** Keeps the code as it is, but leaves every
+  user to work out the Host check and gives a team nothing to sign in to.
+- **Listen on any address with a per-run token in the address.** The address changes every run
+  (no bookmarks) and the token sits in browser history and proxy logs.
+- **Listen on any address behind a built-in password (chosen).** What Hermes Agent and Arize
+  Phoenix do: loopback needs no login, any other address turns the login on, and the server
+  refuses to start without one. MLflow's Host allow-list is kept, widened by `--allow-host`.
+
+Rules that follow:
+
+- 127.0.0.1 with a per-run token stays the default. Any other `--host` needs a password set with
+  `skill-hall ui password`; without it `ui` exits 2 before reading anything.
+- Only a scrypt hash is stored (Python's `hashlib.scrypt`, no new dependency), in a file readable
+  by the user only. Requests carry the password as HTTP Basic: the browser's own sign-in box, so no
+  form, no POST and no inline script, and the content policy and GET-only rule stand unchanged.
+- After 10 wrong passwords from one client within 5 minutes, that client gets 429 until they pass.
+- HTTPS and single sign-on stay outside skill-hall: the user's VPN, or an HTTPS proxy or load
+  balancer. `ui` warns at start that its own traffic is plain HTTP.
+- Later, for teams: a container image, single sign-on (OIDC) or a trusted identity header from the
+  team's proxy, and usage sent in over OpenTelemetry with a key. Not part of this change.
+
+Sources read 2026-12-12: the Hermes Agent web dashboard guide (a non-loopback host "engages the
+sign-in gate" and the server "refuses to start until an auth provider ... is configured"); Arize
+Phoenix release notes of 2026-11-02 ("authentication follows the bind address") and its
+authentication guide; MLflow's network security guide (allowed hosts default to localhost and
+private addresses); the self-hosting pages of Langfuse, promptfoo, Open WebUI and Helicone.
 
 ## Sources
 

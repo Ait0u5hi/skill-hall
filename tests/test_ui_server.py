@@ -1,4 +1,4 @@
-"""The web view's server, `skill-hall ui` (ADR 0008): loopback only, a fresh token per run, the Host check, GET and
+"""The web view's server, `skill-hall ui` (ADR 0008), on 127.0.0.1: a fresh token per run, the Host check, GET and
 HEAD only, only the files the bundle's manifest lists, and the same security headers on every answer."""
 
 from __future__ import annotations
@@ -352,14 +352,15 @@ class Command(unittest.TestCase):
         self.h.skill("src", "alpha")
         self.h.config({"sources": ["~/src"]})
 
-    def test_a_bind_other_than_127_0_0_1_exits_2_and_names_an_ssh_tunnel(self):
+    def test_another_host_without_a_password_exits_2_before_any_work_and_names_the_password_command(self):
         cache = self.h.root / "cache"
-        for bind in ("0.0.0.0", "::", "192.0.2.10", "localhost", "127.0.0.2"):
-            with self.subTest(bind=bind):
-                done = self.h.run("ui", "--bind", bind, "--port", "0", "--cache", str(cache))
-                self.assertEqual(done.returncode, 2, done.stderr)
-                self.assertIn("ssh -L", done.stderr)
-                self.assertFalse(cache.exists(), "the refusal came after work was done")
+        for flag in ("--host", "--bind"):
+            for host in ("0.0.0.0", "::", "192.0.2.10", "localhost", "127.0.0.2"):
+                with self.subTest(flag=flag, host=host):
+                    done = self.h.run("ui", flag, host, "--port", "0", "--cache", str(cache))
+                    self.assertEqual(done.returncode, 2, done.stderr)
+                    self.assertIn("skill-hall ui password", done.stderr)
+                    self.assertFalse(cache.exists(), "the refusal came after work was done")
 
     def test_each_run_prints_a_new_token_and_serves_under_it(self):
         tokens = []
