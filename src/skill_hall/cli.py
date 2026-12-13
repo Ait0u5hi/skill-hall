@@ -9,6 +9,7 @@ import argparse
 import getpass
 import json
 import os
+import re
 import signal
 import sys
 from pathlib import Path
@@ -54,27 +55,24 @@ def _parser() -> argparse.ArgumentParser:
     ui = sub.add_parser(
         "ui",
         help="serve a read-only web view of the catalog (127.0.0.1 by default)",
-        description="Build the catalog and serve a read-only web view of it. By default it listens on 127.0.0.1 only, "
-                    "under an address with a fresh random token. With --host it listens on that address instead, "
-                    "behind a page password: with none set yet, it prints a one-time setup link, and the browser "
-                    "that opens it chooses one. For HTTPS or access from outside your network, put your own VPN or "
-                    "proxy in front. The address and port can also come from SKILL_HALL_HOST and SKILL_HALL_PORT, "
-                    "or from `ui: host:` and `ui: port:` in the configuration file (a flag wins over a variable, a "
-                    "variable over the file). " + TRUST_LINE,
+        description="Build the catalog and serve a read-only web view of it, as agent-workroom serves its page. Your "
+                    "own browser on this machine opens it at http://127.0.0.1:8765/ with no sign-in. With --host it "
+                    "also listens on that address, behind a page password: with none set yet, it prints a one-time "
+                    "setup link, and the browser that opens it chooses one. For HTTPS or access from outside your "
+                    "network, put your own VPN or proxy in front. The address and port can also come from "
+                    "SKILL_HALL_HOST and SKILL_HALL_PORT, or from `skill-hall config set ui.host` and `ui.port` (a "
+                    "flag wins over a variable, a variable over the file). " + TRUST_LINE,
     )
     ui.add_argument("action", nargs="?", choices=["password"],
-                    help="password set | clear | status: choose the page password --host asks for (read twice from "
-                         "the terminal, or once from standard input), remove it, or say whether one is set; only a "
-                         "hash is kept, in $XDG_CONFIG_HOME/skill-hall/ui-password. A new password or none signs "
-                         "every browser out")
+                    help="password set | clear | status: choose the page password (read twice from the terminal, "
+                         "or once from standard input), remove it, or say whether one is set; only an Argon2id "
+                         "hash is kept, in page-password beside the configuration file. A new password or none "
+                         "signs every browser out")
     ui.add_argument("what", nargs="?", choices=["set", "clear", "status"], help=argparse.SUPPRESS)
     ui.add_argument("--config", metavar="PATH", help=config_help)
     ui.add_argument("--host", "--bind", dest="host", default=None,
                     help="the address to listen on (default 127.0.0.1); any other, such as 0.0.0.0 for every "
                          "network, is behind the page password")
-    ui.add_argument("--allow-host", metavar="NAME", action="append", default=[],
-                    help="also accept requests addressed to NAME (the name a proxy or another machine uses for "
-                         "this one); may be given more than once. With --host and no --allow-host, any name passes")
     ui.add_argument("--port", type=int, default=None, help=f"the port (default {UI_PORT}; 0 picks a free one)")
     ui.add_argument("--cache", metavar="DIR", help="a folder for the page's files: each run writes its own folder "
                                                    "there, readable by this user only, and removes it when it stops "
@@ -82,6 +80,20 @@ def _parser() -> argparse.ArgumentParser:
     ui.add_argument("--as-published", action="store_true",
                     help="show exactly what `site` would publish: folders outside the home folder as <external-N> "
                          "labels (use it before taking screenshots to share)")
+
+    conf = sub.add_parser(
+        "config",
+        help="show or change where `skill-hall ui` listens (ui.host, ui.port) in the configuration file",
+        description="Read or change the settings `skill-hall ui` reads from the configuration file, as agent-workroom's "
+                    "`workroom config` does: path, list, get KEY, set KEY VALUE, unset KEY. The keys are ui.host and "
+                    "ui.port; the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
+                    "still wins over the file.",
+    )
+    conf.add_argument("op", choices=["path", "list", "get", "set", "unset"], metavar="ACTION",
+                      help="path | list | get KEY | set KEY VALUE | unset KEY")
+    conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host or ui.port")
+    conf.add_argument("value", nargs="?", metavar="VALUE")
+    conf.add_argument("--config", metavar="PATH", help=config_help)
 
     site = sub.add_parser(
         "site",
@@ -186,8 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
-    return {"catalog": _catalog, "ui": _ui, "site": _site, "usage": _usage, "scorecard": _scorecard,
-            "eval": _eval}[args.command](args)
+    return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
+            "scorecard": _scorecard, "eval": _eval}[args.command](args)
 
 
 def _home() -> Path:
@@ -232,16 +244,22 @@ def _stop(signum, frame) -> None:  # noqa: ARG001 - the signal module's signatur
     raise KeyboardInterrupt
 
 
-def _config_dir(home: Path) -> Path:
-    return default_config_path(os.environ, home).parent
+def _config_file(args: argparse.Namespace, home: Path) -> Path:
+    """The configuration file in use: --config, else the default."""
+    return _user_path(args.config, home) if getattr(args, "config", None) else default_config_path(os.environ, home)
 
 
-def _ui_password(home: Path, what: str) -> int:
-    path = password_file(_config_dir(home))
+def _ui_password(home: Path, what: str, config_file: Path) -> int:
+    path = password_file(config_file)
     shown = HomeScrubber(home).path(path)
     if what == "status":
-        held = read_password(path) is not None
-        print(f"skill-hall ui: {'a page password is set' if held else 'no page password is set'} ({shown})")
+        if read_password(path) is not None:
+            print(f"skill-hall ui: a page password is set ({shown})")
+        elif path.exists():
+            print(f"skill-hall ui: no page password is set: {shown} holds no Argon2id hash. Choose one with "
+                  "`skill-hall ui password set`, or the setup link of `skill-hall ui --host`")
+        else:
+            print(f"skill-hall ui: no page password is set ({shown})")
         return 0
     if what == "clear":
         try:
@@ -303,7 +321,7 @@ def _ui_place(args: argparse.Namespace, cfg: Config) -> tuple[str, int] | None:
 def _ui(args: argparse.Namespace) -> int:
     home = _home()
     if args.action == "password":
-        return _ui_password(home, args.what or "set")
+        return _ui_password(home, args.what or "set", _config_file(args, home))
     if args.what:
         print(f"skill-hall ui: `{args.what}` goes after `password`: skill-hall ui password {args.what}",
               file=sys.stderr)
@@ -317,8 +335,7 @@ def _ui(args: argparse.Namespace) -> int:
     host, port = place
     try:
         # listen first: a busy port stops the run before anything is written
-        server = UiServer(port=port, host=host, allow_hosts=tuple(args.allow_host),
-                          password_path=password_file(_config_dir(home)) if host != LOOPBACK else None)
+        server = UiServer(port=port, host=host, password_path=password_file(cfg.path))
     except OSError as exc:
         print(f"skill-hall ui: cannot listen on {host}:{port} ({exc.strerror or exc}); try --port 0 "
               "or another --host", file=sys.stderr)
@@ -333,7 +350,7 @@ def _ui(args: argparse.Namespace) -> int:
             run = start_run_folder(root)
             measures = None if args.as_published else ui_measures(catalog, state_dir(os.environ, home))
             manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published,
-                                    measures=measures, signin=server.network)
+                                    measures=measures, signin=True)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
@@ -353,6 +370,9 @@ def _ui(args: argparse.Namespace) -> int:
                 print("No page password yet: open this link once, in the browser you will use, to choose one\n"
                       "(it works until it is used or skill-hall ui stops; only this terminal shows it):\n"
                       f"  {server.setup_url}")
+        elif not os.path.exists("/proc/net/tcp"):
+            print("This system does not say which user owns a connection, so every browser signs in: choose a "
+                  "page password with `skill-hall ui password set`.", file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
@@ -361,6 +381,123 @@ def _ui(args: argparse.Namespace) -> int:
         server.server_close()
         if run is not None:
             remove_marked_folder(run)
+    return 0
+
+
+CONFIG_KEYS = {"ui.host": ("host", "SKILL_HALL_HOST", LOOPBACK), "ui.port": ("port", "SKILL_HALL_PORT", UI_PORT)}
+UI_BLOCK = re.compile(r"^ui:[ \t]*(#.*)?$")
+
+
+def _config_text(text: str, field: str, value: str | None) -> str | None:
+    """text with `ui: <field>:` set to value (a YAML scalar already written out), or removed when value is None; the
+    rest of the file kept line for line. None when the file's ui block is not one this edit can read (a flow mapping,
+    say): then it is edited by hand."""
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    starts = [i for i, line in enumerate(lines) if UI_BLOCK.match(line.rstrip("\r\n"))]
+    if not starts:
+        if any(re.match(r"^ui\s*:", line) for line in lines):
+            return None
+        if value is None:
+            return "".join(lines)
+        return "".join(lines) + f"ui:\n  {field}: {value}\n"
+    if len(starts) > 1:
+        return None
+    start = starts[0]
+    end = start + 1
+    while end < len(lines) and (lines[end].strip() == "" or lines[end][0] in " \t" or lines[end].startswith("#")):
+        end += 1
+    keyed = re.compile(rf"^([ \t]+){re.escape(field)}[ \t]*:")
+    found = [i for i in range(start + 1, end) if keyed.match(lines[i])]
+    indent = next((m.group(1) for m in (re.match(r"^([ \t]+)[^\s#]", lines[i]) for i in range(start + 1, end)) if m),
+                  "  ")
+    if found:
+        at = found[0]
+        if value is None:
+            del lines[at]
+        else:
+            lines[at] = f"{keyed.match(lines[at]).group(1)}{field}: {value}\n"
+    elif value is not None:
+        lines.insert(start + 1, f"{indent}{field}: {value}\n")
+    return "".join(lines)
+
+
+def _config(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    path = _config_file(args, home)
+    if args.op == "path":
+        print(scrub.path(path))
+        return 0
+    if args.op in ("get", "set", "unset") and args.key not in CONFIG_KEYS:
+        print(f"skill-hall config: {args.op} needs a key: {', '.join(CONFIG_KEYS)}", file=sys.stderr)
+        return 2
+    if (args.op == "set") != (args.value is not None):
+        print("skill-hall config: usage: skill-hall config set KEY VALUE (only set takes a value)", file=sys.stderr)
+        return 2
+    try:
+        cfg = load_config(path, home, explicit=bool(args.config))
+    except ConfigError as exc:
+        print(f"skill-hall config: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    if args.op in ("list", "get"):
+        for key, (field, variable, default) in CONFIG_KEYS.items():
+            if args.op == "get" and key != args.key:
+                continue
+            in_file = getattr(cfg, f"ui_{field}")
+            env = os.environ.get(variable, "").strip()
+            if args.op == "get":
+                if in_file is not None:
+                    print(in_file)
+                continue
+            source = (f"{variable}, over the file" if env else "the file" if in_file is not None else "default")
+            print(f"{key} = {env or (in_file if in_file is not None else default)}  ({source})")
+        return 0
+    field = CONFIG_KEYS[args.key][0]
+    value = None
+    if args.op == "set":
+        if field == "port":
+            try:
+                number = int(args.value)
+            except ValueError:
+                number = -1
+            if not 0 <= number <= 65535:
+                print(f"skill-hall config: {args.value!r} is not a port number", file=sys.stderr)
+                return 2
+            value = str(number)
+        else:
+            if not args.value.strip():
+                print("skill-hall config: ui.host needs an address, such as 0.0.0.0", file=sys.stderr)
+                return 2
+            value = json.dumps(args.value.strip())  # a JSON string is a YAML string, quoted as it must be
+    try:
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"skill-hall config: cannot read {scrub.path(path)}: {exc}", file=sys.stderr)
+        return 2
+    changed = _config_text(text, field, value)
+    if changed is None:
+        print(f"skill-hall config: the ui block of {scrub.path(path)} is not written one key per line; edit it by "
+              "hand", file=sys.stderr)
+        return 2
+    temp = path.with_name(f".{path.name}-{os.getpid()}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_text(changed, encoding="utf-8")
+        if path.exists():
+            os.chmod(temp, path.stat().st_mode & 0o7777)
+        check = load_config(temp, home, explicit=True)
+        want = None if value is None else (int(value) if field == "port" else args.value.strip())
+        if getattr(check, f"ui_{field}") != want:
+            raise ConfigError("the edit did not read back as written")
+        os.replace(temp, path)
+    except (OSError, ConfigError) as exc:
+        temp.unlink(missing_ok=True)
+        print(f"skill-hall config: {scrub.path(path)} is unchanged: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    shown = "removed" if value is None else f"set to {want}"
+    print(f"skill-hall config: {args.key} {shown} in {scrub.path(path)}")
     return 0
 
 

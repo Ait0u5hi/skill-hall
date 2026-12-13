@@ -4,10 +4,10 @@
 
 Proposed 2026-12-02. Accepted when the maintainer merges the change that adds it. Amended
 2026-12-12: `ui --host` serves the view on the network behind a password (see "Amendment
-2026-12-12" below); the stack is unchanged. Amended 2026-12-13: the sign-in follows
-agent-workroom's, a one-time setup link, a sign-in page and a session cookie in place of HTTP
-Basic (see "Amendment 2026-12-13"); it supersedes the 2026-12-12 rules on how the password is set
-and carried, and the 2026-12-12 wrong-password limit.
+2026-12-12" below); the stack is unchanged. Amended 2026-12-13: the page is reached
+as agent-workroom's is, with its rules throughout (see "Amendment 2026-12-13"); it supersedes the
+2026-12-12 rules on how the password is set, kept and carried, the wrong-password limit, the
+per-run token and `--allow-host`.
 
 ## Context
 
@@ -147,43 +147,56 @@ asks again often), and no setting that keeps the address between starts. Options
   sign-out and the first-password gaps above, and differs from agent-workroom.
 - **Match agent-workroom (chosen).** A one-time setup link for the first password, a sign-in page
   posting JSON with `fetch` from the page's own script, a session cookie, sign-out, a lockout of 5
-  a minute or 30 an hour, and the address kept as a setting. Meets 1: the sign-in page is two
-  static files under the same content policy (no inline script or style, text only through
-  `textContent`), and POST is taken only at three endpoints, as small JSON from the page's own
-  origin. Meets 5: Python's standard library only.
+  a minute or 30 an hour, the same-user rule for your own browser, the same hash, and the address
+  kept as a setting. Meets 1: the sign-in page is two static files under the same content policy
+  (no inline script or style, text only through `textContent`), and POST is taken only at three
+  endpoints, as small JSON from the page's own origin. Partly meets 5: one new dependency for the
+  hash (ADR 0003, amended 2026-12-13).
 - **Accounts or single sign-on inside skill-hall.** One password is one person, as in
   agent-workroom; a team's sign-in belongs in its proxy (below), not in a read-only catalog view.
 
-Rules that follow, replacing the 2026-12-12 ones they name:
+Later the same day the maintainer asked to standardize on agent-workroom outright, so the
+differences first kept (scrypt, the per-run token, `--allow-host`) went too. Rules that follow,
+replacing the 2026-12-12 ones:
 
-- Any `--host` but 127.0.0.1 is behind a page password. With none set yet, `ui` prints a one-time
-  setup link (`/#setup=<32 hex characters>`: the code rides in the fragment, which browsers never
-  send) instead of exiting 2. It works once, and only until `ui` stops; the browser that brings it
-  chooses the password and is signed in. `skill-hall ui password set | clear | status` does the
-  same from the terminal; `skill-hall ui password` alone is `set`.
-- Only a scrypt hash is kept (unchanged: agent-workroom uses Argon2id, which Python's standard
-  library lacks, and ADR 0003 allows PyYAML only), in a file readable by the user only. It is read
-  at each request, so a new password, or none, ends every session at once.
+- Your own browser on this machine needs no sign-in: a request over 127.0.0.1 from a socket the
+  kernel says this user owns (`/proc/net/tcp`), addressed to `127.0.0.1:<port>` or
+  `localhost:<port>`, with no forwarding header. Every other request needs a session. Where the
+  table of sockets cannot be read (macOS, for one), no request is your own, so every browser signs
+  in, as in agent-workroom. The per-run token in the address is gone: the page sits at `/`.
+- With no page password set, any other request gets 403, with agent-workroom's reasons. On an
+  address other than 127.0.0.1, the start prints a one-time setup link instead
+  (`/#setup=<32 hex characters>`: the code rides in the fragment, which browsers never send). It
+  works once, and only until `ui` stops; the browser that brings it chooses the password and is
+  signed in. `skill-hall ui password set | clear | status` does the same from the terminal;
+  `skill-hall ui password` alone is `set`.
+- The password is kept as an Argon2id hash in agent-workroom's format and with its settings (the
+  Rust argon2 crate 0.6.0 defaults: 19 MiB, 2 passes, 1 lane, a 32-byte hash, a 16-byte salt), in
+  `page-password` beside the configuration file, mode 0600 (ADR 0003, amended 2026-12-13, for the
+  dependency). A hash made by either tool checks in the other. It is read at each request, so a
+  new password, or none, ends every session at once; a file holding anything else (an earlier
+  scrypt hash) counts as no password.
 - Sessions are random tokens held in memory, a week at most, carried by the cookie
   `skill_hall_session`: `HttpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` when a proxy says the
   browser came over HTTPS (`X-Forwarded-Proto`). The page's Sign out button ends one.
 - Wrong passwords and setup codes: 5 in a minute or 30 in an hour, and nothing is checked for a
   while (429). This replaces 10 per client in 5 minutes.
-- This user's own browser on the machine needs no sign-in: a request over 127.0.0.1 from a socket
-  the kernel says this user owns (`/proc/net/tcp`), addressed to `127.0.0.1:<port>` or
-  `localhost:<port>`, with no forwarding header. Where the table cannot be read, every request
-  signs in. On the default 127.0.0.1, the per-run token stays: the socket check is Linux only, and
-  the token works on every system.
+- No Host allow-list: a request addressed to any other name is never your own browser's, so a
+  DNS-rebinding page, or a proxy forwarding its own name, meets the sign-in. `--allow-host` is
+  removed.
 - The address and port come from `--host`/`--bind` and `--port`, else `SKILL_HALL_HOST` and
-  `SKILL_HALL_PORT`, else `ui: host:` and `ui: port:` in the configuration file, else
-  127.0.0.1:8765, in agent-workroom's order. `--allow-host` stays (agent-workroom has no Host
-  allow-list; here it keeps the DNS-rebinding check for a proxy's name).
-- HTTPS and single sign-on stay outside skill-hall, as before, with agent-workroom's proxy
-  guidance: pass the Host header on, send `X-Forwarded-Proto`, or use an SSH tunnel.
+  `SKILL_HALL_PORT`, else `ui.host` and `ui.port` in the configuration file (`skill-hall config
+  set ui.host 0.0.0.0`), else 127.0.0.1:8765, in agent-workroom's order.
+- HTTPS and single sign-on stay outside skill-hall, with agent-workroom's proxy guidance: pass the
+  Host header on, send `X-Forwarded-Proto`, or use an SSH tunnel.
+- What has no counterpart here: agent-workroom writes each sign-in to its record, a tamper-evident
+  log skill-hall does not have; skill-hall's page is read-only, so POST exists only for the
+  sign-in, and its body cap (4 KiB) is for those three endpoints alone.
 
 Sources read 2026-12-13: agent-workroom at commit e6fa77d (its pull request 38), public on GitHub:
 `docs/decisions.md` entry 12, the README section on reaching the page from elsewhere,
-`crates/workroom/src/api.rs` (the `Gate`, the cookie line, the request checks) and
+`crates/workroom/src/api.rs` (the `Gate`, the cookie line, the request checks, `peer_of` and
+`without_password`), `crates/workroom/src/password.rs`, `crates/workroom/src/settings.rs` and
 `crates/workroom/web/signin.js`.
 
 ## Sources

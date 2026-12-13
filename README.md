@@ -52,7 +52,7 @@ with/without results, cost per call, lint and scan show as "not measured yet" un
 that measure them are built. `skill-hall site --out DIR` writes the same page as static files.
 
 ```
-skill-hall ui                  # prints the address to open, with this run's token
+skill-hall ui                  # prints the address to open: http://127.0.0.1:8765/
 skill-hall site --out ./site   # static files for any web host
 ```
 

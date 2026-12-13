@@ -1,5 +1,5 @@
 """`skill-hall ui --host` (ADR 0008, amended 2026-12-13, after agent-workroom's decisions.md entry 12): any address but
-127.0.0.1 is behind a page password, kept only as a scrypt hash. With none set yet the start prints a one-time setup
+127.0.0.1 is behind a page password, kept only as an Argon2id hash in agent-workroom's format. With none set yet the start prints a one-time setup
 link, and the browser that opens it chooses one. Other browsers get a sign-in page and a session cookie; this user's
 own browser on this machine needs none. Wrong passwords and setup codes: 5 a minute or 30 an hour. POST is taken only
 on the three sign-in endpoints, as small JSON from the page's own origin; the page itself stays read-only."""
@@ -24,11 +24,12 @@ from catalog_fixtures import Home, clean_env
 from skill_hall import cli
 from skill_hall import server as srv
 from skill_hall.config import ConfigError, load_config
-from skill_hall.server import (UiServer, check_password, hash_password, password_problem, same_user_peer, socket_owner,
+from skill_hall.server import (UiServer, check_password, hash_password, password_problem, peer_kind, same_user_peer, socket_owner,
                                write_password)
 
 PASSWORD = "correct horse battery"
-ELSEWHERE = "skills.example"  # a Host that is not 127.0.0.1 or localhost: never this user's own browser
+ELSEWHERE = "skills.example"
+WORKROOM_HASH_TAIL = "ghdwEymwUaksPmufDqtlyA$Y9nu894hJKRzsp5+3XsrncHBZlbuUPiConkPs9y2o5E"  # a Host that is not 127.0.0.1 or localhost: never this user's own browser
 
 
 class Clock:
@@ -100,34 +101,46 @@ def session_of(headers) -> str:
 
 
 class Passwords(unittest.TestCase):
-    def test_a_hash_checks_its_own_password_and_no_other(self):
+    def test_a_hash_is_argon2id_with_workrooms_settings_and_checks_its_own_password_only(self):
         stored = hash_password(PASSWORD)
-        self.assertRegex(stored, r"^scrypt\$16384\$8\$1\$")
+        self.assertRegex(stored, r"^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$")
         self.assertNotIn(PASSWORD, stored)
         self.assertTrue(check_password(stored, PASSWORD))
         self.assertFalse(check_password(stored, PASSWORD + "x"))
         self.assertNotEqual(stored, hash_password(PASSWORD), "each hash has its own salt")
 
-    def test_a_malformed_or_extreme_hash_checks_nothing(self):
+    def test_a_hash_made_by_agent_workroom_checks_here(self):
+        # `workroom password set` (agent-workroom e6fa77d, Rust argon2 0.6.0) with the password below.
+        stored = ("$argon2id$v=19$m=19456,t=2,p=1$" + WORKROOM_HASH_TAIL)
+        self.assertTrue(check_password(stored, PASSWORD))
+        self.assertFalse(check_password(stored, "another password"))
+
+    def test_a_malformed_old_or_extreme_hash_checks_nothing_and_counts_as_no_password(self):
         good = hash_password(PASSWORD)
-        for stored in ("", "plain", good.replace("scrypt", "md5"), good.replace("$16384$", "$3$"),
-                       good.replace("$16384$", "$1073741824$"), good[:-6] + "!!!!!!"):
+        scrypt = "scrypt$16384$8$1$c2FsdHNhbHRzYWx0c2FsdA==$a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2U="
+        for stored in ("", "plain", scrypt, good.replace("argon2id", "argon2i"), good.replace("m=19456", "m=4194304"),
+                       good.replace("t=2", "t=99"), good[:-6] + "!!!!!!"):
             with self.subTest(stored=stored):
                 self.assertFalse(check_password(stored, PASSWORD))
+        folder = Path(tempfile.mkdtemp(prefix="skill-hall-pw-"))
+        self.addCleanup(lambda: [q.unlink() for q in folder.iterdir()] and None or folder.rmdir())
+        (folder / "page-password").write_text(scrypt + "\n")
+        self.assertIsNone(srv.read_password(folder / "page-password"), "an old scrypt file is no password")
 
     def test_a_short_or_multi_line_password_is_refused(self):
         self.assertIsNone(password_problem(PASSWORD))
         self.assertIn("at least 12", password_problem("short"))
         self.assertIn("one line", password_problem("twelve chars\nmore"))
 
-    def test_another_address_without_a_password_file_is_refused(self):
-        with self.assertRaises(ValueError):
-            UiServer(port=0, host="localhost")
+    def test_a_server_without_a_password_file_is_refused(self):
+        for host in ("127.0.0.1", "localhost"):
+            with self.assertRaises(ValueError):
+                UiServer(port=0, host=host)
 
 
 class _Served(unittest.TestCase):
     """A real bundle served on another address than 127.0.0.1 ("localhost" here, so the test needs no network). Every
-    request is addressed to ELSEWHERE and own_check says no, so each one needs the sign-in, unless a test says so."""
+    request is addressed to ELSEWHERE and peer_kind says another machine, so each one needs the sign-in, unless a test says so."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -136,7 +149,7 @@ class _Served(unittest.TestCase):
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="skill-hall-pw-"))
         self.addCleanup(lambda: [p.unlink() for p in self.folder.iterdir()] and None or self.folder.rmdir())
-        self.file = self.folder / "ui-password"
+        self.file = self.folder / "page-password"
         self.clock = Clock()
 
     def serve(self, protected: bool, **kwargs) -> UiServer:
@@ -144,7 +157,7 @@ class _Served(unittest.TestCase):
             write_password(self.file, PASSWORD)
         server = UiServer(self.out, self.manifest, port=0, host="localhost", password_path=self.file,
                           clock=self.clock, **kwargs)
-        server.own_check = lambda peer, here: False
+        server.peer_kind = lambda peer, here: "away"
         server.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -311,12 +324,6 @@ class Posting(_Served):
                                          headers={"Content-Type": "application/json"})[0], 405)
         for method in ("PUT", "DELETE", "PATCH"):
             self.assertEqual(request(server.port, method, "/api/signin", cookie=session)[0], 405)
-        loop = UiServer(self.out, self.manifest, port=0)
-        loop.start()
-        self.addCleanup(loop.server_close)
-        self.addCleanup(loop.shutdown)
-        self.assertEqual(post(loop.port, "/api/signin", given(PASSWORD), host=f"127.0.0.1:{loop.port}")[0],
-                         405, "on 127.0.0.1 there is no sign-in to post to")
 
     def test_it_stays_inside_the_manifest(self):
         server = self.serve(protected=True)
@@ -331,7 +338,7 @@ class OwnBrowser(_Served):
         if not os.path.exists("/proc/net/tcp"):
             self.skipTest("no /proc/net/tcp: every request signs in")
         server = self.serve(protected=True)
-        server.own_check = same_user_peer
+        server.peer_kind = peer_kind
         for host in (f"127.0.0.1:{server.port}", f"localhost:{server.port}"):
             with self.subTest(host=host):
                 status, _, body = request(server.port, "GET", "/catalog.json", host=host)
@@ -345,6 +352,22 @@ class OwnBrowser(_Served):
                               (f"127.0.0.1:{server.port}", {"X-Real-IP": "192.0.2.1"})):
             with self.subTest(host=host, headers=headers):
                 self.assertEqual(request(server.port, "GET", "/catalog.json", host=host, headers=headers)[0], 401)
+
+    def test_on_127_0_0_1_another_account_is_refused_without_a_password_and_signs_in_with_one(self):
+        loop = UiServer(self.out, self.manifest, port=0, password_path=self.file)
+        loop.peer_kind = lambda peer, here: "here"  # another account on this machine
+        loop.start()
+        self.addCleanup(loop.server_close)
+        self.addCleanup(loop.shutdown)
+        here = f"127.0.0.1:{loop.port}"
+        self.assertIsNone(loop.setup_url, "no setup link on 127.0.0.1")
+        status, _, body = request(loop.port, "GET", "/catalog.json", host=here)
+        self.assertEqual(status, 403)
+        self.assertIn(b"another user", body)
+        write_password(self.file, PASSWORD)
+        self.assertEqual(request(loop.port, "GET", "/catalog.json", host=here)[0], 401)
+        session = session_of(post(loop.port, "/api/signin", given(PASSWORD), host=here)[1])
+        self.assertEqual(request(loop.port, "GET", "/catalog.json", host=here, cookie=session)[0], 200)
 
     def test_the_socket_table_names_the_owner_of_the_browsers_end(self):
         table = ("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
@@ -370,41 +393,6 @@ class OwnBrowser(_Served):
         self.assertFalse(same_user_peer(("192.0.2.7", 5000), ("192.0.2.1", 8765)))
         self.assertFalse(same_user_peer(("::1", 5000, 0, 0), ("::1", 8765, 0, 0)))
         self.assertFalse(same_user_peer(("127.0.0.1", 5000), ("127.0.0.1", 8765), table_path="/nonexistent/tcp"))
-
-
-class AllowedHosts(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        out, manifest = _bundle(cls)
-        cls.folder = Path(tempfile.mkdtemp(prefix="skill-hall-pw-"))
-        cls.addClassCleanup(lambda: [p.unlink() for p in cls.folder.iterdir()] and None or cls.folder.rmdir())
-        write_password(cls.folder / "ui-password", PASSWORD)
-        cls.loop = UiServer(out, manifest, port=0, allow_hosts=("Skills.Example",))
-        cls.net = UiServer(out, manifest, port=0, host="localhost", password_path=cls.folder / "ui-password",
-                           allow_hosts=("skills.example",))
-        cls.net.own_check = lambda peer, here: False
-        for s in (cls.loop, cls.net):
-            s.start()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        for s in (cls.loop, cls.net):
-            s.shutdown()
-            s.server_close()
-
-    def test_a_listed_name_passes_with_or_without_the_port_and_others_are_400(self):
-        session = session_of(post(self.net.port, "/api/signin", given(PASSWORD), host="skills.example")[1])
-        loop_path = f"/s/{self.loop.token}/"
-        for server, path, cookie in ((self.loop, loop_path, None), (self.net, "/", session)):
-            for host, want in (("skills.example", 200), (f"SKILLS.example:{server.port}", 200),
-                               ("evil.example", 400), (f"localhost:{server.port}", 200)):
-                with self.subTest(server=server.host, host=host):
-                    self.assertEqual(request(server.port, "GET", path, host=host, cookie=cookie)[0], want)
-
-    def test_any_host_name_passes_when_none_is_listed(self):
-        open_net = UiServer(port=0, host="localhost", password_path=self.folder / "ui-password")
-        self.addCleanup(open_net.server_close)
-        self.assertIsNone(open_net.hosts)
 
 
 class Settings(unittest.TestCase):
@@ -443,12 +431,60 @@ class Settings(unittest.TestCase):
                     load_config(self.h.home / ".config" / "skill-hall" / "config.yaml", self.h.home)
 
 
+class ConfigCommand(unittest.TestCase):
+    """`skill-hall config path | list | get | set | unset` for ui.host and ui.port, as `workroom config` does: the
+    rest of the file kept line for line, and a flag or variable still wins over it."""
+
+    def setUp(self) -> None:
+        self.h = Home(self)
+        self.file = self.h.home / ".config" / "skill-hall" / "config.yaml"
+
+    def config(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
+        return self.h.run("config", *args, env=env)
+
+    def test_set_and_unset_keep_the_rest_of_the_file(self):
+        self.file.parent.mkdir(parents=True)
+        original = "# my skills\nsources:\n  - ~/src   # the team's folder\n\nignore:\n  - '*.bak'\n"
+        self.file.write_text(original, encoding="utf-8")
+        self.assertEqual(self.config("set", "ui.host", "0.0.0.0").returncode, 0)
+        self.assertEqual(self.config("set", "ui.port", "9000").returncode, 0)
+        self.assertEqual(self.file.read_text(), original + 'ui:\n  port: 9000\n  host: "0.0.0.0"\n')
+        self.assertEqual(self.config("set", "ui.host", "::").returncode, 0)
+        self.assertIn('  host: "::"\n', self.file.read_text())
+        self.assertEqual(self.config("get", "ui.host").stdout, "::\n")
+        self.assertEqual(self.config("get", "ui.port").stdout, "9000\n")
+        self.assertEqual(self.config("unset", "ui.host").returncode, 0)
+        self.assertEqual(self.config("unset", "ui.port").returncode, 0)
+        self.assertEqual(self.file.read_text(), original + "ui:\n")
+        cfg = load_config(self.file, self.h.home)
+        self.assertEqual((cfg.ui_host, cfg.ui_port), (None, None))
+
+    def test_set_writes_a_new_file_and_list_names_each_source(self):
+        self.assertEqual(self.config("set", "ui.port", "9100").returncode, 0)
+        self.assertEqual(self.file.read_text(), "ui:\n  port: 9100\n")
+        listed = self.config("list", env={"SKILL_HALL_HOST": "192.0.2.5"}).stdout.splitlines()
+        self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
+                                  "ui.port = 9100  (the file)"])
+        self.assertIn("config.yaml", self.config("path").stdout)
+
+    def test_bad_keys_values_and_flow_style_change_nothing(self):
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text("ui: {host: 0.0.0.0}\n", encoding="utf-8")
+        for args in (("set", "ui.port", "70000"), ("set", "ui.port", "x"), ("set", "ui.host", " "),
+                     ("set", "sources", "x"), ("get",), ("set", "ui.port"), ("set", "ui.host", "1.2.3.4")):
+            with self.subTest(args=args):
+                done = self.config(*args)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertEqual(self.file.read_text(), "ui: {host: 0.0.0.0}\n")
+        self.assertEqual(sorted(p.name for p in self.file.parent.iterdir()), ["config.yaml"], "no temporary file left")
+
+
 class Command(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Home(self)
         self.h.skill("src", "alpha")
         self.h.config({"sources": ["~/src"]})
-        self.file = self.h.home / ".config" / "skill-hall" / "ui-password"
+        self.file = self.h.home / ".config" / "skill-hall" / "page-password"
 
     def password(self, *what: str, text: str = "") -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-m", "skill_hall", "ui", "password", *what], input=text, text=True,
@@ -542,16 +578,17 @@ class Command(unittest.TestCase):
         self.assertIn("VPN", err)
         self.assertIn(f"http://127.0.0.1:{port}/ needs none", err)
 
-    def test_the_default_on_127_0_0_1_keeps_its_token_and_writes_no_bundle_flag(self):
+    def test_the_default_on_127_0_0_1_has_no_token_and_no_setup_link(self):
         proc, lines = self.start()
-        m = re.search(r"^Open http://127\.0\.0\.1:(\d+)/s/([A-Za-z0-9_-]{43})/$", "\n".join(lines), re.M)
+        joined = "\n".join(lines)
+        m = re.search(r"^Open http://127\.0\.0\.1:(\d+)/$", joined, re.M)
         self.assertIsNotNone(m, lines)
-        port, token = int(m.group(1)), m.group(2)
-        status, _, body = request(port, "GET", f"/s/{token}/bundle.json", host=f"127.0.0.1:{port}")
-        self.assertEqual(status, 200)
-        self.assertNotIn("signin", json.loads(body))
+        self.assertNotIn("#setup=", joined)
+        port = int(m.group(1))
+        self.assertEqual(request(port, "GET", "/catalog.json", host=f"127.0.0.1:{port}")[0], 200,
+                         "this user's own browser")
+        self.assertEqual(request(port, "GET", "/catalog.json")[0], 403, "any other name, with no password")
         self.stop(proc)
-
 
 if __name__ == "__main__":
     unittest.main()

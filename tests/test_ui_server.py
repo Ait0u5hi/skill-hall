@@ -1,5 +1,6 @@
-"""The web view's server, `skill-hall ui` (ADR 0008), on 127.0.0.1: a fresh token per run, the Host check, GET and
-HEAD only, only the files the bundle's manifest lists, and the same security headers on every answer."""
+"""The web view's server, `skill-hall ui` (ADR 0008), on 127.0.0.1: the page at / for this user's own browser, a
+refusal for any other request while no page password is set, GET and HEAD only, only the files the bundle's manifest
+lists, and the same security headers on every answer. The sign-in itself is in test_ui_network.py."""
 
 from __future__ import annotations
 
@@ -53,10 +54,11 @@ class Served(unittest.TestCase):
         (cls.out / "secret.txt").write_text("in the folder but not in the manifest\n")
         (cls.h.root / "outside.txt").write_text("outside the bundle folder\n")
         manifest = json.loads((cls.out / "manifest.json").read_text(encoding="utf-8"))["files"]
-        cls.server = UiServer(cls.out, manifest, port=0)
+        cls.server = UiServer(cls.out, manifest, port=0, password_path=cls.h.root / "no-password" / "page-password")
+        cls.server.peer_kind = lambda peer, here: "me"  # this user's own browser (the kernel check: test_ui_network)
         cls.server.start()
         cls.port = cls.server.port
-        cls.prefix = f"/s/{cls.server.token}/"
+        cls.prefix = "/"
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -94,7 +96,7 @@ class Served(unittest.TestCase):
 
 
 class Answers(Served):
-    def test_the_page_and_its_files_are_served_under_the_token(self):
+    def test_the_page_and_its_files_are_served_at_the_root(self):
         for name, kind in (("", "text/html"), ("index.html", "text/html"), ("app.js", "text/javascript"),
                            ("style.css", "text/css"), ("catalog.json", "application/json"),
                            ("bundle.json", "application/json"), ("icon.svg", "image/svg+xml")):
@@ -120,28 +122,23 @@ class Answers(Served):
 
 
 class Refusals(Served):
-    def test_a_request_without_this_runs_token_is_401(self):
-        other = "A" * len(self.server.token)
-        for path in ("/", "/index.html", "/catalog.json", "/s/", f"/s/{other}/index.html", "/../catalog.json",
-                     f"/s/{self.server.token}", f"/s/{self.server.token[:-1]}/index.html"):
-            with self.subTest(path=path):
-                self.assertEqual(self.request("GET", path)[0], 401)
-
-    def test_a_token_holding_a_byte_outside_ascii_is_401_with_the_headers(self):
-        data = (b"GET /s/\xe9" + b"A" * (len(self.server.token) - 1) + b"/ HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n"
-                b"Connection: close\r\n\r\n" % self.port)
-        head = self.raw(data).split(b"\r\n\r\n", 1)[0].decode("latin-1")
-        self.assertRegex(head.splitlines()[0] if head else "", r"^HTTP/1\.[01] 401 ")
-        self.assertHeaders(dict(line.split(": ", 1) for line in head.splitlines()[1:] if ": " in line), "non-ASCII token")
-
-    def test_a_host_header_that_names_another_address_is_400(self):
+    def test_a_request_addressed_to_another_name_is_refused_while_no_password_is_set(self):
         for host in ("evil.example", f"evil.example:{self.port}", "127.0.0.1", f"127.0.0.2:{self.port}",
                      f"127.0.0.1:{self.port + 1}", "", None):
             with self.subTest(host=host):
-                self.assertEqual(self.request("GET", self.prefix, host=host)[0], 400)
+                status, _, body = self.request("GET", self.prefix, host=host)
+                self.assertEqual(status, 403)
+                self.assertIn(b"addressed to 127.0.0.1", body)
+                self.assertNotIn(b"alpha", body)
         for host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}"):
             with self.subTest(host=host):
                 self.assertEqual(self.request("GET", self.prefix, host=host)[0], 200)
+
+    def test_a_path_holding_a_byte_outside_ascii_is_404_with_the_headers(self):
+        data = b"GET /\xe9ndex.html HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n" % self.port
+        head = self.raw(data).split(b"\r\n\r\n", 1)[0].decode("latin-1")
+        self.assertRegex(head.splitlines()[0] if head else "", r"^HTTP/1\.[01] 404 ")
+        self.assertHeaders(dict(line.split(": ", 1) for line in head.splitlines()[1:] if ": " in line), "non-ASCII path")
 
     def test_only_get_and_head_are_answered(self):
         for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "PROPFIND"):
@@ -167,8 +164,7 @@ class Headers(Served):
         answers = {
             "200": self.request("GET", self.prefix),
             "200 HEAD": self.request("HEAD", self.prefix + "app.js"),
-            "401": self.request("GET", "/"),
-            "400": self.request("GET", self.prefix, host="evil.example"),
+            "403": self.request("GET", "/", host="evil.example"),
             "404": self.request("GET", self.prefix + "../outside.txt"),
             "405": self.request("POST", self.prefix),
         }
@@ -206,11 +202,11 @@ class UiRun:
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      preexec_fn=(lambda: os.umask(umask)) if umask is not None else None)
         test.addCleanup(self.stop)
-        self.port = self.token = None
+        self.port = None
         for _ in range(20):
-            m = re.match(r"^Open http://127\.0\.0\.1:(\d+)/s/([A-Za-z0-9_-]{43})/$", self.proc.stdout.readline().strip())
+            m = re.match(r"^Open http://127\.0\.0\.1:(\d+)/$", self.proc.stdout.readline().strip())
             if m:
-                self.port, self.token = int(m.group(1)), m.group(2)
+                self.port = int(m.group(1))
                 break
         if self.port is None:
             try:
@@ -223,7 +219,7 @@ class UiRun:
     def get(self, name: str) -> tuple[int, bytes]:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
-            conn.request("GET", f"/s/{self.token}/{name}")
+            conn.request("GET", f"/{name}")
             resp = conn.getresponse()
             return resp.status, resp.read()
         except (OSError, http.client.HTTPException) as exc:
@@ -363,36 +359,14 @@ class Command(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn("SKILL_HALL_PORT", done.stderr)
 
-    def test_each_run_prints_a_new_token_and_serves_under_it(self):
-        tokens = []
-        for _ in range(2):
-            proc = subprocess.Popen([sys.executable, "-m", "skill_hall", "ui", "--port", "0", "--cache",
-                                     str(self.h.root / "cache")], cwd=self.h.home, text=True,
-                                    env={**clean_env(self.h.home), "PYTHONUNBUFFERED": "1"},
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                url = None
-                for _ in range(20):
-                    line = proc.stdout.readline()
-                    m = re.match(r"^Open (http://127\.0\.0\.1:(\d+)/s/([A-Za-z0-9_-]{43})/)$", line.strip())
-                    if m:
-                        url = m
-                        break
-                self.assertIsNotNone(url, "no address printed")
-                self.assertNotIn(str(self.h.home), url.group(1))
-                port, token = int(url.group(2)), url.group(3)
-                tokens.append(token)
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-                conn.request("GET", f"/s/{token}/")
-                self.assertEqual(conn.getresponse().status, 200)
-                conn.close()
-            finally:
-                proc.send_signal(signal.SIGINT)
-                self.assertEqual(proc.wait(timeout=20), 0)
-                proc.stdout.close()
-                proc.stderr.close()
-        self.assertNotEqual(tokens[0], tokens[1])
-
+    def test_the_default_run_serves_this_users_browser_at_the_root_with_no_token(self):
+        if not os.path.exists("/proc/net/tcp"):
+            self.skipTest("no /proc/net/tcp: every browser signs in")
+        run = UiRun(self, self.h, "--cache", str(self.h.root / "cache"))
+        status, body = run.get("")
+        self.assertEqual(status, 200)
+        self.assertIn(b"app.js", body)
+        self.assertEqual(json.loads(run.get("bundle.json")[1]).get("signin"), True, "the page may offer sign-out")
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,17 +5,17 @@ change commands or file formats.
 
 ## Unreleased
 
-- `skill-hall ui --host ADDRESS`: serve the web view on the network, behind a page password kept
-  only as a scrypt hash. With none set yet, the start prints a one-time setup link, and the
-  browser that opens it chooses one; `skill-hall ui password set | clear | status` does the same
-  from the terminal. Other browsers get a sign-in page and a session cookie (`HttpOnly`,
-  `SameSite=Strict`, `Secure` behind an HTTPS proxy, a week at most), and the page has a Sign out
-  button; your own browser on the machine needs no sign-in. 5 wrong passwords a minute or 30 an
+- `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
+  `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
+  each connection; elsewhere every browser signs in). `--host ADDRESS` also serves it on the
+  network, behind a page password kept as an Argon2id hash in agent-workroom's format: with none
+  set yet, the start prints a one-time setup link, and the browser that opens it chooses one.
+  `skill-hall ui password set | clear | status` does the same from the terminal. Other browsers
+  get a sign-in page and a session cookie (`HttpOnly`, `SameSite=Strict`, `Secure` behind an HTTPS
+  proxy, a week at most), and the page has a Sign out button. 5 wrong passwords a minute or 30 an
   hour stop the checking for a while. The address and port can also come from `SKILL_HALL_HOST`
-  and `SKILL_HALL_PORT`, or `ui: host:` and `ui: port:` in the configuration file. 127.0.0.1 with
-  a per-run token stays the default; HTTPS and single sign-on are left to the user's own VPN or
-  proxy. `--allow-host NAME` lets a proxy's name through the Host check. (The first version, with
-  the browser's own sign-in box, never shipped in a release.)
+  and `SKILL_HALL_PORT`, or from `skill-hall config set ui.host` / `ui.port`. HTTPS and single
+  sign-on are left to the user's own VPN or proxy. New dependency: argon2-cffi.
 - `skill-hall usage` for Claude Code: a hook that records which skill ran and whether the agent
   chose it or a person typed it (never prompt text, arguments or paths), and an optional receiver
   on 127.0.0.1 that keeps the cost, tokens and time of model calls per active skill.

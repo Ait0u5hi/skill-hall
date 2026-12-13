@@ -1,25 +1,19 @@
 """`skill-hall ui`: serve the bundle read-only, with a strict policy on every answer.
 
-Two modes. On 127.0.0.1 (the default) the page sits under a per-run token: /s/<token>/. On any other address (--host)
-the page sits at / behind a page password, kept only as a scrypt hash (ADR 0008, amended 2026-12-13). With none set
-yet, the start prints a one-time setup link (/#setup=<code>, the code never in a request line) and the browser that
-opens it chooses the password. A browser that is not this user's own on this machine gets a sign-in page, and a session
-cookie once it signs in. HTTPS and single sign-on are left to whatever the user puts in front (a VPN or a proxy).
+The page sits at / and is reached as agent-workroom's page is (its decisions.md, entry 12; ADR 0008, amended
+2026-12-13). A request is this user's own when it comes over loopback from a socket the kernel says this user owns
+(/proc/net/tcp; where that table cannot be read, no request is), is addressed to 127.0.0.1:<port> or localhost:<port>,
+and carries no forwarding header: it needs no sign-in. Any other needs a session cookie made under the page password
+set now, kept only as an Argon2id hash and read from its file at each request, so `skill-hall ui password set` or
+`clear` ends every session at once. With no password set, any other request is refused (403), except that on an
+address other than 127.0.0.1 the start prints a one-time setup link (/#setup=<code>, the code never in a request line),
+and the browser that opens it chooses the password. Wrong passwords and setup codes: 5 a minute or 30 an hour, then
+nothing is checked for a while (429). HTTPS and single sign-on are left to whatever the user puts in front.
 
-Standard library only. Every request is checked in this order: the Host header names the address and port the server
-listens on, or a name given with --allow-host (anything else, such as a DNS-rebinding name, gets 400; on another
-address with no --allow-host any name passes, since the password guards it); the method is GET or HEAD, or POST to
-one of the three sign-in endpoints on another address (else 405); then, on another address, the sign-in (below); the
-path starts with /s/<token>/ on 127.0.0.1 (else 401); the rest of the path names a file in the bundle's manifest,
-compared as a whole string after percent-decoding (else 404, so /../, %2e%2e and absolute paths never reach the disk).
-A listed file that cannot be read gets 404 too, with the same headers.
-
-The sign-in on another address. A request is this user's own when it comes over loopback from a socket the kernel says
-this user owns (/proc/net/tcp; on a system without it, no request is), is addressed to 127.0.0.1:<port> or
-localhost:<port>, and carries no forwarding header: it needs no sign-in. Any other needs a session cookie made under
-the password set now (read from its file at each request, so `skill-hall ui password set` or `clear` ends every
-session at once). Wrong passwords and setup codes: 5 a minute or 30 an hour, then nothing is checked for a while (429).
-POST bodies are JSON, at most BODY_LIMIT bytes, from the page's own origin.
+Every request is checked in this order: the method is GET or HEAD, or POST to one of the three sign-in endpoints (else
+405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
+percent-decoding (else 404, so /../, %2e%2e and absolute paths never reach the disk). A listed file that cannot be read
+gets 404 too, with the same headers. POST bodies are JSON, at most BODY_LIMIT bytes, from the page's own origin.
 
 Each run serves from a folder of its own under the cache folder (`run-<process id>-<random>`), made readable by this
 user only, and removes it when it stops; a run folder whose process has ended is removed by the next run.
@@ -27,8 +21,6 @@ user only, and removes it when it stops; a run folder whose process has ended is
 
 from __future__ import annotations
 
-import base64
-import binascii
 import hashlib
 import hmac
 import ipaddress
@@ -44,12 +36,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
+from argon2 import PasswordHasher, Type
+from argon2.exceptions import Argon2Error, InvalidHashError
+
 from .bundle import header_policy, is_marked_folder, marked_folder, remove_marked_folder
 
 LOOPBACK = "127.0.0.1"
 PASSWORD_MIN = 12
-SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
-STORED = re.compile(r"^scrypt\$(\d+)\$(\d+)\$(\d+)\$([A-Za-z0-9+/=]+)\$([A-Za-z0-9+/=]+)$")
+# Argon2id with the defaults of the Rust argon2 crate 0.6.0, as agent-workroom hashes its page password: 19 MiB, two
+# passes, one lane, a 32-byte hash and a 16-byte salt, kept as a PHC string ($argon2id$v=19$m=19456,t=2,p=1$...).
+HASHER = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1, hash_len=32, salt_len=16, type=Type.ID)
+STORED = re.compile(r"^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$")
+HASH_FILE = "page-password"
 TRIES_PER_MINUTE, TRIES_PER_HOUR = 5, 30  # wrong passwords or setup codes before nothing is checked for a while
 COOKIE = "skill_hall_session"
 SESSION_SECONDS = 7 * 24 * 3600  # how long a sign-in lasts; every session also ends at the stop or a new password
@@ -246,37 +244,43 @@ def same_user_peer(peer: tuple, here: tuple, table_path: str = "/proc/net/tcp") 
     return socket_owner(table, (str(ip), port), (str(mine), int(here[1]))) == os.getuid()
 
 
+def peer_kind(peer: tuple, here: tuple, table_path: str = "/proc/net/tcp") -> str:
+    """Who is at the other end, as agent-workroom sorts it: "away" (another machine), "me" (a socket of this user's
+    on this machine) or "here" (something on this machine not shown to be this user: another account, or a system
+    whose table of sockets cannot be read)."""
+    try:
+        ip = ipaddress.ip_address(peer[0])
+    except (ValueError, IndexError, TypeError):
+        return "here"
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if not ip.is_loopback:
+        return "away"
+    return "me" if same_user_peer(peer, here, table_path) else "here"
+
+
 class UiServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
     def __init__(self, bundle_dir: Path | None = None, manifest: dict[str, dict] | None = None, port: int = 0,
-                 token: str | None = None, host: str = LOOPBACK, password_path: Path | None = None,
-                 allow_hosts: tuple[str, ...] = (), clock=time.time) -> None:
+                 host: str = LOOPBACK, password_path: Path | None = None, clock=time.time) -> None:
         """Listens at once (so a busy port fails before any work); serves the files given here or to load().
 
-        Any host but 127.0.0.1 needs password_path, the file that holds (or will hold) the page password's hash;
-        without one this raises ValueError. With no password in it yet, setup_code is the one-time code to print."""
+        password_path is the file that holds (or will hold) the page password's hash. On any host but 127.0.0.1 with
+        no password in it yet, setup_code is the one-time code to print."""
         self.bundle_dir = bundle_dir
         self.manifest = manifest or {}
         self.host = host
         self.network = host != LOOPBACK
-        if self.network and password_path is None:
-            raise ValueError("a page password file is needed to listen on any address but 127.0.0.1")
-        self.gate = Gate(password_path, clock) if password_path is not None and self.network else None
-        self.setup_code = self.gate.open_setup() if self.gate and self.gate.stored() is None else None
-        self.token = None if self.network else (token or secrets.token_urlsafe(32))
-        self.own_check = same_user_peer
+        if password_path is None:
+            raise ValueError("the page password's file is needed, even when it holds no password")
+        self.gate = Gate(password_path, clock)
+        self.setup_code = self.gate.open_setup() if self.network and self.gate.stored() is None else None
+        self.peer_kind = peer_kind
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__((host, port), Handler)
         self.port = self.server_address[1]
-        names = {n.lower() for n in allow_hosts}
-        if self.network and not names:
-            self.hosts = None  # any name: the password guards it
-        else:
-            self.hosts = {f"{LOOPBACK}:{self.port}", f"localhost:{self.port}"} | names \
-                | {f"{n}:{self.port}" for n in names}
 
     def load(self, bundle_dir: Path, manifest: dict[str, dict]) -> None:
         self.bundle_dir = bundle_dir
@@ -285,7 +289,7 @@ class UiServer(ThreadingHTTPServer):
     @property
     def url(self) -> str:
         if not self.network:
-            return f"http://{LOOPBACK}:{self.port}/s/{self.token}/"
+            return f"http://{LOOPBACK}:{self.port}/"
         name = socket.gethostname() if self.host in ("0.0.0.0", "::") else self.host
         return f"http://{f'[{name}]' if ':' in name else name}:{self.port}/"
 
@@ -309,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002 - the base class's name
-        return  # request lines carry the token; print nothing
+        return  # print nothing per request
 
     def do_GET(self) -> None:
         self._handle(body=True)
@@ -321,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
         self._handle(body=True)
 
     def _refuse_method(self) -> None:
-        allow = "GET, HEAD, POST" if self.server.network and self._path() in POST_PATHS else "GET, HEAD"
+        allow = "GET, HEAD, POST" if self._path() in POST_PATHS else "GET, HEAD"
         self._reply(405, f"Only {allow} are answered here.\n", extra=(("Allow", allow),), close=True)
 
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _refuse_method
@@ -334,45 +338,48 @@ class Handler(BaseHTTPRequestHandler):
         return self.path.split("?", 1)[0].split("#", 1)[0]
 
     def _handle(self, body: bool) -> None:
-        hosts = self.server.hosts
-        if hosts is not None and self.headers.get("Host", "").lower() not in hosts:
-            self._reply(400, "This address is not the one the server listens on.\n", body=body,
-                        close=self.command == "POST")
-            return
-        if self.command == "POST" and not (self.server.network and self._path() in POST_PATHS):
+        if self.command == "POST" and self._path() not in POST_PATHS:
             self._refuse_method()
             return
-        if not self.server.network:
-            self._serve(body)
-            return
         try:
-            self._network(body)
+            self._gated(body)
         except Refused as no:
             self._json(no.status, {"error": no.reason}, close=self.command == "POST")
 
-    # ---------- Another address: the sign-in ----------
+    # ---------- The sign-in ----------
 
-    def _own(self) -> bool:
-        """This user's own browser on this machine, asking 127.0.0.1 or localhost directly (agent-workroom's rule)."""
-        if any(h in self.headers for h in FORWARDING_HEADERS):
-            return False
-        if self.headers.get("Host", "").lower() not in (f"{LOOPBACK}:{self.server.port}",
-                                                        f"localhost:{self.server.port}"):
-            return False
-        return self.server.own_check(self.client_address, self.connection.getsockname())
+    def _addressed_here(self) -> bool:
+        return self.headers.get("Host", "").lower() in (f"{LOOPBACK}:{self.server.port}",
+                                                        f"localhost:{self.server.port}")
 
-    def _network(self, body: bool) -> None:
+    def _forwarded(self) -> bool:
+        return any(h in self.headers for h in FORWARDING_HEADERS)
+
+    def _without_password(self, peer: str) -> str:
+        """Why a request that is not this user's own is refused when there is no page password (agent-workroom's
+        reasons)."""
+        if peer == "me" and not self._addressed_here():
+            return "skill-hall ui answers only requests addressed to 127.0.0.1"
+        if peer == "me":
+            return ("a request passed on by a proxy needs a page password: run `skill-hall ui password set` on the "
+                    "machine")
+        if peer == "here":
+            return ("this skill-hall ui belongs to another user of this machine, or this system cannot say whose "
+                    "browser asks: run `skill-hall ui password set` and sign in")
+        return ("this skill-hall ui has no page password, so it answers only its own user on its own machine: run "
+                "`skill-hall ui password set` there, or start it again with --host for a new setup link")
+
+    def _gated(self, body: bool) -> None:
         gate = self.server.gate
-        assert gate is not None
         path = self._path()
+        peer = self.server.peer_kind(self.client_address, self.connection.getsockname())
+        own = peer == "me" and self._addressed_here() and not self._forwarded()
         stored = gate.stored()
         signed = stored is not None and gate.signed_in(self.headers.get("Cookie"), stored)
-        if not (signed or self._own()):
+        if not (own or signed):
             if stored is None:
                 if not gate.in_setup():
-                    raise Refused(403, "this page has no page password, so it answers only its own user on this "
-                                       "machine: run `skill-hall ui password set` there, or start skill-hall ui "
-                                       "again for a new setup link")
+                    raise Refused(403, self._without_password(peer))
                 self._outside(path, body, stored=None)
             else:
                 self._outside(path, body, stored=stored)
@@ -406,7 +413,6 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self, path: str, stored: str | None) -> None:
         given = self._admit()
         gate = self.server.gate
-        assert gate is not None
         secure = self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
         if path == "/api/signout":
             gate.sign_out(self.headers.get("Cookie"))
@@ -465,13 +471,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve(self, body: bool) -> None:
         path = self._path()
-        prefix = f"/s/{self.server.token}/" if self.server.token else "/"
-        # Compared as bytes: the request line is read as Latin-1, and compare_digest refuses non-ASCII text.
-        given = path.encode("latin-1", "replace")[:len(prefix)]
-        if not hmac.compare_digest(given, prefix.encode("ascii")):
-            self._reply(401, "Open the address skill-hall ui printed; it carries this run's token.\n", body=body)
-            return
-        name = unquote(path[len(prefix):]) or "index.html"
+        name = unquote(path[1:]) or "index.html"
         if name not in self.server.manifest or self.server.bundle_dir is None:
             self._reply(404, "Not found.\n", body=body)
             return
@@ -503,11 +503,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
 
-def hash_password(password: str) -> str:
-    """A scrypt hash of password with a fresh salt, as one line: scrypt$N$r$p$salt$key (base64)."""
-    salt = secrets.token_bytes(16)
-    key = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=32)
-    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${base64.b64encode(salt).decode()}${base64.b64encode(key).decode()}"
+def hash_password(typed: str) -> str:
+    """An Argon2id hash of typed with a fresh salt, as one PHC string (agent-workroom's format and settings)."""
+    return HASHER.hash(typed)
 
 
 def password_problem(chosen: str) -> str | None:
@@ -519,24 +517,24 @@ def password_problem(chosen: str) -> str | None:
     return None
 
 
-def check_password(stored: str, password: str) -> bool:
+def check_password(stored: str, typed: str) -> bool:
+    """Does typed match the stored hash? A hash that cannot be read, or that asks for more than 256 MiB, matches
+    nothing."""
     m = STORED.match(stored.strip())
     if not m:
         return False
-    n, r, p = (int(m.group(i)) for i in (1, 2, 3))
-    if not (2 <= n <= 2 ** 20 and n & (n - 1) == 0 and 1 <= r <= 32 and 1 <= p <= 16):
+    memory, passes, lanes = (int(m.group(i)) for i in (1, 2, 3))
+    if not (8 <= memory <= 256 * 1024 and 1 <= passes <= 16 and 1 <= lanes <= 16):
         return False
     try:
-        salt, key = base64.b64decode(m.group(4), validate=True), base64.b64decode(m.group(5), validate=True)
-        got = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=len(key),
-                             maxmem=256 * 1024 * 1024)
-    except (binascii.Error, ValueError):
+        return HASHER.verify(stored.strip(), typed)
+    except (Argon2Error, InvalidHashError, ValueError):
         return False
-    return hmac.compare_digest(got, key)
 
 
-def password_file(config_dir: Path) -> Path:
-    return config_dir / "ui-password"
+def password_file(config_file: Path) -> Path:
+    """The page password's file, beside the configuration file in use (agent-workroom keeps it beside its settings)."""
+    return config_file.parent / HASH_FILE
 
 
 def read_password(path: Path) -> str | None:
