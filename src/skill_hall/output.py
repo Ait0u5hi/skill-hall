@@ -86,11 +86,22 @@ def render_markdown(catalog: dict) -> str:
     return "\n".join(lines)
 
 
+def check_word(summary: dict) -> str:
+    """The check as said to a person: with no skill found there is nothing to check, which is not a pass.
+    catalog.json keeps pass or fail, and `catalog --check` exits 0 either way."""
+    return "nothing to check" if summary["skills"] == 0 else summary["check"]
+
+
 def summary_lines(catalog: dict, written: list[Path], scrub) -> list[str]:
     s = catalog["summary"]
     f = s["findings"]
     lines = [f"skills {s['skills']} | copies {s['instances']} | variants {s['variants']} | "
-             f"DUPLICATE {f['DUPLICATE']} FORK {f['FORK']} PARSE {f['PARSE']} UNREADABLE {f['UNREADABLE']} | check {s['check']}"]
+             f"DUPLICATE {f['DUPLICATE']} FORK {f['FORK']} PARSE {f['PARSE']} UNREADABLE {f['UNREADABLE']} | "
+             f"check {check_word(s)}"]
+    if s["skills"] == 0:
+        config = catalog["config"]
+        lines.append(f"no skills found: add the folder that holds your skills under sources: in {config['path']}"
+                     f"{'' if config['found'] else ' (the file does not exist yet)'}")
     for x in catalog["findings"]:
         if x["kind"] in ("DUPLICATE", "FORK"):
             lines.append(f"  {x['kind']}: {x['message']}")

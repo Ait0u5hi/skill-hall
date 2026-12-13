@@ -44,7 +44,9 @@ BANNED = [
     (r"\bObject\s*\.\s*(assign|define(Property|Properties))\b", "Object.assign or Object.defineProperty"),
     (r"\bReflect\s*\.", "Reflect"),
     (r"\b(createAttribute(NS)?|setAttributeNode(NS)?|getAttributeNode(NS)?)\b|\.\s*attributes\b", "an attribute node"),
-    (r"\bexecCommand\b", "document.execCommand"),
+    # execCommand("copy") is the copy fallback where the clipboard API is missing (plain http on a LAN address): it
+    # copies the current selection and takes no text. Every other command, and a computed one, stays banned.
+    (r"\bexecCommand\b(?!\s*\(\s*[\"'`]copy[\"'`]\s*\))", "document.execCommand, other than execCommand(\"copy\")"),
     (r"\]\s*\(", "a call through a computed member"),
     (r"\.\s*(on[a-z]+|style|" + URL_PROPERTIES + r")\b\s*[\]},]",
      "a handler, style or URL property inside brackets or braces, as a destructuring target is written"),
@@ -146,6 +148,7 @@ class Sinks(unittest.TestCase):
             'location += text;', 'a.srcset = text;',
             'a.getAttributeNode("href").value = text;', 'a.attributes.href.value = text;', '[a.href] = [text];',
             '({ x: a.href } = { x: text });', "window['ev' + 'al'](text);", 'document.execCommand("insertHTML", false, text);',
+            'document.execCommand(text);', 'document.execCommand("copy" + text);', 'document.execCommand("copy", false, text);',
         ]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

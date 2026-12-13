@@ -1,12 +1,14 @@
 // The views. Each takes the page context and returns { title, node }. Every string from the catalog or a skill
 // reaches the page as a text node through el() (dom.js); links are hash routes made by hashLink.
 
-import { append, el, fill, hashLink } from "./dom.js";
-import { evalView, evalsView, latestRecords, setupView, verdictChip } from "./evals.js";
+import { append, el, fill, hashLink, setAttr } from "./dom.js";
+import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip } from "./evals.js";
 import {
-  KIND_ORDER, SORTS, countOf, formatTime, counts, diffRows, diffStats, emptyQuery, estimateTokens, filterRows, findingsFor,
-  formatValue, evalRecords, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, sharedBy, skillRows,
-  sortRows, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName, verdictCounts, verdictKind,
+  KIND_ORDER, SCORE_FILTERS, SORTS, SOURCE_SNIPPET, countOf, formatTime, counts, diffRows, diffStats, emptyQuery,
+  estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills,
+  latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
+  searchedFolders, sharedBy, skillRows, sortRows, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
+  verdictCounts, verdictKind,
 } from "./model.js";
 
 const MEASURES = [
@@ -73,12 +75,12 @@ function shownFor(ctx) {
   return ctx.tool ? toolName(ctx.idx, ctx.tool) : "";
 }
 
-function table({ caption, columns, rows }) {
+function table({ caption, columns, rows, rowClass = () => null, tableClass = null }) {
   const head = el("thead", {}, el("tr", {}, columns.map((c) => el("th", { scope: "col", class: c.num ? "num" : null }, c.label))));
-  const body = el("tbody", {}, rows.map((row) => el("tr", {}, columns.map((c) =>
-    el("td", { class: c.num ? "num" : null, data: { label: c.label } }, c.cell(row))))));
+  const body = el("tbody", {}, rows.map((row) => el("tr", { class: rowClass(row) }, columns.map((c) =>
+    el("td", { class: [c.num ? "num" : null, c.class || null], data: { label: c.label } }, c.cell(row))))));
   return el("div", { class: "table-wrap" },
-    el("table", { class: "stack" }, caption ? el("caption", { class: "visually-hidden" }, caption) : null, head, body));
+    el("table", { class: ["stack", tableClass] }, caption ? el("caption", { class: "visually-hidden" }, caption) : null, head, body));
 }
 
 function facts(pairs) {
@@ -90,6 +92,10 @@ function findingLinks(ctx, f) {
   if (f.name && ctx.idx.skills.has(f.name)) links.push(hashLink({ view: "skill", name: f.name }, `Open ${f.name}`));
   if (f.kind === "DUPLICATE") links.push(hashLink({ view: "tools" }, "See the agent tools' folders"));
   if (f.kind === "UNREADABLE") links.push(hashLink({ view: "sources" }, "See the sources"));
+  if (f.kind === "HURTS") {
+    const rec = latestHelpRecord(ctx.bundle, f.name);
+    if (rec) links.push(hashLink({ view: "result", name: f.name, id: rec.id }, "Open the result"));
+  }
   if (links.length === 0) return null;
   return el("p", { class: "note" }, links.flatMap((link, i) => (i ? [" · ", link] : [link])));
 }
@@ -108,6 +114,9 @@ function notFound() {
 // ---------- Cockpit ----------
 
 function overview(ctx) {
+  if (ctx.idx.catalog.skills.length === 0) {
+    return { title: "Cockpit", node: el("div", {}, heading("Cockpit"), firstRun(ctx)) };
+  }
   const c = counts(ctx.idx, ctx.tool);
   const who = shownFor(ctx);
   const m = ctx.bundle.measures;
@@ -136,6 +145,23 @@ function overview(ctx) {
   return { title: "Cockpit", node };
 }
 
+// No skill was found anywhere: not "all clear", but where the scan looked and the line to add to the configuration.
+// The folders are the ones the catalog already lists (home written as ~); this view adds nothing to the catalog.
+function firstRun(ctx) {
+  const { folders, config } = searchedFolders(ctx.idx.catalog);
+  const snippet = el("pre", { class: "command", "aria-label": "The lines to add", data: { snippet: "sources" } }, SOURCE_SNIPPET);
+  return el("section", { class: "card first-run", "aria-labelledby": "first-run", data: { state: "no-skills" } },
+    el("h2", { id: "first-run" }, "No skills found yet"),
+    el("p", {}, `skill-hall looked in ${countOf(folders.length, "folder")} and found no SKILL.md. `
+      + "Add the folder where your skills live to the configuration, then run the scan again."),
+    el("ul", { class: "searched", "aria-label": "Where the scan looked" }, folders.map((f) => el("li", {},
+      el("code", {}, f.path), el("span", { class: "note" }, ` ${f.what}`))),
+    el("li", { data: { config: "line" } }, el("code", {}, config.path), el("span", { class: "note" }, ` ${config.what}`))),
+    el("p", {}, "Add to ", el("code", {}, config.path), ", with your own folder:"),
+    snippet,
+    copyButton(snippet, "Copy"));
+}
+
 function verdictsCard(ctx, names, v) {
   const card = el("section", { class: "card", "aria-labelledby": "helps" }, el("h2", { id: "helps" }, "Does each skill help?"));
   if (!v) {
@@ -156,8 +182,7 @@ function verdictsCard(ctx, names, v) {
   if (ranked.length) {
     card.append(el("ul", { class: "rows" }, ranked.slice(0, 6).map((r) => el("li", {},
       verdictChip(verdictKind(r.ww.verdict), r.ww.verdict), " ", hashLink({ view: "skill", name: r.name }, r.name),
-      el("span", { class: "note" }, ` ${Math.round((r.ww.win_rate ?? 0) * 100)}% win · ${r.ww.interval
-        ? `${Math.round(r.ww.interval[0] * 100)}-${Math.round(r.ww.interval[1] * 100)}` : "-"}`)))));
+      el("span", { class: "note" }, ` ${helpNumbers(r.ww)}`)))));
   }
   return card;
 }
@@ -204,8 +229,14 @@ function unprovenNote(ctx) {
 }
 
 function nextStepCard(ctx) {
-  const step = nextStep(ctx.idx, ctx.tool);
-  const card = el("section", { class: "card next", "aria-labelledby": "next-step" }, el("h2", { id: "next-step" }, "Next step"));
+  const step = nextStep(ctx.idx, ctx.tool, ctx.bundle.measures);
+  const card = el("section", { class: ["card", "next", step && step.finding.kind === "HURTS" ? "next-hurts" : null],
+    "aria-labelledby": "next-step" }, el("h2", { id: "next-step" }, "Next step"));
+  if (!step && ctx.tool && counts(ctx.idx, ctx.tool).skills === 0) {
+    append(card, [el("p", { data: { state: "tool-empty" } }, `${shownFor(ctx)} loads no skill on this machine. `,
+      hashLink({ view: "tools" }, "See the folders it reads"))]);
+    return card;
+  }
   if (!step) {
     append(card, [el("p", { class: "all-clear", data: { state: "all-clear" } }, ctx.tool
       ? `All clear for ${shownFor(ctx)}: no duplicate, fork, parse or reading problem.`
@@ -223,7 +254,7 @@ function nextStepCard(ctx) {
 }
 
 function attention(ctx) {
-  const ranked = rankFindings(findingsFor(ctx.idx, ctx.tool));
+  const ranked = [...hurtingSkills(ctx.idx, ctx.tool, ctx.bundle.measures), ...rankFindings(findingsFor(ctx.idx, ctx.tool))];
   const section = el("section", { "aria-labelledby": "attention" },
     el("h2", { id: "attention" }, `Needs attention (${ranked.length})`));
   if (ranked.length === 0) {
@@ -355,6 +386,7 @@ function skillView(ctx) {
     heading(skill.name),
     el("p", { class: "lede" }, reference && reference.withheld ? `No description shown: ${reference.withheld}.`
       : reference && reference.description ? reference.description : "No description."),
+    verdictStrip(ctx, skill.name),
     skillFindings.length || shared
       ? el("div", { class: "tags" }, skillFindings.map((f) => badge(f.kind)), shared ? sharedTag(shared) : null)
       : null,
@@ -372,6 +404,27 @@ function skillView(ctx) {
     picker,
     copyArea);
   return { title: skill.name, node };
+}
+
+// Does it help, at the top of a skill's page: the chip and its numbers, and when the skill hurts, a callout that says
+// so and links to the result. Nothing on a published site, which carries no measures.
+function verdictStrip(ctx, name) {
+  const m = ctx.bundle.measures;
+  if (!m) return null;
+  const cell = (own(m.skills, name) || {}).with_without;
+  const st = helpState(cell);
+  const strip = el("p", { class: ["verdict-strip", `vs-${st.kind}`], data: { help: st.kind } },
+    el("span", { class: "k" }, "Does it help?"), " ", verdictChip(st.kind, st.word), " ",
+    cell ? el("span", { class: "note" }, helpNumbers(cell))
+      : hashLink({ view: "setup", skill: name }, "Set up its with/without test"));
+  if (st.kind !== "hurts") return strip;
+  const rec = latestHelpRecord(ctx.bundle, name);
+  const placebo = verdictKind(cell.vs_placebo) === "hurts" ? ", and against the placebo too" : "";
+  return [strip, el("div", { class: "callout bad", data: { callout: "hurts" } },
+    el("p", {}, el("strong", {}, "Answers were worse with this skill. "),
+      `In its with/without test the blind judge preferred the answer without it (${helpNumbers(cell)}; `
+      + `the 95% interval is below 50%)${placebo}.`),
+    rec ? el("p", {}, hashLink({ view: "result", name, id: rec.id }, "Open the result")) : null)];
 }
 
 function loadLine(ctx, skill, insts) {
@@ -449,9 +502,7 @@ function money(x) {
 
 export function helpsText(cell) {
   if (!cell) return "not evaluated";
-  let text = `${cell.verdict} ${pct(cell.win_rate)}`;
-  if (cell.interval) text += ` [${pct(cell.interval[0])}, ${pct(cell.interval[1])}]`;
-  text += `, ${cell.prompts} prompts`;
+  let text = `${cell.verdict}: ${helpNumbers(cell)}`;
   if (!cell.reportable) text += " (below the minimum)";
   if (cell.vs_placebo) text += `; against the placebo: ${cell.vs_placebo}`;
   return text;
@@ -526,28 +577,45 @@ function skillEvals(ctx, name) {
 function scorecardView(ctx) {
   const m = ctx.bundle.measures;
   if (!m) return { title: "Scorecard", node: el("div", {}, heading("Scorecard"), el("p", {}, NO_MEASURES)) };
-  const rows = [...ctx.idx.skills.values()].map((s) => ({ name: s.name, ...(own(m.skills, s.name) || {}) }))
-    .sort((a, b) => (b.runs || 0) - (a.runs || 0) || (b.cost_usd || 0) - (a.cost_usd || 0) || a.name.localeCompare(b.name));
-  const evaluated = rows.filter((r) => r.with_without).length;
-  const tested = rows.filter((r) => r.new_version).length;
-  return { title: "Scorecard", node: el("div", {},
-    heading("Scorecard"),
-    el("p", { class: "lede" }, `Use and cost over the last ${m.days} days, and the latest test results, for `
-      + `${countOf(rows.length, "skill")}: ${evaluated} evaluated against no skill, ${tested} with a new version tested. `
-      + `Made ${formatTime(m.generated_at)}.`),
-    table({
+  const all = [...ctx.idx.skills.values()].map((s) => ({ ...(own(m.skills, s.name) || {}), name: s.name }));
+  const evaluated = all.filter((r) => r.with_without).length;
+  const tested = all.filter((r) => r.new_version).length;
+  const hurting = scorecardRows(all, "hurts").length;
+  let filter = "all";
+  const box = el("div", {});
+  const buttons = SCORE_FILTERS.map(([key, label]) => el("button", { type: "button", "aria-pressed": key === filter ? "true" : "false",
+    data: { filter: key }, on: { click: () => { filter = key; draw(); } } }, label));
+  const draw = () => {
+    for (const b of buttons) setAttr(b, "aria-pressed", b.dataset.filter === filter ? "true" : "false");
+    const rows = scorecardRows(all, filter);
+    fill(box, rows.length ? table({
       caption: "Scorecard",
+      tableClass: "scorecard",
+      rowClass: (r) => (r.help.kind === "hurts" ? "hurt" : null),
       columns: [
         { label: "Skill", cell: (r) => hashLink({ view: "skill", name: r.name }, r.name) },
+        { label: "Does it help", class: "help", cell: (r) => [verdictChip(r.help.kind, r.help.word),
+          r.with_without ? el("span", { class: "note" }, ` ${helpNumbers(r.with_without)}`) : null] },
         { label: "Runs", num: true, cell: (r) => String(r.runs || 0) },
         { label: "Cost", num: true, cell: (r) => money(r.cost_usd) },
-        { label: "Does it help", cell: (r) => helpsText(r.with_without) },
         { label: "Latest new version", cell: (r) => versionText(r.new_version) },
       ],
       rows,
-    }),
-    el("p", { class: "note" }, "A value nobody measured shows as - or not evaluated, never as zero. "
-      + "Fill them with skill-hall usage, skill-hall usage collect and the with/without and new-version tests.")) };
+    }) : el("p", { class: "note", data: { state: "filtered-empty" } }, filter === "hurts"
+      ? "No skill hurts in its latest with/without test." : "Every skill has a with/without test."));
+  };
+  draw();
+  return { title: "Scorecard", node: el("div", {},
+    heading("Scorecard"),
+    el("p", { class: "lede" }, `Use and cost over the last ${m.days} days, and the latest test results, for `
+      + `${countOf(all.length, "skill")}: ${evaluated} evaluated against no skill`
+      + `${hurting ? ` (${hurting} ${hurting === 1 ? "hurts" : "hurt"})` : ""}, ${tested} with a new version tested. `
+      + `Made ${formatTime(m.generated_at)}.`),
+    el("div", { class: "filter-group", role: "group", "aria-label": "Show" }, buttons),
+    box,
+    el("p", { class: "note" }, "A skill that makes answers worse comes first. A value nobody measured shows as - or "
+      + "no test, never as zero. Fill them with skill-hall usage, skill-hall usage collect and the with/without and "
+      + "new-version tests.")) };
 }
 
 function copySections(ctx, skill, inst) {

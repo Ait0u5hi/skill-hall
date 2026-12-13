@@ -5,7 +5,7 @@
 
 import { el, fill, hashLink } from "./dom.js";
 import {
-  countOf, evalCommand, evalRecords, findRecord, formatTime, gateChecks, intervalRows, own, pctText, promptRows,
+  copyText, countOf, evalCommand, evalRecords, findRecord, formatTime, gateChecks, intervalRows, own, pctText, promptRows,
   rangeText, recordState, setupWarnings, trustChecks, verdictKind,
 } from "./model.js";
 
@@ -35,21 +35,41 @@ function table(caption, columns, rows) {
     el("table", { class: "stack" }, el("caption", { class: "visually-hidden" }, caption), head, body));
 }
 
-// A button that copies text, and says whether it could. Without the clipboard (a page served over plain http from
-// another machine), the text stays on the page to select by hand.
-export function copyButton(getText, label = "Copy command") {
-  const status = el("span", { class: "note", role: "status", "aria-live": "polite" });
-  const button = el("button", { type: "button", on: { click: () => {
-    const text = getText();
-    const done = (ok) => fill(status, ok ? " Copied." : " The browser refused the clipboard: select the text above.");
-    try {
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
-    } catch {
-      done(false);
-    }
+// A button that copies the text of a node on the page. The clipboard API is there only in a secure context (https or
+// localhost), so over plain http on a LAN address the text is selected and copied the legacy way; if that fails too,
+// it stays selected and the page says which keys to press. A copy shows as "Copied" on the button for 2 s.
+export function copyButton(source, label = "Copy command") {
+  const live = el("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
+  const hint = el("span", { class: "note", data: { copy: "hint" } });
+  let timer = 0;
+  const select = () => {
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+  const legacy = () => {
+    select();
+    return document.execCommand("copy");
+  };
+  const button = el("button", { type: "button", data: { copy: "button" }, on: { click: () => {
+    clearTimeout(timer);
+    copyText(source.textContent, { clipboard: navigator.clipboard, legacy }).then((how) => {
+      if (how === "copied") {
+        fill(hint);
+        fill(live, "Copied.");
+        fill(button, "Copied");
+        timer = setTimeout(() => fill(button, label), 2000);
+      } else {
+        select();
+        fill(button, label);
+        fill(live);
+        fill(hint, " Selected. Press Ctrl+C (Cmd+C on a Mac).");
+      }
+    });
   } } }, label);
-  return el("p", { class: "copy" }, button, status);
+  return el("p", { class: "copy" }, button, hint, live);
 }
 
 // ---------- The list ----------
@@ -322,7 +342,7 @@ export function setupView(ctx) {
       el("section", { class: "card", "aria-labelledby": "cmd" },
         el("h2", { id: "cmd" }, "Run it in your terminal"),
         out,
-        copyButton(() => out.textContent),
+        copyButton(out),
         warnings,
         el("h3", {}, "What the run checks before it reports"),
         el("ul", {},

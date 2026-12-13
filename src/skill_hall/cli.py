@@ -19,7 +19,7 @@ from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
     load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
-from .output import summary_lines, write_outputs
+from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
 from .server import LOOPBACK, UiServer, start_run_folder
@@ -252,7 +252,7 @@ def _ui(args: argparse.Namespace) -> int:
             os.umask(umask)
         server.load(run / "export", manifest)
         s = catalog["summary"]
-        print(f"skill-hall ui: {s['skills']} skills, check {s['check']}")
+        print(f"skill-hall ui: {s['skills']} skills, check {check_word(s)}")
         print(f"Open {server.url}")
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
