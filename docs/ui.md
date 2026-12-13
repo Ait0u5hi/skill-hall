@@ -5,9 +5,8 @@
 run the catalog first, so the page is a scan taken when the command started, and it says when
 ("Scanned ...").
 
-Decision records: [ADR 0008](adr/0008-ui-stack.md) (plain ES modules over the catalog's JSON,
-served by the command or written out) and [ADR 0009](adr/0009-look.md) (colours, type and the
-contrast they are held to).
+The page is plain ES modules over the catalog's JSON, served by the command or written out, and
+its colours and type are held to the contrast that `tests/test_ui_contrast.py` measures.
 
 ## Running it
 
