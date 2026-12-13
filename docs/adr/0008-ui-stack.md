@@ -4,7 +4,10 @@
 
 Proposed 2026-12-02. Accepted when the maintainer merges the change that adds it. Amended
 2026-12-12: `ui --host` serves the view on the network behind a password (see "Amendment
-2026-12-12" below); the stack is unchanged.
+2026-12-12" below); the stack is unchanged. Amended 2026-12-13: the sign-in follows
+agent-workroom's, a one-time setup link, a sign-in page and a session cookie in place of HTTP
+Basic (see "Amendment 2026-12-13"); it supersedes the 2026-12-12 rules on how the password is set
+and carried, and the 2026-12-12 wrong-password limit.
 
 ## Context
 
@@ -94,6 +97,9 @@ Option A: a static app in plain ES modules, shipped inside the package, served b
 
 ## Amendment 2026-12-12: reaching the view from another device
 
+Superseded in part by the amendment of 2026-12-13 below: the setup, HTTP Basic and the limit of 10
+wrong passwords per client are replaced; the rest stands.
+
 Skills often sit on a dev box without a screen, and an SSH tunnel per visit is a chore. Options
 weighed on 2026-12-12, against criteria 1, 3, 5 and 9 above:
 
@@ -125,6 +131,60 @@ sign-in gate" and the server "refuses to start until an auth provider ... is con
 Phoenix release notes of 2026-11-02 ("authentication follows the bind address") and its
 authentication guide; MLflow's network security guide (allowed hosts default to localhost and
 private addresses); the self-hosting pages of Langfuse, promptfoo, Open WebUI and Helicone.
+
+## Amendment 2026-12-13: the sign-in follows agent-workroom's
+
+agent-workroom, another project by the same maintainer, settled the same question a day later for its
+own page
+(its decisions.md, entry 12), after a wider comparison. Two tools from one maker that open a page
+to the network in two ways is a cost for the person who runs both, and the 2026-12-12 rules had
+gaps that comparison found: no way to choose the first password from the device that will use the
+page, no sign-out (a browser keeps HTTP Basic credentials until it is closed, and a phone browser
+asks again often), and no setting that keeps the address between starts. Options weighed on
+2026-12-13, against criteria 1, 3, 5 and 9 above:
+
+- **Keep HTTP Basic (the 2026-12-12 rule).** Meets 1 and 5 (no script, no form), but fails the
+  sign-out and the first-password gaps above, and differs from agent-workroom.
+- **Match agent-workroom (chosen).** A one-time setup link for the first password, a sign-in page
+  posting JSON with `fetch` from the page's own script, a session cookie, sign-out, a lockout of 5
+  a minute or 30 an hour, and the address kept as a setting. Meets 1: the sign-in page is two
+  static files under the same content policy (no inline script or style, text only through
+  `textContent`), and POST is taken only at three endpoints, as small JSON from the page's own
+  origin. Meets 5: Python's standard library only.
+- **Accounts or single sign-on inside skill-hall.** One password is one person, as in
+  agent-workroom; a team's sign-in belongs in its proxy (below), not in a read-only catalog view.
+
+Rules that follow, replacing the 2026-12-12 ones they name:
+
+- Any `--host` but 127.0.0.1 is behind a page password. With none set yet, `ui` prints a one-time
+  setup link (`/#setup=<32 hex characters>`: the code rides in the fragment, which browsers never
+  send) instead of exiting 2. It works once, and only until `ui` stops; the browser that brings it
+  chooses the password and is signed in. `skill-hall ui password set | clear | status` does the
+  same from the terminal; `skill-hall ui password` alone is `set`.
+- Only a scrypt hash is kept (unchanged: agent-workroom uses Argon2id, which Python's standard
+  library lacks, and ADR 0003 allows PyYAML only), in a file readable by the user only. It is read
+  at each request, so a new password, or none, ends every session at once.
+- Sessions are random tokens held in memory, a week at most, carried by the cookie
+  `skill_hall_session`: `HttpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` when a proxy says the
+  browser came over HTTPS (`X-Forwarded-Proto`). The page's Sign out button ends one.
+- Wrong passwords and setup codes: 5 in a minute or 30 in an hour, and nothing is checked for a
+  while (429). This replaces 10 per client in 5 minutes.
+- This user's own browser on the machine needs no sign-in: a request over 127.0.0.1 from a socket
+  the kernel says this user owns (`/proc/net/tcp`), addressed to `127.0.0.1:<port>` or
+  `localhost:<port>`, with no forwarding header. Where the table cannot be read, every request
+  signs in. On the default 127.0.0.1, the per-run token stays: the socket check is Linux only, and
+  the token works on every system.
+- The address and port come from `--host`/`--bind` and `--port`, else `SKILL_HALL_HOST` and
+  `SKILL_HALL_PORT`, else `ui: host:` and `ui: port:` in the configuration file, else
+  127.0.0.1:8765, in agent-workroom's order. `--allow-host` stays (agent-workroom has no Host
+  allow-list; here it keeps the DNS-rebinding check for a proxy's name).
+- HTTPS and single sign-on stay outside skill-hall, as before, with agent-workroom's proxy
+  guidance: pass the Host header on, send `X-Forwarded-Proto`, or use an SSH tunnel.
+
+Sources read 2026-12-13: agent-workroom at commit e6fa77d (its pull request 38), public on GitHub:
+`docs/decisions.md` entry 12, the README section on reaching the page from elsewhere,
+`crates/workroom/src/api.rs` (the `Gate`, the cookie line, the request checks) and
+`crates/workroom/web/signin.js`.
 
 ## Sources
 

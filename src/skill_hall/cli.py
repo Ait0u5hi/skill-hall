@@ -23,11 +23,12 @@ from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Contain
 from .output import summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
-from .server import LOOPBACK, PASSWORD_MIN, UiServer, password_file, read_password, start_run_folder, \
+from .server import LOOPBACK, UiServer, password_file, password_problem, read_password, start_run_folder, \
     write_password
 from .usage import TOOLS, claude_code_settings, cost_dir, run_hook, state_dir, usage_dir
 
 TRUST_LINE = "Runs on this machine; nothing is uploaded."
+UI_PORT = 8765
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -54,21 +55,27 @@ def _parser() -> argparse.ArgumentParser:
         "ui",
         help="serve a read-only web view of the catalog (127.0.0.1 by default)",
         description="Build the catalog and serve a read-only web view of it. By default it listens on 127.0.0.1 only, "
-                    "under an address with a fresh random token. With --host it listens on that address instead "
-                    "and asks for a password, set beforehand with `skill-hall ui password`; for HTTPS or access "
-                    "from outside your network, put your own VPN or proxy in front. " + TRUST_LINE,
+                    "under an address with a fresh random token. With --host it listens on that address instead, "
+                    "behind a page password: with none set yet, it prints a one-time setup link, and the browser "
+                    "that opens it chooses one. For HTTPS or access from outside your network, put your own VPN or "
+                    "proxy in front. The address and port can also come from SKILL_HALL_HOST and SKILL_HALL_PORT, "
+                    "or from `ui: host:` and `ui: port:` in the configuration file (a flag wins over a variable, a "
+                    "variable over the file). " + TRUST_LINE,
     )
     ui.add_argument("action", nargs="?", choices=["password"],
-                    help="password: set the password --host asks for (read twice from the terminal, or once from "
-                         "standard input); only a hash is kept, in $XDG_CONFIG_HOME/skill-hall/ui-password")
+                    help="password set | clear | status: choose the page password --host asks for (read twice from "
+                         "the terminal, or once from standard input), remove it, or say whether one is set; only a "
+                         "hash is kept, in $XDG_CONFIG_HOME/skill-hall/ui-password. A new password or none signs "
+                         "every browser out")
+    ui.add_argument("what", nargs="?", choices=["set", "clear", "status"], help=argparse.SUPPRESS)
     ui.add_argument("--config", metavar="PATH", help=config_help)
-    ui.add_argument("--host", "--bind", dest="host", default=LOOPBACK,
+    ui.add_argument("--host", "--bind", dest="host", default=None,
                     help="the address to listen on (default 127.0.0.1); any other, such as 0.0.0.0 for every "
-                         "network, needs the password")
+                         "network, is behind the page password")
     ui.add_argument("--allow-host", metavar="NAME", action="append", default=[],
                     help="also accept requests addressed to NAME (the name a proxy or another machine uses for "
                          "this one); may be given more than once. With --host and no --allow-host, any name passes")
-    ui.add_argument("--port", type=int, default=8765, help="the port (default 8765; 0 picks a free one)")
+    ui.add_argument("--port", type=int, default=None, help=f"the port (default {UI_PORT}; 0 picks a free one)")
     ui.add_argument("--cache", metavar="DIR", help="a folder for the page's files: each run writes its own folder "
                                                    "there, readable by this user only, and removes it when it stops "
                                                    "(default: $XDG_CACHE_HOME/skill-hall/ui/)")
@@ -229,12 +236,25 @@ def _config_dir(home: Path) -> Path:
     return default_config_path(os.environ, home).parent
 
 
-def _ui_password(home: Path) -> int:
+def _ui_password(home: Path, what: str) -> int:
     path = password_file(_config_dir(home))
     shown = HomeScrubber(home).path(path)
+    if what == "status":
+        held = read_password(path) is not None
+        print(f"skill-hall ui: {'a page password is set' if held else 'no page password is set'} ({shown})")
+        return 0
+    if what == "clear":
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            print(f"skill-hall ui: cannot remove {shown}: {exc.strerror or exc}", file=sys.stderr)
+            return 2
+        print("skill-hall ui: no page password is set now; every browser signed in with the old one is signed out. "
+              "`skill-hall ui --host` prints a new setup link at its next start.")
+        return 0
     try:
         if sys.stdin.isatty():
-            typed = getpass.getpass("New password for skill-hall ui: ")
+            typed = getpass.getpass("New page password for skill-hall ui: ")
             if getpass.getpass("Again: ") != typed:
                 print("skill-hall ui: the two did not match; nothing was changed", file=sys.stderr)
                 return 2
@@ -243,49 +263,69 @@ def _ui_password(home: Path) -> int:
     except (EOFError, KeyboardInterrupt):
         print("\nskill-hall ui: stopped; nothing was changed", file=sys.stderr)
         return 2
-    if len(typed) < PASSWORD_MIN:
-        print(f"skill-hall ui: use at least {PASSWORD_MIN} characters; nothing was changed", file=sys.stderr)
+    problem = password_problem(typed)
+    if problem:
+        print(f"skill-hall ui: {problem}; nothing was changed", file=sys.stderr)
         return 2
     try:
         write_password(path, typed)
     except OSError as exc:
         print(f"skill-hall ui: cannot write {shown}: {exc.strerror or exc}", file=sys.stderr)
         return 2
-    print(f"skill-hall ui: kept a hash of it in {shown} (readable by you only). "
-          "`skill-hall ui --host 0.0.0.0` now asks for it.")
+    print(f"skill-hall ui: kept a hash of it in {shown} (readable by you only); every browser signed in with an "
+          "earlier one is signed out. `skill-hall ui --host 0.0.0.0` now asks for it.")
     return 0
+
+
+def _ui_place(args: argparse.Namespace, cfg: Config) -> tuple[str, int] | None:
+    """Where to listen: a flag, else SKILL_HALL_HOST / SKILL_HALL_PORT, else the configuration file, else the
+    default (agent-workroom's order)."""
+    host = args.host or os.environ.get("SKILL_HALL_HOST", "").strip() or cfg.ui_host or LOOPBACK
+    if args.port is not None:
+        port, given = args.port, "--port"
+    elif os.environ.get("SKILL_HALL_PORT", "").strip():
+        given = "SKILL_HALL_PORT"
+        try:
+            port = int(os.environ["SKILL_HALL_PORT"].strip())
+        except ValueError:
+            print(f"skill-hall ui: {given} is not a port number", file=sys.stderr)
+            return None
+    elif cfg.ui_port is not None:
+        port, given = cfg.ui_port, "ui.port"
+    else:
+        port, given = UI_PORT, "the default port"
+    if not 0 <= port <= 65535:
+        print(f"skill-hall ui: {given} {port} is not a port number", file=sys.stderr)
+        return None
+    return host, port
 
 
 def _ui(args: argparse.Namespace) -> int:
     home = _home()
     if args.action == "password":
-        return _ui_password(home)
-    if not 0 <= args.port <= 65535:
-        print(f"skill-hall ui: --port {args.port} is not a port number", file=sys.stderr)
+        return _ui_password(home, args.what or "set")
+    if args.what:
+        print(f"skill-hall ui: `{args.what}` goes after `password`: skill-hall ui password {args.what}",
+              file=sys.stderr)
         return 2
-    password_hash = None
-    if args.host != LOOPBACK:
-        path = password_file(_config_dir(home))
-        password_hash = read_password(path)
-        if password_hash is None:
-            print(f"skill-hall ui: listening on {args.host} needs a password, and "
-                  f"{HomeScrubber(home).path(path)} holds none. Set one first:\n  skill-hall ui password\n"
-                  f"or leave out --host to stay on {LOOPBACK}.", file=sys.stderr)
-            return 2
+    home, scrub, cfg = _load(args)
+    if cfg is None:
+        return 2
+    place = _ui_place(args, cfg)
+    if place is None:
+        return 2
+    host, port = place
     try:
         # listen first: a busy port stops the run before anything is written
-        server = UiServer(port=args.port, host=args.host, password_hash=password_hash,
-                          allow_hosts=tuple(args.allow_host))
+        server = UiServer(port=port, host=host, allow_hosts=tuple(args.allow_host),
+                          password_path=password_file(_config_dir(home)) if host != LOOPBACK else None)
     except OSError as exc:
-        print(f"skill-hall ui: cannot listen on {args.host}:{args.port} ({exc.strerror or exc}); try --port 0 "
+        print(f"skill-hall ui: cannot listen on {host}:{port} ({exc.strerror or exc}); try --port 0 "
               "or another --host", file=sys.stderr)
         return 2
     signal.signal(signal.SIGTERM, _stop)
     run = None
     try:
-        home, scrub, cfg = _load(args)
-        if cfg is None:
-            return 2
         catalog = build_catalog(cfg, home)
         root = _user_path(args.cache, home) if args.cache else default_cache_dir(os.environ, home)
         umask = os.umask(0o077)  # the run's files hold the skills' text: readable by this user only
@@ -293,7 +333,7 @@ def _ui(args: argparse.Namespace) -> int:
             run = start_run_folder(root)
             measures = None if args.as_published else ui_measures(catalog, state_dir(os.environ, home))
             manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published,
-                                    measures=measures)
+                                    measures=measures, signin=server.network)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
@@ -305,9 +345,14 @@ def _ui(args: argparse.Namespace) -> int:
         print(f"skill-hall ui: {s['skills']} skills, check {s['check']}")
         print(f"Open {server.url}")
         if server.network:
-            print(f"Listening on {args.host}: the browser asks for the password (any user name). This is plain "
-                  "HTTP, so the password and the page cross the network unencrypted; beyond a network you trust, "
-                  "reach it through your own VPN or an HTTPS proxy.", file=sys.stderr)
+            print(f"Listening on {host}: a browser there signs in with the page password; your own browser on this "
+                  f"machine at http://{LOOPBACK}:{server.port}/ needs none. This is plain HTTP, so the password and "
+                  "the page cross the network unencrypted; beyond a network you trust, reach it through your own "
+                  "VPN or an HTTPS proxy.", file=sys.stderr)
+            if server.setup_url:
+                print("No page password yet: open this link once, in the browser you will use, to choose one\n"
+                      "(it works until it is used or skill-hall ui stops; only this terminal shows it):\n"
+                      f"  {server.setup_url}")
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:

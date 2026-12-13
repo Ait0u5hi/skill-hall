@@ -352,15 +352,16 @@ class Command(unittest.TestCase):
         self.h.skill("src", "alpha")
         self.h.config({"sources": ["~/src"]})
 
-    def test_another_host_without_a_password_exits_2_before_any_work_and_names_the_password_command(self):
+    def test_a_bad_port_or_misplaced_password_word_exits_2_before_any_work(self):
         cache = self.h.root / "cache"
-        for flag in ("--host", "--bind"):
-            for host in ("0.0.0.0", "::", "192.0.2.10", "localhost", "127.0.0.2"):
-                with self.subTest(flag=flag, host=host):
-                    done = self.h.run("ui", flag, host, "--port", "0", "--cache", str(cache))
-                    self.assertEqual(done.returncode, 2, done.stderr)
-                    self.assertIn("skill-hall ui password", done.stderr)
-                    self.assertFalse(cache.exists(), "the refusal came after work was done")
+        for args in (("--port", "70000"), ("set",), ("--port", "0", "status")):
+            with self.subTest(args=args):
+                done = self.h.run("ui", *args, "--cache", str(cache))
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertFalse(cache.exists(), "the refusal came after work was done")
+        done = self.h.run("ui", "--cache", str(cache), env={"SKILL_HALL_PORT": "eighty"})
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("SKILL_HALL_PORT", done.stderr)
 
     def test_each_run_prints_a_new_token_and_serves_under_it(self):
         tokens = []

@@ -5,10 +5,17 @@ change commands or file formats.
 
 ## Unreleased
 
-- `skill-hall ui --host ADDRESS`: serve the web view on the network, behind a password set with
-  `skill-hall ui password` (kept only as a scrypt hash). 127.0.0.1 with a per-run token stays the
-  default; HTTPS and single sign-on are left to the user's own VPN or proxy. `--allow-host NAME`
-  lets a proxy's name through the Host check.
+- `skill-hall ui --host ADDRESS`: serve the web view on the network, behind a page password kept
+  only as a scrypt hash. With none set yet, the start prints a one-time setup link, and the
+  browser that opens it chooses one; `skill-hall ui password set | clear | status` does the same
+  from the terminal. Other browsers get a sign-in page and a session cookie (`HttpOnly`,
+  `SameSite=Strict`, `Secure` behind an HTTPS proxy, a week at most), and the page has a Sign out
+  button; your own browser on the machine needs no sign-in. 5 wrong passwords a minute or 30 an
+  hour stop the checking for a while. The address and port can also come from `SKILL_HALL_HOST`
+  and `SKILL_HALL_PORT`, or `ui: host:` and `ui: port:` in the configuration file. 127.0.0.1 with
+  a per-run token stays the default; HTTPS and single sign-on are left to the user's own VPN or
+  proxy. `--allow-host NAME` lets a proxy's name through the Host check. (The first version, with
+  the browser's own sign-in box, never shipped in a release.)
 - `skill-hall usage` for Claude Code: a hook that records which skill ran and whether the agent
   chose it or a person typed it (never prompt text, arguments or paths), and an optional receiver
   on 127.0.0.1 that keeps the cost, tokens and time of model calls per active skill.

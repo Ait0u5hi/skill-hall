@@ -53,35 +53,88 @@ contrast they are held to).
 ## From another device
 
 When the skills sit on a machine without a screen (a dev box, a server), `ui` can listen on the
-network itself, behind a password. This is the pattern most self-hosted tools follow: no login on
-127.0.0.1, a required login on any other address, and HTTPS or single sign-on left to whatever you
-already put in front.
+network itself, behind a page password. It works as agent-workroom's page does: no sign-in for
+your own browser on the machine, a sign-in for every other browser, and HTTPS or single sign-on
+left to whatever you already put in front.
+
+**Through SSH**, with nothing to set up: leave this running and open the address `ui` printed on
+the machine you typed it on.
 
 ```
-skill-hall ui password                 # once: type it twice (or pipe it in); at least 12 characters
+ssh -N -L 8765:127.0.0.1:8765 <the machine with the skills>
+```
+
+**On the network, with a page password.** Start with an address to listen on (`0.0.0.0` is every
+address of the machine):
+
+```
 skill-hall ui --host 0.0.0.0           # every network; prints "Open http://<this machine>:8765/"
 skill-hall ui --host 192.0.2.10        # one address only
 ```
 
-- Any `--host` but 127.0.0.1 needs the password. Without one, `ui` exits 2 before reading anything
-  and names `skill-hall ui password`. (`--bind` is the older name for `--host`.)
-- `skill-hall ui password` keeps only a scrypt hash, in `$XDG_CONFIG_HOME/skill-hall/ui-password`
-  (mode 0600). Run it again to change the password; delete the file to remove it.
-- The browser asks for the password with its own sign-in box (HTTP Basic). The user name can be
-  anything. The page sits at `/`, with no token, so the address can be bookmarked.
-- After 10 wrong passwords from one client within 5 minutes, that client gets 429 until the
-  5 minutes pass.
-- The view stays read-only: GET and HEAD only, the same files and the same headers as on
-  127.0.0.1.
-- It is plain HTTP, and `ui` says so when it starts: the password and the page cross the network
-  unencrypted. That is fine on a network you trust. Beyond it, reach the machine through your own
-  VPN (Tailscale, WireGuard and the like) or put an HTTPS proxy in front (your company's load
-  balancer, Caddy, nginx). skill-hall does not include either.
-- Behind a proxy on the same machine, keep the default 127.0.0.1 and add the name the proxy
-  forwards with `--allow-host NAME` (repeatable), so its requests pass the Host check. With
-  `--host` and no `--allow-host`, any name passes, since the password guards the page.
-- An SSH tunnel still works too: `ssh -L 8765:127.0.0.1:8765 <the machine with the skills>`, then
-  open the printed address on your own machine.
+The first time there is no password yet, so it prints a one-time setup link:
+
+```
+No page password yet: open this link once, in the browser you will use, to choose one
+(it works until it is used or skill-hall ui stops; only this terminal shows it):
+  http://<this machine>:8765/#setup=<32 hex characters>
+```
+
+Open it on your phone or laptop and choose a password (at least 12 characters): that browser is
+signed in. Every other browser then gets a sign-in page, and a session cookie once it signs in.
+Your own browser on the machine, at `http://127.0.0.1:8765/` or `http://localhost:8765/`, needs
+none. The code rides after the `#`, which a browser never sends, so it stays out of request lines
+and proxy logs; it works once, and a new start prints a new one while no password is set.
+
+```
+skill-hall ui password set       # choose or change it from the terminal (twice, or piped in once)
+skill-hall ui password clear     # remove it: every browser is signed out
+skill-hall ui password status    # say whether one is set
+```
+
+(`skill-hall ui password` alone is `set`.) Only a scrypt hash is kept, in
+`$XDG_CONFIG_HOME/skill-hall/ui-password` (mode 0600). A new password, or none, ends every
+session at once.
+
+- **Where it listens.** `--host` (also `--bind`) and `--port`, else the variables
+  `SKILL_HALL_HOST` and `SKILL_HALL_PORT`, else `ui: host:` and `ui: port:` in the configuration
+  file, else 127.0.0.1:8765. A flag wins over a variable, a variable over the file. To keep the
+  address for every start, add it to `~/.config/skill-hall/config.yaml`:
+
+  ```yaml
+  ui:
+    host: 0.0.0.0
+    port: 8765
+  ```
+
+- **Sessions.** The cookie is `skill_hall_session`: `HttpOnly`, `SameSite=Strict`, `Path=/`, and
+  `Secure` when a proxy says the browser came over HTTPS. A sign-in lasts a week at most, and every
+  session ends when `ui` stops. The page's **Sign out** button ends this browser's.
+- **Wrong passwords.** 5 in a minute, or 30 in an hour, and the page stops checking for a while
+  (429), the right password included. Wrong setup codes count too.
+- **Your own browser.** A request is yours when it comes over 127.0.0.1 from a connection the
+  kernel says this user owns (Linux's `/proc/net/tcp`; elsewhere, every request signs in), names
+  `127.0.0.1:<port>` or `localhost:<port>` as its host, and carries no forwarding header.
+- **Still read-only.** GET and HEAD for everything, the same files and headers as on 127.0.0.1.
+  POST is taken only at `/api/signin`, `/api/signout` and `/api/setup`: JSON of at most 4 KiB,
+  from the page's own origin (an `Origin` other than the address asked for is refused).
+- **The default is unchanged.** Without `--host` (or a variable or setting naming another
+  address), `ui` listens on 127.0.0.1 under a fresh per-run token, on every system.
+
+The page itself is plain HTTP, and `ui` says so when it starts: the password and the page cross
+the network unencrypted. That is fine on a network you trust. Beyond it, put HTTPS in front with
+what you already use: a VPN (Tailscale, WireGuard and the like) or a reverse proxy (Caddy, nginx,
+your company's load balancer). skill-hall does not bring its own. Behind a proxy:
+
+- Point it at `http://127.0.0.1:8765` and pass the browser's `Host` header on. Every request
+  through it needs a sign-in, even yours: the proxy cannot vouch for who is asking.
+- Send `X-Forwarded-Proto: https` when the browser came over HTTPS, so the cookie is `Secure`.
+- If it forwards a name of its own instead, add that name with `--allow-host NAME` (repeatable),
+  so its requests pass the Host check. With `--host` and no `--allow-host`, any name passes, since
+  the password guards the page.
+
+Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
+like), in front of the page password.
 
 ## What it shows
 
@@ -138,7 +191,8 @@ skill as text, never as markup or code.
     frame-ancestors 'none'; require-trusted-types-for 'script'`
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
     `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
-- It answers GET and HEAD only (405 for other methods it knows, 501 for the rest). It checks the
+- It answers GET and HEAD only (405 for other methods it knows, 501 for the rest), and, on another
+  address, POST at the three sign-in endpoints above. It checks the
   Host header against the address it listens on (400 otherwise, which stops a DNS-rebinding
   page). It serves only the files listed in the page's manifest, compared after percent-decoding
   (404 for anything else, so `/../`, `%2e%2e` and absolute paths never reach the disk). A listed
