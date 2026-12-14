@@ -24,6 +24,11 @@ change commands or file formats.
   `print` and `uninstall` go with it. It says when lingering is off, since a user service then
   waits for a sign-in. A unit of the same name started by hand with `systemd-run` is stopped
   first, so the installed one is what runs.
+- `skill-hall ui` takes two actions: `POST /api/rescan` reads the skills again and serves the new
+  page files, and `POST /api/evals` runs `skill-hall eval` on an existing `.eval.yaml` file under
+  the home folder, with only the skill, k and model names set by the request. `GET /api/jobs`
+  follows them. They are taken only from your own browser or a signed-in one, as JSON from the
+  page's own origin. One eval and one rescan run at a time.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
   The Settings sections and a skill page's tabs wrap to a second line instead of running off the

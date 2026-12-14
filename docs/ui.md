@@ -119,9 +119,10 @@ session at once.
   session ends when `ui` stops. The page's **Sign out** button ends this browser's.
 - **Wrong passwords.** 5 in a minute, or 30 in an hour, and the page stops checking for a while
   (429), the right password included. Wrong setup codes count too.
-- **Still read-only.** GET and HEAD for everything else. POST is taken only at `/api/signin`,
-  `/api/signout` and `/api/setup`: JSON of at most 4 KiB, from the page's own origin (an `Origin`
-  other than the address asked for is refused).
+- **What can change.** GET and HEAD for everything else. POST is taken only at `/api/signin`,
+  `/api/signout` and `/api/setup`, and at the two actions below: JSON of at most 4 KiB, from the
+  page's own origin (an `Origin` other than the address asked for, or a `Sec-Fetch-Site` other
+  than `same-origin`, is refused), the way agent-workroom takes its changes.
 
 The page itself is plain HTTP, and `ui` says so when it starts: the password and the page cross
 the network unencrypted. That is fine on a network you trust. Beyond it, put HTTPS in front with
@@ -156,6 +157,28 @@ stays in its own file. It runs this install by its full path, so reinstall the s
 move or reinstall skill-hall. A user service starts at boot only when lingering is on for you;
 `install` says when it is off, and `loginctl enable-linger` turns it on. A restart ends every
 sign-in, as any stop does.
+
+## Actions
+
+Two things can be started from the page, or from anything that may read it: your own browser
+on this machine, or one signed in with the page password. A browser that is not signed in gets
+401 and nothing starts. Each answers 202 with the new job.
+
+| Request | What it does |
+|---|---|
+| `POST /api/rescan` with `{}` | Reads every skills folder again and serves the new page files; reload the page's data after it ends |
+| `POST /api/evals` with `{"spec": "~/specs/x.eval.yaml", "skill": "x", "k": 3, "model": "...", "judge_model": "..."}` | Runs `skill-hall eval` on that spec; only `spec` is needed |
+| `GET /api/jobs` | The last 20 jobs, newest first: `id`, `kind`, `state` (`queued`, `running`, `done`, `failed`), `started`, `ended`, `summary`, and `spec` and `skill` for an eval |
+| `GET /api/jobs/<id>` | One job, with the last 40 lines of an eval's output in `log_tail` |
+
+An eval runs only a file that exists under your home folder and whose name ends in `.eval.yaml`;
+`skill` must be a skill in the catalog, `k` a whole number from 3 to 20, and the model names
+letters, digits and `. _ : @ / -`. Any other field is refused (400), so the page cannot pass a
+flag, a program or a path of its own. One eval and one rescan run at a time (409 while one does, with the running job's id in `job`).
+The eval's output stays in the run's private folder, with your home folder written as `~` on the
+page, and its record lands under Evals as one run from a terminal would; the page's data is read
+again when it ends. Stopping `skill-hall ui`, or its service, stops a running eval. A view started
+with `--as-published` starts nothing (503).
 
 ## What it shows
 

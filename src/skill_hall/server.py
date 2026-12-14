@@ -10,10 +10,13 @@ address other than 127.0.0.1 the start prints a one-time setup link (/#setup=<co
 and the browser that opens it chooses the password. Wrong passwords and setup codes: 5 a minute or 30 an hour, then
 nothing is checked for a while (429). HTTPS and single sign-on are left to whatever the user puts in front.
 
-Every request is checked in this order: the method is GET or HEAD, or POST to one of the three sign-in endpoints (else
-405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
+Every request is checked in this order: the method is GET or HEAD, or POST to one of the three sign-in endpoints or
+the two write actions, /api/rescan and /api/evals (else 405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
 percent-decoding (else 404, so /../, %2e%2e and absolute paths never reach the disk). A listed file that cannot be read
-gets 404 too, with the same headers. POST bodies are JSON, at most BODY_LIMIT bytes, from the page's own origin.
+gets 404 too, with the same headers. POST bodies are JSON, at most BODY_LIMIT bytes, from the page's own origin (agent-workroom's check: the JSON content
+type, which a form on another site cannot send without asking first, an Origin of this address and a Sec-Fetch-Site of
+same-origin when the browser sends them, and the SameSite=Strict cookie). The write actions are taken only from a
+request that may read the page: this user's own, or signed in; GET /api/jobs and /api/jobs/<id> follow them.
 
 Each run serves from a folder of its own under the cache folder (`run-<process id>-<random>`), made readable by this
 user only, and removes it when it stops; a run folder whose process has ended is removed by the next run.
@@ -40,6 +43,7 @@ from argon2 import PasswordHasher, Type
 from argon2.exceptions import Argon2Error, InvalidHashError
 
 from .bundle import header_policy, is_marked_folder, marked_folder, remove_marked_folder
+from .jobs import JobRefused
 
 LOOPBACK = "127.0.0.1"
 PASSWORD_MIN = 12
@@ -53,7 +57,10 @@ COOKIE = "skill_hall_session"
 SESSION_SECONDS = 7 * 24 * 3600  # how long a sign-in lasts; every session also ends at the stop or a new password
 BODY_LIMIT = 4096  # bytes in a POST body
 FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
-POST_PATHS = ("/api/signin", "/api/signout", "/api/setup")
+SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup")
+WRITE_PATHS = ("/api/rescan", "/api/evals")  # the changes the page can ask for: jobs.py
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS
+JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
                 "/signin.css": ("signin.css", "text/css; charset=utf-8")}
@@ -79,10 +86,11 @@ SECURITY_HEADERS = (
 class Refused(Exception):
     """A request the gate turns down: an HTTP status and the reason shown to the browser."""
 
-    def __init__(self, status: int, reason: str) -> None:
+    def __init__(self, status: int, reason: str, extra: dict | None = None) -> None:
         super().__init__(reason)
         self.status = status
         self.reason = reason
+        self.extra = extra or {}  # more fields for the JSON answer
 
 
 def _digest(text: str) -> bytes:
@@ -277,6 +285,7 @@ class UiServer(ThreadingHTTPServer):
         self.gate = Gate(password_path, clock)
         self.setup_code = self.gate.open_setup() if self.network and self.gate.stored() is None else None
         self.peer_kind = peer_kind
+        self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__((host, port), Handler)
@@ -351,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self._gated(body)
         except Refused as no:
-            self._json(no.status, {"error": no.reason}, close=self.command == "POST")
+            self._json(no.status, {"error": no.reason, **no.extra}, close=self.command == "POST")
 
     # ---------- The sign-in ----------
 
@@ -392,9 +401,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._outside(path, body, stored=stored)
             return
         if self.command == "POST":
-            self._post(path, stored)
+            if path in WRITE_PATHS:
+                self._write(path)
+            else:
+                self._post(path, stored)
             return
-        if path == "/api/signin":
+        if path == "/api/jobs" or JOB_PATH.match(path):
+            self._job_view(path, body)
+        elif path == "/api/signin":
             self._json(200, {"password_set": stored is not None, "signed_in": signed}, body=body)
         elif path in SIGNIN_FILES:
             self._signin_file(path, body)
@@ -404,6 +418,9 @@ class Handler(BaseHTTPRequestHandler):
     def _outside(self, path: str, body: bool, stored: str | None) -> None:
         """A request that needs the password and has not signed in: the sign-in (or setup) page and what it needs,
         the sign-in or setup itself, and nothing else."""
+        if self.command == "POST" and path in WRITE_PATHS:
+            self._admit()  # read the body whole, so the connection stays in step
+            raise Refused(401, "sign in first" if stored else NO_PASSWORD_YET)
         if self.command == "POST":
             self._post(path, stored)
         elif path in ("/", "/index.html"):
@@ -454,9 +471,9 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         host = self.headers.get("Host", "")
         if origin is not None and (not host or origin not in (f"http://{host}", f"https://{host}")):
-            raise Refused(403, "sign-in is taken only from this page's own origin")
+            raise Refused(403, "changes are taken only from this page's own origin")
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
-            raise Refused(403, "sign-in is taken only from this page's own origin")
+            raise Refused(403, "changes are taken only from this page's own origin")
         try:
             given = json.loads(data.decode("utf-8")) if data else {}
         except (UnicodeDecodeError, ValueError):
@@ -464,6 +481,31 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(given, dict):
             raise Refused(400, "the body is not a JSON object")
         return given
+
+    # ---------- The write actions (jobs.py) ----------
+
+    def _write(self, path: str) -> None:
+        """Start a rescan or an eval, for a request that is this user's own or signed in."""
+        given = self._admit()
+        jobs = self.server.jobs
+        if jobs is None:
+            raise Refused(503, "this server runs no jobs")
+        try:
+            job = jobs.start_rescan() if path == "/api/rescan" else jobs.start_eval(given)
+        except JobRefused as no:
+            raise Refused(no.status, no.reason, {"job": no.job} if no.job is not None else None) from None
+        self._json(202, {"job": jobs.get(job.id)})
+
+    def _job_view(self, path: str, body: bool) -> None:
+        jobs = self.server.jobs
+        if path == "/api/jobs":
+            self._json(200, {"jobs": jobs.list() if jobs else []}, body=body)
+            return
+        found = jobs.get(int(JOB_PATH.match(path).group(1))) if jobs else None
+        if found is None:
+            self._json(404, {"error": "no such job"}, body=body)
+        else:
+            self._json(200, found, body=body)
 
     def _signin_file(self, path: str, body: bool) -> None:
         name, content_type = SIGNIN_FILES[path]
