@@ -59,6 +59,14 @@ function cached(path, read) {
 const getText = (path) => cached(path, (r) => r.text());
 const getJSON = (path) => cached(path, (r) => r.json());
 
+// A button in the More menu opens its own popover in place of the menu, so two layers never stack on a phone.
+function swapPop(id) {
+  const more = document.getElementById("more-pop");
+  const target = document.getElementById(id);
+  if (more && more.matches(":popover-open")) more.hidePopover();
+  if (target && !target.matches(":popover-open")) target.showPopover();
+}
+
 // ---------- Theme: System / Light / Dark, in a popover behind the theme icon ----------
 
 const themeChoices = THEMES.map(([value, label]) => el("button", { type: "button", "aria-pressed": "false",
@@ -215,8 +223,9 @@ async function buildTop(catalog) {
       el("li", {}, navLink("tools", "Agent tools")),
       el("li", {}, navLink("sources", "Sources")),
       el("li", {}, navLink("settings", "Settings")),
-      el("li", {}, el("button", { type: "button", popovertarget: "trust-pop", class: ["shield", exposed ? "warn" : null] }, "Local, read-only")),
-      el("li", {}, el("button", { type: "button", popovertarget: "theme-pop" }, "Theme"))),
+      el("li", {}, el("button", { type: "button", class: ["shield", exposed ? "warn" : null], "aria-haspopup": "dialog",
+        on: { click: () => swapPop("trust-pop") } }, "Local, read-only")),
+      el("li", {}, el("button", { type: "button", "aria-haspopup": "dialog", on: { click: () => swapPop("theme-pop") } }, "Theme"))),
     el("p", { class: "note" }, scanned.cloneNode(true), " · ", checkChip(s, false)));
   const topNav = el("nav", { "aria-label": "Views", class: "top-nav" },
     el("ul", { class: "nav" }, NAV.map(([view, label]) => el("li", {}, navLink(view, label)))));

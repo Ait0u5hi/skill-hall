@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
+  menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
+  The Settings sections and a skill page's tabs wrap to a second line instead of running off the
+  screen. `make e2e` saves a 390 px screenshot of every page and of each open menu to
+  `build/e2e-phone/`. It fails when a box cuts its content off at the side, or when a popover
+  opens over another or outside the screen.
 - The catalog reads Antigravity's built-in skills, the ones the app installs in
   `~/.gemini/antigravity/builtin/skills/`, as a folder of role `builtin`. A skill of the same name
   in `~/.gemini/config/skills/` overrides a built-in one, so only that copy counts as loaded. The
