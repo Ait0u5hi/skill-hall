@@ -83,6 +83,10 @@ export function parseRoute(hash) {
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
   if (head === "evals" && rest.length === 0) return { view: "evals" };
+  if (head === "settings" && rest.length === 0) return { view: "settings", section: SETTINGS_SECTIONS[0][0] };
+  if (head === "settings" && rest.length === 1 && SETTINGS_SECTIONS.some(([key]) => key === rest[0])) {
+    return { view: "settings", section: rest[0] };
+  }
   if (head === "evals" && rest.length === 1 && rest[0] === "new") {
     const params = new URLSearchParams(query);
     return { view: "setup", skill: params.get("skill") || "", candidate: params.get("candidate") === "1" };
@@ -112,6 +116,8 @@ export function formatRoute(route) {
       return "#/scorecard";
     case "evals":
       return "#/evals";
+    case "settings":
+      return route.section && route.section !== SETTINGS_SECTIONS[0][0] ? `#/settings/${enc(route.section)}` : "#/settings";
     case "setup": {
       const params = new URLSearchParams();
       if (route.skill) params.set("skill", route.skill);
@@ -766,4 +772,72 @@ export async function copyText(text, { clipboard, legacy }) {
     ok = false;
   }
   return ok ? "copied" : "selected";
+}
+
+// ---------- Settings: what the configuration file says (bundle.settings, the local view only) ----------
+
+export const SETTINGS_SECTIONS = [
+  ["sources", "Sources"], ["ignore", "Ignore list"], ["forks", "Known forks"], ["agents", "Agent tool folders"],
+  ["access", "Page access"], ["other", "Usage and checks"],
+];
+
+// A YAML scalar: plain when it holds only characters that read back as the same string, else double-quoted (a JSON
+// string is a valid YAML double-quoted scalar).
+export function yamlScalar(value) {
+  const v = String(value);
+  const plain = /^[A-Za-z0-9_~./@+-][A-Za-z0-9_~./@+ -]*$/.test(v) && !/ $/.test(v)
+    && !/^(true|false|yes|no|y|n|on|off|null|~)$/i.test(v)
+    && !/^[-+]?(\d[\d_]*\.?[\d_]*|\.\d+)(e[-+]?\d+)?$/i.test(v) // a number, which YAML reads as one
+    && !/^(0[xob]|[-+]?\.(inf|nan)$|\d{4}-\d\d-\d\d)/i.test(v);
+  return plain ? v : JSON.stringify(v);
+}
+
+function yamlList(key, items) {
+  if (items.length === 0) return `${key}: []`;
+  return [`${key}:`, ...items].join("\n");
+}
+
+export function sourceItem(source) {
+  return source.layout && source.layout !== "flat"
+    ? `  - path: ${yamlScalar(source.path)}\n    layout: ${yamlScalar(source.layout)}`
+    : `  - ${yamlScalar(source.path)}`;
+}
+
+// The sources: block as the file has it, or with one entry left out (the change that removes it).
+export function sourcesYaml(sources, without = -1) {
+  return yamlList("sources", (sources || []).filter((_, i) => i !== without).map(sourceItem));
+}
+
+export function ignoreYaml(patterns, without = -1) {
+  return yamlList("ignore", (patterns || []).filter((_, i) => i !== without).map((p) => `  - ${yamlScalar(p)}`));
+}
+
+export function forksYaml(forks, without = -1) {
+  return yamlList("known_forks", (forks || []).filter((_, i) => i !== without)
+    .map((f) => `  - path: ${yamlScalar(f.path)}\n    reason: ${yamlScalar(f.reason)}`));
+}
+
+// One agent tool's entry under agents:, as it would read with enabled (and the folders, when the file replaces them).
+export function agentYaml(id, entry) {
+  const lines = ["agents:", `  ${id}:`];
+  if (entry.enabled === false) lines.push("    enabled: false");
+  if (Array.isArray(entry.folders)) {
+    lines.push(entry.folders.length ? "    folders:" : "    folders: []", ...entry.folders.map((f) => `      - ${yamlScalar(f)}`));
+  }
+  return lines.length === 2 ? `agents:\n  ${id}: {}` : lines.join("\n");
+}
+
+export function uiYaml(ui) {
+  const host = ui && ui.host ? `\n  host: ${yamlScalar(ui.host)}` : "";
+  const port = ui && ui.port !== null && ui.port !== undefined ? `\n  port: ${String(ui.port)}` : "";
+  return host || port ? `ui:${host}${port}` : "ui: {}";
+}
+
+// The `skill-hall config` command for a key the command line can set: only ui.host and ui.port in this version.
+export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port"]);
+
+export function configCommand(key, value) {
+  if (!CONFIG_CLI_KEYS.has(key)) return null;
+  return value === null || value === undefined || value === ""
+    ? `skill-hall config unset ${key}` : `skill-hall config set ${key} ${shellWord(value)}`;
 }

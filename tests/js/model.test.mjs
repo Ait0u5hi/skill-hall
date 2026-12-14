@@ -254,7 +254,7 @@ test("offered keeps a chosen value the list no longer holds, so the control show
 });
 
 test("el builds only the elements on its list", () => {
-  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section"]) {
+  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section", "details", "summary"]) {
     assert.equal(allowedTag(tag), true, tag);
   }
   for (const tag of ["script", "style", "iframe", "object", "embed", "base", "meta", "link", "form", "frame", "img",
@@ -507,4 +507,52 @@ test("copy uses the clipboard API, else the legacy copy, else leaves the text se
   assert.deepEqual(calls, ["legacy"]);
   assert.equal(await m.copyText("x", { clipboard: undefined, legacy: () => false }), "selected");
   assert.equal(await m.copyText("x", { clipboard: refuses, legacy: () => { throw new Error("no"); } }), "selected");
+});
+
+// ---------- Settings ----------
+
+test("the settings view and each of its sections have an address", () => {
+  assert.deepEqual(m.parseRoute("#/settings"), { view: "settings", section: "sources" });
+  for (const [key] of m.SETTINGS_SECTIONS) {
+    const hash = m.formatRoute({ view: "settings", section: key });
+    assert.deepEqual(m.parseRoute(hash), { view: "settings", section: key }, hash);
+  }
+  assert.equal(m.formatRoute({ view: "settings", section: "sources" }), "#/settings");
+  assert.equal(m.formatRoute({ view: "settings", section: "access" }), "#/settings/access");
+  for (const hash of ["#/settings/nothing", "#/settings/access/x", "#/settings/__proto__"]) {
+    assert.equal(m.parseRoute(hash).view, "notfound", hash);
+  }
+});
+
+test("a YAML scalar reads back as the same string", () => {
+  assert.equal(m.yamlScalar("~/team-skills/skills"), "~/team-skills/skills");
+  assert.equal(m.yamlScalar("*.log"), '"*.log"');
+  assert.equal(m.yamlScalar("scratch/"), "scratch/");
+  for (const word of ["true", "no", "null", "~", "8765", "1.5", "1_000", "0x1f", ".inf", "2026-12-01", "1e3", "a: b", "# x", "x #y", "trailing ", "", "it's"]) {
+    assert.notEqual(m.yamlScalar(word), word, word);
+    assert.equal(JSON.parse(m.yamlScalar(word)), word, word);
+  }
+});
+
+test("each section's lines are the file's, and a change leaves out one entry", () => {
+  const sources = [{ path: "~/team/skills", layout: "flat" }, { path: "~/lib/skills", layout: "tiers" }];
+  assert.equal(m.sourcesYaml(sources), "sources:\n  - ~/team/skills\n  - path: ~/lib/skills\n    layout: tiers");
+  assert.equal(m.sourcesYaml(sources, 0), "sources:\n  - path: ~/lib/skills\n    layout: tiers");
+  assert.equal(m.sourcesYaml([]), "sources: []");
+  assert.equal(m.ignoreYaml(["*.log", "scratch/"], 1), 'ignore:\n  - "*.log"');
+  assert.equal(m.forksYaml([{ path: "~/a/x", reason: "made: by hand" }]),
+    'known_forks:\n  - path: ~/a/x\n    reason: "made: by hand"');
+  assert.equal(m.agentYaml("codex", { enabled: false, folders: null }), "agents:\n  codex:\n    enabled: false");
+  assert.equal(m.agentYaml("codex", { enabled: true, folders: ["~/a"] }), "agents:\n  codex:\n    folders:\n      - ~/a");
+  assert.equal(m.agentYaml("pi", { enabled: true, folders: null }), "agents:\n  pi: {}");
+  assert.equal(m.uiYaml({ host: "0.0.0.0", port: 9000 }), 'ui:\n  host: 0.0.0.0\n  port: 9000');
+  assert.equal(m.uiYaml({ host: null, port: null }), "ui: {}");
+});
+
+test("a config command is offered only for the keys the command line sets", () => {
+  assert.equal(m.configCommand("ui.host", "0.0.0.0"), "skill-hall config set ui.host 0.0.0.0");
+  assert.equal(m.configCommand("ui.port", 8765), "skill-hall config set ui.port 8765");
+  assert.equal(m.configCommand("ui.host", null), "skill-hall config unset ui.host");
+  assert.equal(m.configCommand("sources", "~/x"), null);
+  assert.equal(m.configCommand("ignore", "*.log"), null);
 });

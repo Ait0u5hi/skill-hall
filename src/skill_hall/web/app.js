@@ -12,9 +12,9 @@ const CATALOG_SCHEMA = "skill-hall/catalog@0";
 const THEMES = ["", "light", "dark"];
 const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
 const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], ["scorecard", "Scorecard"],
-  ["tools", "Agent tools"], ["sources", "Sources"]];
+  ["tools", "Agent tools"], ["sources", "Sources"], ["settings", "Settings"]];
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
-  sources: "sources", evals: "evals", result: "evals", setup: "evals" };
+  sources: "sources", evals: "evals", result: "evals", setup: "evals", settings: "settings" };
 
 const state = { idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [] };
 const main = document.getElementById("main");

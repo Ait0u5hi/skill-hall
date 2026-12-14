@@ -117,6 +117,8 @@ class Contrast(unittest.TestCase):
             ".diff .meta": ["panel"],
             ".diff .hunk": ["blue-bg"],
             '.nav a[aria-current="page"]': ["tint"],
+            '.settings-nav a[aria-current="page"]': ["tint"],
+            ".banner.info": ["tint"],
             ".measures td:nth-child(2)": ["panel"],
         }
         for selector, grounds in drawn_on.items():
@@ -126,6 +128,19 @@ class Contrast(unittest.TestCase):
             for bg in grounds:
                 for scheme in (0, 1):
                     self.assertGreaterEqual(worst(self.values, colour, bg, scheme), 4.5, f"{selector} on {bg}")
+
+    def test_the_sign_in_page_measures_its_own_pairs(self):
+        # signin.css repeats the tokens it uses; its primary button draws --bg on --accent, its error --red on --panel.
+        css = (CSS.parent / "signin.css").read_text(encoding="utf-8")
+        values = tokens(css)
+        for name in values:
+            self.assertEqual(values[name], self.values[name], f"signin.css --{name} differs from style.css")
+        button = re.search(r"\nbutton\s*\{([^}]*)\}", css).group(1)
+        self.assertIn("background: var(--accent)", button)
+        self.assertIn("color: var(--bg)", button)
+        for fg, bg in (("bg", "accent"), ("red", "panel"), ("text-2", "panel"), ("text", "panel")):
+            for scheme in (0, 1):
+                self.assertGreaterEqual(ratio(rgba(values[fg][scheme]), rgba(values[bg][scheme])), 4.5, f"{fg} on {bg}")
 
     def test_a_failing_pair_would_be_reported(self):
         planted = dict(self.values, muted=("#737373", "#737373"))

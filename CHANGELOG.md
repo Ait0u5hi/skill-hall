@@ -5,6 +5,17 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall ui` has a read-only Settings page (`#/settings`) that shows the configuration file
+  section by section: sources (order, folder, layout, git state, skills, "not found"), the ignore
+  list, known forks, agent tool folders, page access (address, port, whether a page password is
+  set, never the password or its hash), and a line saying usage, cost and checks have no keys in
+  the file. The page changes nothing: each change is shown as the lines to put in the file, with
+  Copy, and as the `skill-hall config` command where one exists (`ui.host`, `ui.port`). The
+  Sources page shows what the file says beside what the scan found. A published site (`site`,
+  `ui --as-published`) leaves the configuration out.
+- The sign-in page of `skill-hall ui --host` shows the app's mark and an accent-coloured button,
+  and a wrong page password reads "That isn't the page password." Cards no longer have an empty
+  band above their first heading (Agent tools).
 - `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
   `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
   each connection; elsewhere every browser signs in). `--host ADDRESS` serves it on that
