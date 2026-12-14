@@ -405,6 +405,40 @@ class Eval(unittest.TestCase):
         self.assertIsNone(next(r for r in card["skills"] if r["name"] == "tidy")["with_without"],
                           "a new-version record is not a with/without result")
 
+    def test_improve_proposes_eval_accepts_and_apply_copies(self):
+        """The whole loop: a proposer's candidate is judged by `eval --candidate`, and only then applied."""
+        new = self.h.root / "proposed" / "SKILL.md"
+        new.parent.mkdir()
+        new.write_text("---\nname: tidy\ndescription: Helps with tidy work.\n---\n\nBetter steps.\n")
+        env = {"PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(self.site),
+               "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", "FAKE_JUDGE": "candidate"}
+        done = self.h.run("improve", "propose", str(self.skill), "--proposer", "file", "--candidate", str(new),
+                          "--eval", str(self.spec()), "--", "--k", "3", env=env)
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertIn("tidy: new version accept", done.stdout)
+        self.assertEqual(self.candidate_record()["result"]["decision"], "accept")
+        [kept] = (self.state / "improve" / "tidy").glob("*/candidate/tidy")
+        self.assertNotIn("Better steps.", (self.skill / "SKILL.md").read_text())
+        applied = self.h.run("improve", "apply", str(kept), str(self.skill), env=env)
+        self.assertEqual(applied.returncode, 0, applied.stderr + applied.stdout)
+        self.assertIn("Better steps.", (self.skill / "SKILL.md").read_text())
+        self.assertTrue((self.skill / "scripts" / "run.sh").exists())
+
+    def test_improve_rejected_candidate_is_not_applied(self):
+        new = self.h.root / "proposed" / "SKILL.md"
+        new.parent.mkdir()
+        new.write_text("---\nname: tidy\ndescription: Helps with tidy work.\n---\n\nWorse steps.\n")
+        env = {"PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(self.site),
+               "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", "FAKE_JUDGE": "candidate", "FAKE_REGRESS": "all"}
+        done = self.h.run("improve", "propose", str(self.skill), "--proposer", "file", "--candidate", str(new),
+                          "--eval", str(self.spec()), env=env)
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertTrue(self.candidate_record()["result"]["decision"].startswith("reject"))
+        [kept] = (self.state / "improve" / "tidy").glob("*/candidate/tidy")
+        applied = self.h.run("improve", "apply", str(kept), str(self.skill), env=env)
+        self.assertEqual(applied.returncode, 2, applied.stdout)
+        self.assertNotIn("Worse steps.", (self.skill / "SKILL.md").read_text())
+
     def test_candidate_that_loses_a_task_is_rejected(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate()), FAKE_JUDGE="candidate", FAKE_REGRESS="all")
         rec = self.candidate_record()
