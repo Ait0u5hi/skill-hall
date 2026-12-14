@@ -17,7 +17,7 @@ there, and takes back the folder it leaves. The proposer never sees the evals th
 any spec, held-out prompts or any other skill. The skill's own `evals/` is then put back exactly
 as it was, whatever the proposer wrote there.
 
-A candidate is refused, and nothing is kept, when:
+A candidate is refused, and only the proposer's log is kept, when:
 
 - its `SKILL.md` has no front matter name, or the name changed (a new version keeps the name);
 - its `evals/` differ from the skill's (a candidate made elsewhere, given as a folder);

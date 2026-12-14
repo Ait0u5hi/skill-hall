@@ -180,7 +180,8 @@ def _skillopt_candidate(stdout: bytes, copy_md: Path) -> tuple[str, dict]:
                                         "n_accepted_edits", "n_rejected_edits", "no_edits_reason")}
     staging = report.get("staging_dir") or ""
     if not staging:
-        raise ImproveError(f"skillopt-sleep staged no new version ({report.get('no_edits_reason') or report.get('gate_action') or 'no reason given'})")
+        why = report.get("no_edits_reason") or report.get("gate_action") or "no reason given"
+        raise ImproveError(f"skillopt-sleep staged no new version ({why}; {report.get('n_tasks', 0)} task(s) mined)")
     manifest_path = Path(staging) / "manifest.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
