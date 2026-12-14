@@ -24,6 +24,15 @@ change commands or file formats.
   with/without result) and an Evals section: every eval record, one result with its interval
   plot, trust checks, cost per arm and per-prompt scores, a new version's gate checks, and a form
   that builds an eval command to copy. Local view only; the page never runs anything.
+- `skill-hall ui` leads with the verdict: the scorecard shows each result as a chip, puts a skill
+  that hurts first with a red edge and filters to Hurts or No test; a skill's page opens with
+  "Does it help?" and a callout when it hurts; the cockpit's next step names a loaded skill that
+  hurts before duplicates and forks. Intervals read "29 to 51%".
+- Copy buttons work over plain http on a LAN address: without the clipboard API they select the
+  text and copy it, or leave it selected and say which keys to press.
+- With no skill found, the cockpit says "No skills found yet", lists each folder it read and the
+  lines to add to the configuration; the check reads "nothing to check" instead of pass in the
+  page and in the catalog and ui commands' output (catalog.json keeps pass or fail).
 
 ## 0.1.0
 

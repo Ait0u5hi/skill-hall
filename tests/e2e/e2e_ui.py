@@ -343,6 +343,68 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.close()
 
 
+# ---------- An empty catalog, and Copy without the clipboard API ----------
+
+# Plain http on a LAN address is not a secure context, so the browser offers no navigator.clipboard. This takes it
+# away on the loopback address too, and records each document.execCommand call with the selection it copied.
+NO_CLIPBOARD = """Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined, configurable: true });
+window.__copies = []; window.__refuseCopy = false;
+const realExec = Document.prototype.execCommand;
+Document.prototype.execCommand = function (cmd, ...rest) {
+  const ok = realExec.call(this, cmd, ...rest);
+  window.__copies.push([cmd, String(window.getSelection())]);
+  return window.__refuseCopy ? false : ok; };"""
+
+
+def first_run(r: Report, browser, base: str, label: str) -> None:
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens on an empty catalog")
+        text = p.locator("main").text_content() or ""
+        r.check("No skills found yet" in text, f"{label}: an empty catalog says no skills found yet", text[:200])
+        r.check("All clear" not in text and "Nothing needs attention" not in text,
+                f"{label}: an empty catalog is not all clear", text[:300])
+        check = (p.locator("[data-check]").first.text_content() or "").strip()
+        r.check(check == "nothing to check", f"{label}: the check reads nothing to check", check)
+        items = [t.strip() for t in p.locator("ul.searched > li").all_text_contents()]
+        r.check(len(items) >= 3 and all(t.startswith("~/") for t in items), f"{label}: each folder checked is listed from ~/", str(items))
+        r.check(any(t.endswith(" empty") for t in items) and any(t.endswith("not on this machine") for t in items)
+                and any(t.endswith("no configuration file yet") for t in items), f"{label}: each folder says what it held", str(items))
+        r.check(not stray_words(w), f"{label}: the first-run state prints no empty part", str(stray_words(w)))
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
+    w = Watched(browser, DESKTOP)
+    w.context.add_init_script(NO_CLIPBOARD)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        r.check(p.evaluate("() => navigator.clipboard === undefined"), f"{label}: the page has no clipboard API, as over a LAN address")
+        snippet = (p.locator('[data-snippet="sources"]').text_content() or "")
+        button = p.locator('[data-copy="button"]').first
+        button.click()
+        p.wait_for_function("() => window.__copies.length === 1")
+        copies = p.evaluate("() => window.__copies")
+        r.check(copies == [["copy", snippet]], f"{label}: Copy selects the text and copies it the legacy way", str(copies))
+        r.check(button.text_content() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
+        p.wait_for_function("() => document.querySelector('[data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
+        r.check(True, f"{label}: the button reads Copy again after 2 s")
+        p.evaluate("() => { window.__refuseCopy = true; window.getSelection().removeAllRanges(); }")
+        button.click()
+        p.wait_for_function("() => window.__copies.length === 2")
+        hint = (p.locator('[data-copy="hint"]').first.text_content() or "").strip()
+        r.check(hint == "Selected. Press Ctrl+C (Cmd+C on a Mac).", f"{label}: a refused copy says what to press", hint)
+        r.check(p.evaluate("() => String(window.getSelection())") == snippet, f"{label}: a refused copy leaves the text selected")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
 ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
 
 
@@ -512,6 +574,16 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
+                empty = Home(cleanups)
+                (empty.home / ".claude" / "skills").mkdir(parents=True)
+                empty_ui = UiProcess(args.skill_hall, empty.home, empty.root / "cache")
+                try:
+                    print("----  ui on an empty home: the first-run state", flush=True)
+                    stage(r, "empty", "first run", first_run, r, browser, empty_ui.url, "empty")
+                    stage(r, "empty", "copy", copy_without_clipboard, r, browser, empty_ui.url, "empty")
+                    stage(r, "empty", "accessibility", accessibility, r, browser, empty_ui.url, "empty", axe, ["#/"])
+                finally:
+                    empty_ui.stop()
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()

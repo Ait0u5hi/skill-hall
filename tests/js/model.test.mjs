@@ -360,7 +360,7 @@ test("the interval rows carry the noise band; percentages never invent a value",
   assert.deepEqual(noise.interval, [0.44, 0.56]);
   assert.equal(m.pctText(null), "-");
   assert.equal(m.rangeText(null), "-");
-  assert.equal(m.rangeText([0.62, 0.79]), "62-79%");
+  assert.equal(m.rangeText([0.62, 0.79]), "62 to 79%");
 });
 
 test("the gate's checks: a protected regression, the pass rate, the held-out spec", () => {
@@ -399,4 +399,112 @@ test("the setup form builds a quoted command and warns about settings that canno
 test("tier counts read where copies sit in a tiered source", () => {
   const idx = m.indexCatalog(catalog());
   assert.deepEqual(m.tierCounts(idx), [["core", 1]]);
+});
+
+// ---------- Leading with the verdict ----------
+
+function measures(cells) {
+  return { days: 30, skills: Object.fromEntries(Object.entries(cells).map(([name, ww]) => [name, { runs: 1, with_without: ww }])) };
+}
+const HURTS = { verdict: "hurts", win_rate: 0.4, interval: [0.29, 0.51], prompts: 20, reportable: true, vs_placebo: "hurts" };
+const HELPS = { verdict: "helps", win_rate: 0.74, interval: [0.63, 0.85], prompts: 24, reportable: true };
+
+test("a with/without cell becomes one chip: helps, hurts, no effect, no verdict or no test", () => {
+  assert.deepEqual(m.helpState(undefined), { kind: "untested", word: "no test" });
+  assert.deepEqual(m.helpState(HELPS), { kind: "helps", word: "helps" });
+  assert.deepEqual(m.helpState(HURTS), { kind: "hurts", word: "hurts" });
+  assert.deepEqual(m.helpState({ ...HELPS, verdict: "no detectable effect" }), { kind: "none", word: "no effect" });
+  assert.deepEqual(m.helpState({ ...HURTS, reportable: false }), { kind: "noverdict", word: "no verdict" });
+  assert.deepEqual(m.helpState({ ...HELPS, verdict: "not loaded" }), { kind: "noverdict", word: "no verdict" });
+  assert.equal(m.helpNumbers(HURTS), "40% win · 29 to 51% · 20 prompts");
+  assert.equal(m.helpNumbers({ verdict: "not loaded", reportable: false }), "- win · - · - prompts");
+  assert.equal(m.helpNumbers(null), "");
+});
+
+test("the scorecard puts a skill that hurts first, and filters to hurts or to no test", () => {
+  const rows = [
+    { name: "busy", runs: 50, cost_usd: 5, with_without: HELPS },
+    { name: "bad", runs: 2, cost_usd: 0.1, with_without: HURTS },
+    { name: "worse", runs: 1, cost_usd: null, with_without: { ...HURTS, win_rate: 0.2 } },
+    { name: "fresh", runs: 9 },
+  ];
+  assert.deepEqual(m.scorecardRows(rows).map((r) => r.name), ["worse", "bad", "busy", "fresh"]);
+  assert.deepEqual(m.scorecardRows(rows, "hurts").map((r) => r.name), ["worse", "bad"]);
+  assert.deepEqual(m.scorecardRows(rows, "untested").map((r) => r.name), ["fresh"]);
+  assert.equal(m.scorecardRows(rows).find((r) => r.name === "fresh").help.word, "no test");
+});
+
+test("the next step puts a loaded skill that hurts above a duplicate, and only for the tools that load it", () => {
+  const idx = m.indexCatalog(catalog());
+  const meas = measures({ gamma: HURTS, alpha: HELPS, broken: HURTS });
+  const step = m.nextStep(idx, "", meas);
+  assert.equal(step.finding.kind, "HURTS");
+  assert.equal(step.title, "gamma makes answers worse");
+  assert.match(step.action, /^Answers were worse with gamma in its with\/without test \(40% win · 29 to 51% · 20 prompts\), and against the placebo too\. /);
+  assert.match(step.action, /Claude Code, Codex load,/);
+  assert.deepEqual(step.where, ["~/lib/core/gamma"]);
+  // broken hurts too, but no agent tool loads it: it is not the next step, and not listed.
+  assert.deepEqual(m.hurtingSkills(idx, "", meas).map((f) => f.name), ["gamma"]);
+  assert.equal(m.nextStep(idx, "codex", meas).finding.name, "gamma");
+  assert.notEqual((m.nextStep(idx, "pi", meas) || { finding: {} }).finding.kind, "HURTS");
+  // Without measures (a published site) the catalog's own ranking stands.
+  assert.equal(m.nextStep(idx, "").finding.kind, "DUPLICATE");
+  assert.equal(m.nextStep(idx, "", measures({ gamma: { ...HURTS, reportable: false } })).finding.kind, "DUPLICATE");
+});
+
+test("the latest with/without record of a skill, never a new-version one", () => {
+  const bundle = { measures: { evals: [
+    { id: "n1", skill: "gamma", kind: "new-version" }, { id: "w2", skill: "gamma", kind: "with-without" }, { id: "w1", skill: "gamma", kind: "with-without" }] } };
+  assert.equal(m.latestHelpRecord(bundle, "gamma").id, "w2");
+  assert.equal(m.latestHelpRecord(bundle, "alpha"), null);
+  assert.equal(m.latestHelpRecord({}, "gamma"), null);
+});
+
+// ---------- An empty catalog ----------
+
+test("with no skill the check reads nothing to check, not pass", () => {
+  assert.equal(m.checkWord({ skills: 0, check: "pass" }), "nothing to check");
+  assert.equal(m.checkWord({ skills: 3, check: "pass" }), "pass");
+  assert.equal(m.checkWord({ skills: 3, check: "fail" }), "fail");
+});
+
+test("the first-run state lists each folder the scan read once, with what it found, and the configuration", () => {
+  const empty = {
+    config: { path: "~/.config/skill-hall/config.yaml", found: false }, sources: [],
+    agent_tools: [
+      { id: "claude-code", folders: [{ path: "~/.claude/skills", exists: true }, { path: "~/.agents/skills", exists: false }] },
+      { id: "codex", folders: [{ path: "~/.agents/skills", exists: false }] },
+    ],
+  };
+  const out = m.searchedFolders(empty);
+  assert.deepEqual(out.folders, [{ path: "~/.claude/skills", what: "empty" }, { path: "~/.agents/skills", what: "not on this machine" }]);
+  assert.deepEqual(out.config, { path: "~/.config/skill-hall/config.yaml", what: "no configuration file yet" });
+  const listed = { ...empty, config: { ...empty.config, found: true } };
+  assert.equal(m.searchedFolders(listed).config.what, "no sources listed");
+  const withSource = { ...listed, sources: [{ index: 1, path: "~/team", exists: false, skills: 0 }, { index: 2, path: "~/lib", exists: true, skills: 0 }] };
+  assert.deepEqual(m.searchedFolders(withSource).folders.slice(0, 2),
+    [{ path: "~/team", what: "not on this machine" }, { path: "~/lib", what: "empty" }]);
+  assert.equal(m.searchedFolders(withSource).config.what, "2 sources listed");
+  assert.match(m.SOURCE_SNIPPET, /^sources:\n  - ~\//);
+});
+
+// ---------- Copy, with a fallback ----------
+
+test("copy uses the clipboard API, else the legacy copy, else leaves the text selected", async () => {
+  const calls = [];
+  const legacyOk = () => { calls.push("legacy"); return true; };
+  const ok = { writeText: async (t) => { calls.push(`api:${t}`); } };
+  assert.equal(await m.copyText("x", { clipboard: ok, legacy: legacyOk }), "copied");
+  assert.deepEqual(calls, ["api:x"]);
+  calls.length = 0;
+  // Plain http on a LAN address: no clipboard API at all.
+  assert.equal(await m.copyText("x", { clipboard: undefined, legacy: legacyOk }), "copied");
+  assert.deepEqual(calls, ["legacy"]);
+  calls.length = 0;
+  // The API is there but refuses (no permission, no focus).
+  const refuses = { writeText: async () => { throw new Error("NotAllowedError"); } };
+  assert.equal(await m.copyText("x", { clipboard: refuses, legacy: legacyOk }), "copied");
+  assert.deepEqual(calls, ["legacy"]);
+  assert.equal(await m.copyText("x", { clipboard: undefined, legacy: () => false }), "selected");
+  assert.equal(await m.copyText("x", { clipboard: refuses, legacy: () => { throw new Error("no"); } }), "selected");
 });
