@@ -16,6 +16,7 @@ import sys
 import unittest
 
 from catalog_fixtures import Home, clean_env
+from skill_hall import server as srv
 from skill_hall.server import UiServer
 
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
@@ -340,6 +341,54 @@ class Paths(unittest.TestCase):
         self.assertNotIn(str(h.root).encode(), data)
         (path,) = [s["path"] for s in json.loads(data)["sources"]]
         self.assertRegex(path, r"^<external-\d+>$")
+
+
+class SettingsSection(unittest.TestCase):
+    """The local view carries what the configuration file says, for the Settings page; --as-published does not."""
+
+    def test_a_local_run_carries_the_file_and_a_published_one_does_not(self):
+        h = Home(self)
+        h.skill("src", "alpha")
+        h.config({"sources": ["~/src", {"path": "~/lib", "layout": "tiers"}], "ignore": ["*.log"],
+                  "known_forks": [{"path": "~/forks/alpha", "reason": "kept apart on purpose"}],
+                  "agents": {"codex": {"enabled": False}, "pi": {"folders": ["~/pi-skills"]}},
+                  "ui": {"port": 8899}})
+        cache = h.root / "cache"
+        local = UiRun(self, h, "--cache", str(cache))
+        status, data = local.get("bundle.json")
+        self.assertEqual(status, 200)
+        settings = json.loads(data)["settings"]
+        self.assertEqual(settings["path"], "~/.config/skill-hall/config.yaml")
+        self.assertTrue(settings["found"])
+        self.assertEqual(settings["sources"], [{"path": "~/src", "layout": "flat"}, {"path": "~/lib", "layout": "tiers"}])
+        self.assertEqual(settings["ignore"], ["*.log"])
+        self.assertEqual(settings["known_forks"], [{"path": "~/forks/alpha", "reason": "kept apart on purpose"}])
+        self.assertEqual(settings["agents"]["codex"], {"enabled": False, "folders": None, "listed": True})
+        self.assertEqual(settings["agents"]["pi"], {"enabled": True, "folders": ["~/pi-skills"], "listed": True})
+        self.assertEqual(settings["agents"]["claude-code"], {"enabled": True, "folders": None, "listed": False})
+        self.assertEqual(settings["ui"], {"host": None, "port": 8899, "served_host": "127.0.0.1",
+                                          "served_port": local.port, "password_set": False})
+        self.assertNotIn(str(h.home).encode(), data)
+        local.stop()
+        published = UiRun(self, h, "--cache", str(cache), "--as-published")
+        status, data = published.get("bundle.json")
+        self.assertEqual(status, 200)
+        self.assertNotIn("settings", json.loads(data))
+
+    def test_a_set_page_password_shows_as_on_and_never_as_its_hash(self):
+        h = Home(self)
+        h.skill("src", "alpha")
+        cfg = h.config({"sources": ["~/src"]})
+        srv.write_password(srv.password_file(cfg), "correct horse battery")
+        stored = srv.read_password(srv.password_file(cfg))
+        self.assertIsNotNone(stored)
+        run = UiRun(self, h, "--cache", str(h.root / "cache"))
+        status, data = run.get("bundle.json")
+        self.assertEqual(status, 200)
+        self.assertIs(json.loads(data)["settings"]["ui"]["password_set"], True)
+        for each in ("index.html", "bundle.json", "catalog.json", "settings.js"):
+            self.assertNotIn(stored.encode(), run.get(each)[1], each)
+            self.assertNotIn(b"$argon2", run.get(each)[1], each)
 
 
 class Command(unittest.TestCase):

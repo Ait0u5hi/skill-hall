@@ -99,6 +99,11 @@ class Export(unittest.TestCase):
     def files(self) -> dict[str, bytes]:
         return {str(p.relative_to(self.out)): p.read_bytes() for p in self.out.rglob("*") if p.is_file()}
 
+    def test_a_published_site_carries_no_settings(self):
+        # What the configuration file says is for the local view only (bundle.settings_view): `site` leaves it out.
+        self.assertNotIn("settings", self.bundle)
+        self.assertNotIn("settings", self.files()["bundle.json"].decode("utf-8").split('"catalog"')[0])
+
     def test_index_carries_the_policy_without_what_a_meta_element_ignores(self):
         page = (self.out / "index.html").read_text(encoding="utf-8")
         metas = re.findall(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">', page)
