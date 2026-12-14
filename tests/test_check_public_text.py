@@ -366,6 +366,33 @@ class TestPrePushHook(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stderr)
         self.assertIn("[phrase]", r.stdout + r.stderr)
 
+    def test_taking_in_commits_already_on_the_remote_does_not_rescan_them(self):
+        # A commit the remote already has (say a squash merge made on the forge) is public already: merging it into
+        # a branch and pushing that branch checks only the new commits.
+        self.assertEqual(self.push().returncode, 0)
+        git(self.work, "branch", "side")
+        self.assertEqual(subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin", "side"],
+                                        capture_output=True, text=True).returncode, 0)
+        (self.work / "docs").mkdir()
+        (self.work / "docs" / "a.md").write_text("fine\n", encoding="utf-8")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "Add a page\n\nAs decided by the\nowner.")
+        made_on_the_forge = subprocess.run(["git", "-C", str(self.work), "-c", "core.hooksPath=/dev/null", "push",
+                                            "-q", "origin", "main"], capture_output=True, text=True)
+        self.assertEqual(made_on_the_forge.returncode, 0, made_on_the_forge.stderr)
+        git(self.work, "checkout", "-q", "side")
+        (self.work / "docs").mkdir(exist_ok=True)
+        (self.work / "docs" / "b.md").write_text("fine\n", encoding="utf-8")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "Add b")
+        git(self.work, "merge", "-q", "--no-edit", "main")
+        r = subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin", "side"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        git(self.work, "commit", "-q", "--allow-empty", "-m", "More\n\nAs decided by the\nowner.")
+        r = subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin", "side"], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, "a new commit is still checked")
+        self.assertIn("[commit phrase]", r.stdout + r.stderr)
+
     def test_no_leak_gate_configured_refuses(self):
         git(self.work, "config", "--unset", "leakgate.path")
         r = self.push()
