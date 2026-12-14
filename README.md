@@ -96,7 +96,8 @@ records what its hooks allow:
 | OpenCode | the `skill` tool, through a small plugin file | agent | session idle, error or deleted | not counted |
 
 `skill-hall usage install codex` (or `gemini-cli`, `antigravity`, `opencode`) prints the block, or
-for OpenCode the plugin file, and says where it goes.
+for OpenCode the plugin file, and says where it goes. Codex runs a hook only after you trust it:
+open `/hooks` in Codex once and trust the five skill-hall hooks, or nothing is recorded.
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
 else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,

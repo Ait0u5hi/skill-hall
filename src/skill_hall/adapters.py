@@ -4,13 +4,14 @@ Each adapter reads one hook input in its tool's own shape and writes the same sk
 Claude Code adapter (usage.py), through the same open-skill files. What each tool lets a hook see differs, so each
 adapter states what it records and what it cannot:
 
-- Codex: no skill tool. A person names a skill with `$name` in the prompt (UserPromptSubmit), and the model opens a
+- Codex: no skill tool, and hooks run only once a person trusts them (`/hooks`). A person names a skill with `$name` in the prompt (UserPromptSubmit), and the model opens a
   skill by reading its SKILL.md with a shell command (PreToolUse on Bash). Turn ends: Stop, Interrupt, SessionEnd.
   Failed tool calls are not counted (the shape of tool_response for a failed command was not documented on the page
-  read).
+  read). Codex's own skills live in ~/.codex/skills/.system/.
 - Gemini CLI: the activate_skill tool (argument `name`) runs for both the model's choice and a person's /name command
   (the command loader calls the same tool), so who chose it is not known and invoked_by is null. AfterTool with
-  tool_response.error counts a failed call; AfterAgent ends the turn; SessionEnd ends the session.
+  tool_response.error counts a failed call (a call refused before it runs, such as a path outside the workspace, has
+  no AfterTool and is not counted); AfterAgent ends the turn; SessionEnd ends the session.
 - Antigravity: no skill tool either; the model reads the skill's SKILL.md with its file-reading tool, seen by
   PostToolUse. Stop ends the turn, with terminationReason telling how. Hooks run in line and block the agent, so the
   block matches only the file-reading tools and failed calls of other tools are not counted.
@@ -54,7 +55,8 @@ def skill_folders(tool: str, home: Path, cwd: Any) -> list[Path]:
     here = [p for p in (Path(cwd) if isinstance(cwd, str) and os.path.isabs(cwd) else None, project) if p]
     local = {"codex": (".agents/skills",), "gemini-cli": (".gemini/skills", ".agents/skills"),
              "antigravity": (".agents/skills",), "opencode": (".opencode/skills", ".claude/skills", ".agents/skills")}
-    user = {"codex": (".agents/skills", ".codex/skills"), "gemini-cli": (".gemini/skills", ".agents/skills"),
+    user = {"codex": (".agents/skills", ".codex/skills", ".codex/skills/.system"),
+            "gemini-cli": (".gemini/skills", ".agents/skills"),
             "antigravity": (".gemini/config/skills", ".gemini/antigravity/builtin/skills",
                             ".gemini/antigravity-cli/builtin/skills"),
             "opencode": (".config/opencode/skills", ".claude/skills", ".agents/skills")}
@@ -379,7 +381,9 @@ def install_text(tool: str, program: list[Path | str], command: str, home: Path)
         return ("Add this to ~/.codex/hooks.json (merge the \"hooks\" key if you already have one):\n"
                 + json.dumps(codex_hooks(command), indent=2) + "\n"
                 "Codex has no skill tool: a start is recorded when you name a skill with $name, or when the model "
-                "reads a SKILL.md from a skill folder through the shell. Failed tool calls are not counted.")
+                "reads a SKILL.md from a skill folder through the shell. Failed tool calls are not counted.\n"
+                "Codex runs a hook only after you trust it: open `/hooks` in Codex and trust these five. Until "
+                "then nothing is recorded, with no error. Editing the block asks for trust again.")
     if tool == "gemini-cli":
         return ("Add this to ~/.gemini/settings.json (merge the \"hooks\" key if you already have one):\n"
                 + json.dumps(gemini_settings(command), indent=2) + "\n"

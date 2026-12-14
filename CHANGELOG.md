@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall usage install codex` says that Codex runs a hook only after you trust it in
+  `/hooks`; until then nothing is recorded and Codex shows no error. The Codex adapter also
+  counts the model reading one of Codex's own skills in `~/.codex/skills/.system/`. Both were
+  found by running Codex 0.177.4, Gemini CLI 0.73.0 and OpenCode 1.19.6 with the hooks installed.
 - The React view at `next.html` draws the shared shell: the top bar, the phone's tab bar and
   the popovers (the shield, the theme, More), with the same layout and styles as the current
   view. Views that have not moved yet link to the current view. A typed client covers the
