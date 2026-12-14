@@ -595,6 +595,21 @@ function share(n, d) {
   return typeof n === "number" && typeof d === "number" && d > 0 ? n / d : null;
 }
 
+// A judge check against a person's labels, in words: how often the judge picked what the person picked, with its 95%
+// interval, and how often it picked the other answer outright. Null when there is no check.
+export function labelsText(c) {
+  if (!c || typeof c.pairs !== "number" || typeof c.agree !== "number" || !c.pairs) return null;
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  let text = `agreed with a person on ${c.agree} of ${countOf(c.pairs, "pair")}`;
+  if (typeof c.rate === "number") text += ` (${pct(c.rate)}`
+    + (Array.isArray(c.interval) ? `, 95% interval ${pct(c.interval[0])} to ${pct(c.interval[1])})` : ")");
+  if (typeof c.opposite === "number" && typeof c.both_picked === "number") {
+    text += `; picked the other answer on ${c.opposite} of ${c.both_picked} where both picked one`;
+  }
+  if (!c.enough) text += "; too few pairs to lean on";
+  return text;
+}
+
 // Each check behind a result, in words: ok, fail, info (said, not judged) or unchecked (not built or not recorded).
 export function trustChecks(rec) {
   const checks = [];
@@ -651,7 +666,9 @@ export function trustChecks(rec) {
     rec.method.home === "scratch" ? "scratch: none of the user's settings, memory or history reached the run"
       : rec.method.home === "user" ? "the user's own: their settings and history could reach the agent and grader"
         : "not recorded");
-  add("unchecked", "Judge against a person's labels", "not built yet");
+  const jl = labelsText(rec.judge_labels);
+  add(!rec.judge_labels ? "unchecked" : rec.judge_labels.enough ? "info" : "fail", "Judge against a person's labels",
+    jl || "this judge (model and prompt) has not been checked: skill-hall judge-check");
   if (main && main.verdict_note) add("info", "Verdict withdrawn", main.verdict_note);
   return checks;
 }

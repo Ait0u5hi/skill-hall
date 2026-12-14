@@ -590,6 +590,24 @@ class Eval(unittest.TestCase):
         for leaked in ("SECRET-PROMPT", "tidy.eval.yaml", str(self.h.home), "task 1", "it is tidy"):
             self.assertNotIn(leaked, text)
 
+    def test_the_web_view_shows_a_judge_check_beside_records_of_the_same_judge(self):
+        from skill_hall import judge_check as jc
+        from skill_hall.scorecard import ui_measures
+        self.run_eval(str(self.spec()))
+        catalog = {"skills": [{"name": "tidy", "agent_tools": [], "variants": [{}]}]}
+        self.assertIsNone(ui_measures(catalog, self.state)["evals"][0]["judge_labels"])
+        jc.write_check(jc.build_check("p.jsonl", ["A"] * 20, ["A"] * 18 + ["B"] * 2, "another-model"), self.state)
+        m = ui_measures(catalog, self.state)
+        self.assertIsNone(m["evals"][0]["judge_labels"], "a check of another judge does not count")
+        self.assertEqual(len(m["judge_checks"]), 1)
+        jc.write_check(jc.build_check("p.jsonl", ["A"] * 20, ["A"] * 18 + ["B"] * 2, None,
+                                      now=ev.datetime(2099, 1, 1, tzinfo=ev.timezone.utc)), self.state)
+        m = ui_measures(catalog, self.state)
+        labels = m["evals"][0]["judge_labels"]
+        self.assertEqual((labels["agree"], labels["pairs"], labels["judge_model"]), (18, 20, None))
+        self.assertEqual(m["evals"][0]["method"]["home"], "scratch")
+        self.assertEqual(m["judge_checks"][0]["generated_at"], "2099-01-01T00:00:00Z")
+
     def test_candidate_with_another_name_is_refused(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate(name="other")), code=2)
         self.assertIn("keeps the skill's name", self.done.stderr)
