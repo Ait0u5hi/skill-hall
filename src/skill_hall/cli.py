@@ -21,7 +21,9 @@ from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
-    load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
+    claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
+from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
+    write_check
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -185,6 +187,21 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("--container-network", metavar="NAME",
                     help="with --container: the network to attach it to (default: the runtime's own); the agent "
                          "needs to reach its model's API, so `none` cannot work")
+    jc = sub.add_parser(
+        "judge-check",
+        help="does the blind judge agree with you? run it on answer pairs you labelled",
+        description="Run the pairwise judge of `skill-hall eval` on answer pairs a person labelled, exactly as an "
+                    "eval shows them (both orders, a pick only when both agree), and report how often it picked "
+                    "what the person picked, with a 95% interval and Cohen's kappa. PAIRS is a JSON Lines file: "
+                    "one object per line with request, a, b, label (A, B or tie) and optionally expected and "
+                    "inputs. The result goes to $XDG_STATE_HOME/skill-hall/judge-check/, and the scorecard and "
+                    "web view show it beside every eval judged the same way; it holds numbers, never the pairs. "
+                    f"Use {MIN_PAIRS} pairs or more. Runs the judge, which costs model calls.",
+    )
+    jc.add_argument("pairs", help="the labelled pairs (.jsonl)")
+    jc.add_argument("--judge-model", metavar="MODEL",
+                    help="the judge's model, as for `skill-hall eval --judge-model` (default: Claude Code's default)")
+    jc.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
     return parser
 
 
@@ -203,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 2
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
-            "scorecard": _scorecard, "eval": _eval}[args.command](args)
+            "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check}[args.command](args)
 
 
 def _home() -> Path:
@@ -670,6 +687,40 @@ def _scorecard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _judge_check(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    if args.judge_workers < 1:
+        print("skill-hall judge-check: --judge-workers must be 1 or more", file=sys.stderr)
+        return 2
+    path = _user_path(args.pairs, home)
+    try:
+        pairs = load_pairs(path)
+        with isolated_env(dict(os.environ)) as env:
+            picks = judge_pairs(claude_judge(args.judge_model, env), pairs, args.judge_workers)
+    except EvalError as exc:
+        print(f"skill-hall judge-check: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("skill-hall judge-check: stopped; nothing was recorded", file=sys.stderr)
+        return 130
+    record = build_check(path.name, [p["label"] for p in pairs], picks, args.judge_model)
+    if record["result"]["pairs"] == 0:
+        print("skill-hall judge-check: the judge gave no verdict on any pair: check that `claude -p` works here",
+              file=sys.stderr)
+        return 2
+    state = state_dir(os.environ, home)
+    try:
+        written = write_check(record, state)
+    except OSError as exc:
+        print(f"skill-hall: cannot write to {scrub.path(state)}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    for line in judge_check_lines(record):
+        print(scrub.text(line))
+    print(f"wrote {scrub.path(written)}")
+    return 0
+
+
 def _eval(args: argparse.Namespace) -> int:
     home = _home()
     scrub = HomeScrubber(home)
@@ -685,14 +736,15 @@ def _eval(args: argparse.Namespace) -> int:
         if args.held_out and not args.candidate:
             print("skill-hall eval: --held-out goes with --candidate", file=sys.stderr)
             return 2
-        if args.candidate:
-            held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
-            record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
-                                   dict(os.environ), workers=args.judge_workers, grader=args.grader_model,
-                                   state=state_dir(os.environ, home), held_out=held, container=box)
-        else:
-            record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
-                              workers=args.judge_workers, grader=args.grader_model, container=box)
+        held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
+        with isolated_env(dict(os.environ)) as env:
+            if args.candidate:
+                record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
+                                       env, workers=args.judge_workers, grader=args.grader_model,
+                                       state=state_dir(os.environ, home), held_out=held, container=box)
+            else:
+                record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, env,
+                                  workers=args.judge_workers, grader=args.grader_model, container=box)
     except EvalError as exc:
         print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
         return 2

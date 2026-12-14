@@ -105,6 +105,19 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 20 prompts for a reported result, and two control skills check the setup first
 ([docs/eval-controls/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/eval-controls/)).
 
+Every eval runs caliper, its grader and the judge from a scratch home that is removed afterwards:
+none of your CLAUDE.md, hooks, settings, MCP servers or memory reach them, and no session lands in
+your Claude Code history. They sign in with an API key or `claude setup-token` token you set
+(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`), else with the access token alone from your Claude
+Code sign-in: never the refresh token, so nothing in a run can renew or rotate your sign-in, and an
+eval refuses to start when that token renews within the hour. `--container IMAGE` also keeps the
+agent away from your files: it sees a staged copy of the task files and nothing else.
+
+How far to trust the judge is measured, not assumed: label 20 or more answer pairs yourself (a
+JSON Lines file of request, expected outcome, two answers and your pick) and run
+`skill-hall judge-check PAIRS`. The scorecard and the web view show its agreement with you beside
+every eval judged by the same model and prompt, and say so when it has never been checked.
+
 ## Commands
 
 | Command | Status | What it does |
@@ -114,6 +127,7 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 | `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
 | `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run and the latest with/without verdict; lint and scan to come |
 | `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
+| `skill-hall judge-check` | Works today for Claude Code | Runs the eval's judge on answer pairs you labelled (A, B or tie) and reports how often it agreed with you, with a 95% interval; every eval judged the same way shows that number |
 
 ## Contributing
 

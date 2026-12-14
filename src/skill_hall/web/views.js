@@ -7,7 +7,7 @@ import { settingsView } from "./settings.js";
 import { scoreTabs, trendsView } from "./trends.js";
 import {
   KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
-  estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills,
+  estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
   searchedFolders, sharedBy, skillRows, sortRows, sourcesYaml, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
   verdictCounts, verdictKind, hurtSentence, knownForkSnippet, skillActions, skillTiles,
@@ -210,6 +210,11 @@ function verdictsCard(ctx, names, v) {
       parts.filter(([k]) => v[k] > 0).map(([k]) => el("span", { class: [`sb-${k}`, `w-${Math.max(1, Math.round((v[k] / Math.max(1, names.length)) * 20))}`] }))),
     el("ul", { class: "legend" }, parts.map(([k, w]) => el("li", { data: { verdict: k } }, el("strong", {}, String(v[k])), ` ${w}`))));
   const m = ctx.bundle.measures;
+  const latest = (m.judge_checks || [])[0];
+  const said = labelsText(latest);
+  card.append(el("p", { class: "note", data: { judge: latest ? "checked" : "unchecked" } }, said
+    ? `The judge (${latest.judge_model || "Claude Code's default model"}) ${said}.`
+    : "The judge has not been checked against a person's labels yet: skill-hall judge-check measures it."));
   const ranked = names.map((name) => ({ name, ww: (own(m.skills, name) || {}).with_without }))
     .filter((r) => r.ww && r.ww.reportable && r.ww.verdict !== "not loaded")
     .sort((a, b) => (verdictKind(a.ww.verdict) === "hurts" ? -1 : 0) - (verdictKind(b.ww.verdict) === "hurts" ? -1 : 0)

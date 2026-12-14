@@ -1,0 +1,211 @@
+"""`skill-hall judge-check`: does the blind judge agree with a person?
+
+The with/without verdict rests on the pairwise judge of `skill-hall eval`. This module measures that judge against
+labels a person gave: a file of answer pairs, each with the request, the expected outcome when there is one, two
+answers and the person's pick (A, B or tie). The judge sees each pair exactly as an eval shows it (judge_task, both
+orders, a pick only when both orders agree), and the result is how often it picked what the person picked, with a
+95% Wilson interval, Cohen's kappa, and how often it picked the other answer outright.
+
+The record written (schema skill-hall/judge-check@0) holds numbers, the judge's model and prompt version and the
+pairs file's name: never a request, an answer or a path.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__
+from .evaluate import JUDGE_PROMPT_VERSION, EvalError, Judge, judge_task, pair_outcome
+from .usage import iso
+
+JUDGE_CHECK_SCHEMA = "skill-hall/judge-check@0"
+MIN_PAIRS = 20  # below this many labelled pairs, a check is shown as too small to lean on
+LABELS = ("A", "B", "tie")
+_LABEL_WORDS = {"a": "A", "b": "B", "tie": "tie", "t": "tie"}
+# pair_outcome(first=A, second=B): a pick only when both orders agree; orders that disagree count as a tie.
+_OUTCOME = {"win": "A", "loss": "B", "tie": "tie", "disagree": "tie"}
+
+
+def load_pairs(path: Path) -> list[dict]:
+    """The labelled pairs: one JSON object per line with `request`, `a`, `b` and `label` (A, B or tie), and optionally
+    `expected` (the task's expected outcome) and `inputs` (what the agent had besides the request)."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise EvalError(f"cannot read the pairs file: {getattr(exc, 'strerror', None) or exc}") from None
+    pairs = []
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            raise EvalError(f"line {n} of the pairs file is not JSON") from None
+        if not isinstance(item, dict):
+            raise EvalError(f"line {n} of the pairs file is not an object")
+        for key in ("request", "a", "b"):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                raise EvalError(f"line {n} of the pairs file has no {key!r}")
+        label = _LABEL_WORDS.get(str(item.get("label", "")).strip().lower())
+        if label is None:
+            raise EvalError(f"line {n} of the pairs file: 'label' must be A, B or tie")
+        pairs.append({"request": item["request"], "a": item["a"], "b": item["b"], "label": label,
+                      "expected": item.get("expected") if isinstance(item.get("expected"), str) else "",
+                      "inputs": item.get("inputs") if isinstance(item.get("inputs"), str) else ""})
+    if not pairs:
+        raise EvalError("the pairs file holds no pairs")
+    return pairs
+
+
+def judge_pairs(judge: Judge, pairs: list[dict], workers: int = 4) -> list[str | None]:
+    """The judge's pick for each pair (A, B or tie), or None when it gave no verdict."""
+    def one(p: dict) -> str | None:
+        return _OUTCOME.get(pair_outcome(judge, judge_task(p["request"], p["inputs"], p["expected"]), p["a"], p["b"]))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(one, pairs))
+
+
+def wilson(hits: int, n: int, z: float = 1.959964) -> tuple[float, float] | None:
+    """The 95% Wilson score interval of a proportion: sound at small n and at 0 or n hits, unlike the normal one."""
+    if n <= 0:
+        return None
+    p = hits / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)
+
+
+def kappa(pairs: list[tuple[str, str]]) -> float | None:
+    """Cohen's kappa over the labels A, B and tie: agreement beyond what the two raters' own label rates give by
+    chance. None when chance agreement is total (both gave one label throughout)."""
+    n = len(pairs)
+    if not n:
+        return None
+    seen = sum(h == j for h, j in pairs) / n
+    chance = sum((sum(h == x for h, _ in pairs) / n) * (sum(j == x for _, j in pairs) / n) for x in LABELS)
+    return None if chance >= 1 else round((seen - chance) / (1 - chance), 4)
+
+
+def agreement(labels: list[str], picks: list[str | None]) -> dict:
+    """How the judge's picks match the person's labels; pairs the judge gave no verdict on are counted apart."""
+    both = [(h, j) for h, j in zip(labels, picks) if j is not None]
+    n = len(both)
+    agree = sum(h == j for h, j in both)
+    decisive = [(h, j) for h, j in both if h != "tie" and j != "tie"]
+    return {
+        "pairs": n,
+        "judge_errors": sum(j is None for j in picks),
+        "agree": agree,
+        "rate": round(agree / n, 4) if n else None,
+        "interval": wilson(agree, n),
+        "kappa": kappa(both),
+        "opposite": sum(h != j for h, j in decisive),  # the judge picked the other answer outright
+        "both_picked": len(decisive),
+        "person": {x: sum(h == x for h, _ in both) for x in LABELS},
+        "judge": {x: sum(j == x for _, j in both) for x in LABELS},
+        "enough": n >= MIN_PAIRS,
+    }
+
+
+def build_check(pairs_name: str, labels: list[str], picks: list[str | None], judge_model: str | None,
+                now: datetime | None = None) -> dict:
+    return {
+        "schema": JUDGE_CHECK_SCHEMA,
+        "tool": {"name": "skill-hall", "version": __version__},
+        "generated_at": iso((now or datetime.now(timezone.utc)).replace(microsecond=0)),
+        "pairs_file": pairs_name,
+        "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2},
+        "min_pairs": MIN_PAIRS,
+        "result": agreement(labels, picks),
+    }
+
+
+def check_dir(state: Path) -> Path:
+    return state / "judge-check"
+
+
+def write_check(record: dict, state: Path) -> Path:
+    folder = check_dir(state)
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".judge-check.", dir=folder)
+    target = folder / f"{record['generated_at'].replace(':', '-')}.json"
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+    os.replace(tmp, target)
+    return target
+
+
+def _num(value: object) -> float | int | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def ui_check(rec: dict) -> dict | None:
+    """A judge-check record as the web view takes it: numbers, the judge's model and prompt version, nothing else."""
+    result, judge = rec.get("result"), rec.get("judge")
+    if not isinstance(result, dict) or not isinstance(judge, dict) or not isinstance(rec.get("generated_at"), str):
+        return None
+    interval = result.get("interval")
+    ok_interval = isinstance(interval, list) and len(interval) == 2 and all(_num(x) is not None for x in interval)
+    return {
+        "generated_at": rec["generated_at"],
+        "judge_model": judge.get("model") if isinstance(judge.get("model"), str) else None,
+        "judge_prompt": judge.get("prompt") if isinstance(judge.get("prompt"), str) else None,
+        **{k: _num(result.get(k)) for k in ("pairs", "agree", "rate", "kappa", "opposite", "both_picked",
+                                            "judge_errors")},
+        "interval": interval if ok_interval else None,
+        "enough": result.get("enough") is True,
+    }
+
+
+def all_checks(state: Path) -> list[dict]:
+    """Every readable judge-check record, as ui_check gives it, newest first."""
+    root = check_dir(state)
+    if not root.is_dir():
+        return []
+    found = []
+    for path in root.glob("*.json"):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("schema") == JUDGE_CHECK_SCHEMA and (cell := ui_check(rec)):
+            found.append(cell)
+    return sorted(found, key=lambda c: c["generated_at"], reverse=True)
+
+
+def matching_check(checks: list[dict], judge_model: str | None, judge_prompt: str | None) -> dict | None:
+    """The newest check of the same judge: the same model (or both Claude Code's default) and prompt version."""
+    for c in checks:
+        if c["judge_model"] == judge_model and c["judge_prompt"] == judge_prompt:
+            return c
+    return None
+
+
+def _pct(x: float | None) -> str:
+    return "n/a" if x is None else f"{round(x * 100)}%"
+
+
+def terminal_lines(record: dict) -> list[str]:
+    r = record["result"]
+    judge = record["judge"]["model"] or "Claude Code's default model"
+    lines = [f"judge check: {judge}, judge prompt {record['judge']['prompt']}"]
+    if not r["pairs"]:
+        return lines + ["  the judge gave no verdict on any pair"]
+    low, high = r["interval"]
+    lines.append(f"  agreed with your labels on {r['agree']} of {r['pairs']} pairs: {_pct(r['rate'])} "
+                 f"(95% interval {_pct(low)} to {_pct(high)}), Cohen's kappa {r['kappa'] if r['kappa'] is not None else 'n/a'}")
+    lines.append(f"  picked the other answer outright on {r['opposite']} of the {r['both_picked']} pairs where you "
+                 "both picked one")
+    lines.append(f"  you: A {r['person']['A']}, B {r['person']['B']}, tie {r['person']['tie']}; "
+                 f"the judge: A {r['judge']['A']}, B {r['judge']['B']}, tie {r['judge']['tie']}")
+    if r["judge_errors"]:
+        lines.append(f"  no verdict on {r['judge_errors']} pairs (left out)")
+    if not r["enough"]:
+        lines.append(f"  fewer than {MIN_PAIRS} pairs: too few to lean on")
+    return lines

@@ -22,6 +22,7 @@ from typing import Iterable
 
 from . import __version__
 from .evaluate import all_records, cell_text, latest_records, records_for, ui_record, version_cell
+from .judge_check import all_checks, matching_check
 from .output import _cell
 from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, cost_dir, iso, read_events, usage_dir, within
 
@@ -224,6 +225,7 @@ def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | 
 
 
 UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
+UI_JUDGE_CHECKS = 10  # the newest judge checks the web view gets
 
 
 def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None = None) -> dict:
@@ -241,9 +243,19 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
             "cost_usd": cost.get("cost_usd"), "cost_per_run_usd": cost.get("cost_per_run_usd"),
             "with_without": row["with_without"], "new_version": version_cell(versions.get(row["name"])),
         }
+    checks = all_checks(state)
+    evals = []
+    for stem, rec in all_records(state):
+        cell = ui_record(stem, rec)
+        judge = (rec.get("method") or {}).get("judge") if isinstance(rec.get("method"), dict) else None
+        judge = judge if isinstance(judge, dict) else {}
+        # The newest check against a person's labels of this record's own judge (same model and prompt), if any.
+        cell["judge_labels"] = matching_check(checks, judge.get("model") if isinstance(judge.get("model"), str)
+                                              else None, judge.get("prompt"))
+        evals.append(cell)
     return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
-            "sources": card["sources"], "skills": skills,
-            "evals": [ui_record(stem, rec) for stem, rec in all_records(state)],
+            "sources": card["sources"], "skills": skills, "evals": evals,
+            "judge_checks": checks[:UI_JUDGE_CHECKS],
             "trends": trends_from_state(catalog, state, now=now)}
 
 
