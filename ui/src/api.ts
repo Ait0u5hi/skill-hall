@@ -1,0 +1,133 @@
+// The typed client for what the page reads and the changes it may ask for. Every request goes to this page's own
+// origin, with the page's cookie, and refuses a redirect; a POST sends a small JSON object, as the server's _admit takes.
+// The shapes mirror server.py, jobs.py and hub.py: a change there that renames a field shows up here as a type error.
+
+export const BUNDLE_SCHEMA = "skill-hall/ui-bundle@0";
+export const CATALOG_SCHEMA = "skill-hall/catalog@0";
+
+export type Check = "pass" | "fail" | string;
+
+export interface Summary {
+  skills: number;
+  check: Check;
+  [key: string]: unknown;
+}
+
+export interface AgentTool {
+  id: string;
+  name: string;
+  [key: string]: unknown;
+}
+
+export interface Catalog {
+  schema: string;
+  generated_at: string;
+  summary: Summary;
+  agent_tools: AgentTool[];
+  skills: { name: string; [key: string]: unknown }[];
+  [key: string]: unknown;
+}
+
+export interface Bundle {
+  schema: string;
+  signin?: boolean;
+  measures?: Record<string, unknown> | null;
+  [key: string]: unknown;
+}
+
+export interface SigninState {
+  password_set: true | false; // whether a page password is set (never the password)
+  signed_in: boolean;
+}
+
+export type JobState = "queued" | "running" | "done" | "failed";
+
+export interface Job {
+  id: number;
+  kind: string; // "rescan", or the kind of an evaluation run
+  state: JobState;
+  started: string | null;
+  ended: string | null;
+  summary: string;
+  detail: Record<string, unknown>;
+  spec?: string | null;
+  skill?: string | null;
+  log_tail?: string[];
+}
+
+export interface EvalRequest {
+  spec: string;
+  skill?: string;
+  k?: number;
+  model?: string;
+  judge_model?: string;
+}
+
+export interface Machine {
+  name: string;
+  created: string | null;
+  last_push: string | null;
+  events: number;
+}
+
+// A refusal from the server: its status and the reason it gave ({"error": ...}), and the job it names, if any (a
+// second rescan while one runs is refused with the running job).
+export class Refused extends Error {
+  constructor(readonly status: number, message: string, readonly job: Job | null = null) {
+    super(message);
+    this.name = "Refused";
+  }
+}
+
+const INIT: RequestInit = { cache: "no-store", credentials: "same-origin", redirect: "error" };
+
+async function read<T>(response: Response, what: string): Promise<T> {
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const said = body && typeof body === "object" ? (body as { error?: unknown; job?: unknown }) : {};
+    const reason = typeof said.error === "string" ? said.error : `${what}: HTTP ${response.status}`;
+    throw new Refused(response.status, reason, (said.job as Job | undefined) ?? null);
+  }
+  return body as T;
+}
+
+export async function getJSON<T>(path: string): Promise<T> {
+  return read<T>(await fetch(path, INIT), path);
+}
+
+async function postJSON<T>(path: string, value: object): Promise<T> {
+  const response = await fetch(path, {
+    ...INIT,
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(value),
+  });
+  return read<T>(response, path);
+}
+
+export async function loadCatalog(): Promise<Catalog> {
+  const catalog = await getJSON<Catalog>("catalog.json");
+  if (!catalog || catalog.schema !== CATALOG_SCHEMA) throw new Error(`catalog.json is not ${CATALOG_SCHEMA}`);
+  return catalog;
+}
+
+export async function loadBundle(): Promise<Bundle> {
+  const bundle = await getJSON<Bundle>("bundle.json");
+  if (!bundle || bundle.schema !== BUNDLE_SCHEMA) throw new Error(`bundle.json is not ${BUNDLE_SCHEMA}`);
+  return bundle;
+}
+
+export const signinState = () => getJSON<SigninState>("api/signin");
+export const signOut = () => postJSON<{ signed_in: boolean }>("api/signout", {});
+export const startRescan = () => postJSON<{ job: Job }>("api/rescan", {}).then((r) => r.job);
+export const startEval = (request: EvalRequest) => postJSON<{ job: Job }>("api/evals", request).then((r) => r.job);
+export const listJobs = () => getJSON<{ jobs: Job[] }>("api/jobs").then((r) => r.jobs);
+export const getJob = (id: number) => getJSON<Job>(`api/jobs/${Math.trunc(id)}`);
+export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
+
+export const finished = (job: Job) => job.state === "done" || job.state === "failed";

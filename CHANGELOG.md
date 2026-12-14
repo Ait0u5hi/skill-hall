@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- The React view at `next.html` draws the shared shell: the top bar, the phone's tab bar and
+  the popovers (the shield, the theme, More), with the same layout and styles as the current
+  view. Views that have not moved yet link to the current view. A typed client covers the
+  bundle files and the `api/` routes.
 - `skill-hall judge-check --labeler-model MODEL` records that a model, not a person, gave the
   labels. The web view then says the judge agreed with that model "(a model, not a person)", and a
   check against a person's labels is shown before a newer one against a model's. The check is

@@ -1,2 +1,2 @@
-:root{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light dark;font-family:system-ui,sans-serif}@media (prefers-color-scheme:dark){:root{--lightningcss-light: ;--lightningcss-dark:initial}}body{margin:0}.top{border-bottom:1px solid var(--lightningcss-light,#e5e5e5)var(--lightningcss-dark,#262626);align-items:center;gap:16px;padding:12px 16px;display:flex}.brand{font-weight:700}main{padding:16px}
+#root{display:contents}
 /*$vite$:1*/

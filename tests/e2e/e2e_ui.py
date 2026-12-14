@@ -780,14 +780,67 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
         w.close()
 
 
+SHELL_JS = """() => {
+  const box = (s) => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === 'none') return null;
+    const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  return { bar: box('#top .bar'), brand: box('#top .brand'), nav: box('#top .top-nav'), controls: box('#top .controls'),
+    tabbar: box('#tabbar'), links: [...document.querySelectorAll('#top .nav a')].map((a) => a.textContent),
+    tabs: [...document.querySelectorAll('#tabbar .tab')].map((a) => a.textContent) };
+}"""
+
+
 def react_preview(r: Report, browser, base: str, label: str) -> None:
-    """The React view (next.html, built from ui/) draws the catalog under the same policy, with no error, dialog or
-    policy violation, at desktop and 390 px."""
+    """The React view (next.html, built from ui/) draws the shared shell under the same policy, with no error, dialog
+    or policy violation, at desktop and 390 px: the top bar and tab bar sit where the current view puts them, each
+    popover opens alone and inside the screen, a More button swaps the menu for its popover, the theme choice applies,
+    and a view not moved yet links to the current view."""
+    root = base.rsplit("/", 1)[0] + "/"  # the export's base ends in index.html
     for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
         w = Watched(browser, viewport)
+        p = w.page
         try:
-            w.page.goto(base.rsplit("/", 1)[0] + "/next.html", wait_until="load")  # the export's base ends in index.html
-            w.page.wait_for_function("() => /skills in the catalog/.test(document.body.textContent)", timeout=10000)
+            w.go(root + "index.html#/evals")
+            p.wait_for_selector("#top .bar .controls")
+            old = p.evaluate(SHELL_JS)
+            p.goto(root + "next.html#/evals", wait_until="load")
+            p.wait_for_selector("#top .bar .controls")
+            new = p.evaluate(SHELL_JS)
+            r.check(new == old, f"{label}: the React shell matches the current view's at {size}", f"{new} != {old}")
+            r.check(h1(w) == "Evals" and p.locator('main a[href="index.html#/evals"]').count() == 1,
+                    f"{label}: a view not moved yet links to the current view, {size}")
+            opens = ([("more", lambda: p.click("#more")),
+                      ("trust", lambda: (p.click("#more"), p.locator("#more-pop .shield").click())),
+                      ("theme", lambda: (p.click("#more"), p.locator("#more-pop").get_by_role("button", name="Theme").click()))]
+                     if viewport is PHONE else [("trust", lambda: p.click("#trust")), ("theme", lambda: p.click("#theme"))])
+            for key, open_it in opens:
+                p.keyboard.press("Escape")
+                p.wait_for_timeout(100)
+                open_it()
+                p.wait_for_timeout(200)
+                seen = p.evaluate(OPEN_POPS_JS)
+                r.check([o["id"] for o in seen["open"]] == [f"{key}-pop"], f"{label}: in the React view {key} opens alone, {size}",
+                        str(seen["open"]))
+                inside = all(o["left"] >= 0 and o["right"] <= seen["width"] and o["top"] >= 0 and o["bottom"] <= seen["floor"] + 1
+                             for o in seen["open"])
+                r.check(inside, f"{label}: in the React view {key} sits inside the screen, above any tab bar, {size}", str(seen))
+            p.locator("#theme-pop").get_by_role("button", name="Dark").click()
+            r.check(p.evaluate("() => document.documentElement.dataset.theme") == "dark"
+                    and p.locator("#theme-pop button[aria-pressed=true]").text_content() == "Dark",
+                    f"{label}: the React view's theme choice applies, {size}")
+            p.locator("#theme-pop").get_by_role("button", name="System").click()
+            p.keyboard.press("Escape")
+            if viewport is PHONE:
+                p.click("#more")
+                p.locator("#more-pop").get_by_role("link", name="Sources").click()
+                p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Sources'")
+                r.check(not p.locator("#more-pop").is_visible() and "current" in (p.locator("#more").get_attribute("class") or ""),
+                        f"{label}: in the React view More opens a view, closes and is marked")
+            else:
+                p.locator("#top .nav").get_by_role("link", name="Skills").click()
+                p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Skills'")
+                r.check(p.locator('#top .nav a[aria-current="page"]').text_content() == "Skills"
+                        and p.evaluate("() => document.activeElement && document.activeElement.tagName") == "H1",
+                        f"{label}: in the React view a new view is marked and its heading takes focus")
             r.check(w.errors == [] and w.dialogs == [] and w.violations() == [],
                     f"{label}: the React view draws at {size} with no error or violation",
                     str(w.errors[:3] + w.violations()[:3]))
