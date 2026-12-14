@@ -98,7 +98,7 @@ rule the page does not state is an assumption, written into that tool's `notes` 
 | Pi | `~/.agents/skills/` | any depth | keeps the first, warns | https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md | 2026-12-02 |
 | Zed | `~/.agents/skills/` | children | not stated | https://zed.dev/docs/ai/skills | 2026-12-02 |
 | OpenCode | `~/.claude/skills/`, then `~/.agents/skills/`, then `~/.config/opencode/skills/` | any depth (read to 12 levels) | the folder registered later wins | https://opencode.ai/docs/skills | 2026-12-02 |
-| Antigravity | `~/.gemini/config/skills/` | children | not stated | https://antigravity.google/docs/skills | 2026-12-02 |
+| Antigravity | `~/.gemini/config/skills/`, then the app's built-in skills in `~/.gemini/antigravity/builtin/skills/` | children | a skill in `~/.gemini/config/skills/` overrides a built-in one | https://antigravity.google/docs/skills and the customization guide the app installs | 2026-12-14 |
 
 Claude Code's plugins are found by joining `enabledPlugins` in `~/.claude/settings.json` with the
 install records in `~/.claude/plugins/installed_plugins.json`. A plugin's skills are
@@ -117,8 +117,10 @@ What is not read, so every count for that tool is a floor:
 - OpenCode: project folders, skills named in its own configuration, and root-level `*.md` skill
   files.
 - Antigravity: plugin skills (`~/.gemini/config/plugins/<plugin>/skills/`), the Antigravity CLI's
-  folders (`~/.gemini/antigravity-cli/skills/`, `~/.gemini/skills/`), and workspace
-  `.agents/skills` folders.
+  folders (`~/.gemini/antigravity-cli/builtin/skills/`, `~/.gemini/antigravity-cli/skills/`,
+  `~/.gemini/skills/`), and workspace `.agents/skills` folders. The app's built-in skills are
+  read from the folder it installs them in; the guide says the app mounts them by name, so one it
+  installs but does not mount would still be listed.
 - kandev is not read: its documentation, read on 2026-12-02, does not describe a user skills folder.
 
 ### Which folders are catalogued
@@ -283,7 +285,7 @@ names an entry of `instances` and holds only within one catalog.
 | `agent_tools[].docs[].says` | What the adapter takes from the page, in short. |
 | `agent_tools[].folders` | The folders the tool reads, in the tool's own order. |
 | `agent_tools[].folders[].path` | The folder. |
-| `agent_tools[].folders[].role` | `user`, `synced`, `plugin`, `shared` or `global`. |
+| `agent_tools[].folders[].role` | `user`, `synced`, `plugin`, `shared`, `global` or `builtin` (skills that come with the agent tool). |
 | `agent_tools[].folders[].depth` | Where skills sit below it: `children`, `grandchildren` or `nested` (any depth). |
 | `agent_tools[].folders[].prefix` | The name the tool shows before a skill from this folder (a plugin's name, `anthropic-skills`), or null. |
 | `agent_tools[].folders[].plugin` | For a plugin folder, the plugin's install key (`<plugin>` and its marketplace); otherwise null. |

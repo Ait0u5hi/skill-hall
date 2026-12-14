@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- The catalog reads Antigravity's built-in skills, the ones the app installs in
+  `~/.gemini/antigravity/builtin/skills/`, as a folder of role `builtin`. A skill of the same name
+  in `~/.gemini/config/skills/` overrides a built-in one, so only that copy counts as loaded. The
+  Antigravity CLI's own built-in folder is still not read.
 - `skill-hall ui` has a Trends page (`#/trends`, with `?weeks=4` or `?weeks=26`; 12 weeks by
   default) that graphs only what skill-hall records on the machine: runs per week split by each
   skill's latest with/without verdict, the latest blind win rates with their 95% intervals, which

@@ -298,6 +298,20 @@ class SizesAndAdapters(Base):
         claude = data["agent_tools"][0]
         self.assertTrue(any("not files on disk" in n for n in claude["not_read"]), claude["not_read"])
 
+    def test_antigravity_reads_its_built_in_skills_and_a_global_skill_overrides_one(self):
+        self.h.skill(".gemini/antigravity/builtin/skills", "guide")
+        self.h.skill(".gemini/antigravity/builtin/skills", "board")
+        self.h.skill(".gemini/config/skills", "board", body="My own board skill.\n")
+        data = self.catalog()
+        agy = next(t for t in data["agent_tools"] if t["id"] == "antigravity")
+        self.assertEqual([f["role"] for f in agy["folders"]], ["global", "builtin"])
+        self.assertEqual(agy["loads"], 2)
+        loaded = {r["via"]: r["loaded"] for r in instance_at(data, ".gemini/antigravity/builtin/skills/board")["reached_by"]}
+        self.assertEqual(list(loaded.values()), [False])
+        self.assertTrue(all(r["loaded"] for r in instance_at(data, ".gemini/config/skills/board")["reached_by"]))
+        dup = [f for f in data["findings"] if f["kind"] == "DUPLICATE" and f.get("agent_tool") == "antigravity"]
+        self.assertEqual([f["name"] for f in dup], ["board"])
+
     def test_agent_tool_can_be_switched_off_or_pointed_elsewhere(self):
         self.h.skill("elsewhere/skills", "moved")
         self.h.config({"agents": {"antigravity": {"enabled": False}, "codex": {"folders": ["~/elsewhere/skills"]}}})
