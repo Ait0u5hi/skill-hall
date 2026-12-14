@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall ui --host ADDRESS`: serve the web view on the network, behind a password set with
+  `skill-hall ui password` (kept only as a scrypt hash). 127.0.0.1 with a per-run token stays the
+  default; HTTPS and single sign-on are left to the user's own VPN or proxy. `--allow-host NAME`
+  lets a proxy's name through the Host check.
 - `skill-hall usage` for Claude Code: a hook that records which skill ran and whether the agent
   chose it or a person typed it (never prompt text, arguments or paths), and an optional receiver
   on 127.0.0.1 that keeps the cost, tokens and time of model calls per active skill.

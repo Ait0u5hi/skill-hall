@@ -5,9 +5,8 @@
 run the catalog first, so the page is a scan taken when the command started, and it says when
 ("Scanned ...").
 
-Decision records: [ADR 0008](adr/0008-ui-stack.md) (plain ES modules over the catalog's JSON,
-served by the command or written out) and [ADR 0009](adr/0009-look.md) (colours, type and the
-contrast they are held to).
+The page is plain ES modules over the catalog's JSON, served by the command or written out, and
+its colours and type are held to the contrast that `tests/test_ui_contrast.py` measures.
 
 ## Running it
 
@@ -18,9 +17,8 @@ contrast they are held to).
 .venv/bin/skill-hall site --out ./site   # a folder for a static host
 ```
 
-- `ui` listens on 127.0.0.1 only. Any other `--bind` exits 2 before anything is read, and names
-  an SSH tunnel instead. On the machine you sit at, run
-  `ssh -L 8765:127.0.0.1:8765 <the machine with the skills>`, then open the printed address there.
+- `ui` listens on 127.0.0.1 by default. To open it from another device, see
+  [From another device](#from-another-device) below.
 - The printed address carries a token made for this run. A request without it gets 401, so
   another local user, or a page in another tab, cannot read the catalog by finding the port.
   Ctrl-C stops the server (exit 0).
@@ -50,6 +48,39 @@ contrast they are held to).
   target in full. `ui --as-published` serves exactly the files `site` would write instead, with
   those folders labelled (below): use it before taking a screenshot to share. The home folder is
   `~` either way.
+
+## From another device
+
+When the skills sit on a machine without a screen (a dev box, a server), `ui` can listen on the
+network itself, behind a password. This is the pattern most self-hosted tools follow: no login on
+127.0.0.1, a required login on any other address, and HTTPS or single sign-on left to whatever you
+already put in front.
+
+```
+skill-hall ui password                 # once: type it twice (or pipe it in); at least 12 characters
+skill-hall ui --host 0.0.0.0           # every network; prints "Open http://<this machine>:8765/"
+skill-hall ui --host 192.0.2.10        # one address only
+```
+
+- Any `--host` but 127.0.0.1 needs the password. Without one, `ui` exits 2 before reading anything
+  and names `skill-hall ui password`. (`--bind` is the older name for `--host`.)
+- `skill-hall ui password` keeps only a scrypt hash, in `$XDG_CONFIG_HOME/skill-hall/ui-password`
+  (mode 0600). Run it again to change the password; delete the file to remove it.
+- The browser asks for the password with its own sign-in box (HTTP Basic). The user name can be
+  anything. The page sits at `/`, with no token, so the address can be bookmarked.
+- After 10 wrong passwords from one client within 5 minutes, that client gets 429 until the
+  5 minutes pass.
+- The view stays read-only: GET and HEAD only, the same files and the same headers as on
+  127.0.0.1.
+- It is plain HTTP, and `ui` says so when it starts: the password and the page cross the network
+  unencrypted. That is fine on a network you trust. Beyond it, reach the machine through your own
+  VPN (Tailscale, WireGuard and the like) or put an HTTPS proxy in front (your company's load
+  balancer, Caddy, nginx). skill-hall does not include either.
+- Behind a proxy on the same machine, keep the default 127.0.0.1 and add the name the proxy
+  forwards with `--allow-host NAME` (repeatable), so its requests pass the Host check. With
+  `--host` and no `--allow-host`, any name passes, since the password guards the page.
+- An SSH tunnel still works too: `ssh -L 8765:127.0.0.1:8765 <the machine with the skills>`, then
+  open the printed address on your own machine.
 
 ## What it shows
 
