@@ -411,7 +411,7 @@ class Eval(unittest.TestCase):
         new.parent.mkdir()
         new.write_text("---\nname: tidy\ndescription: Helps with tidy work.\n---\n\nBetter steps.\n")
         env = {"PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(self.site),
-               "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", "FAKE_JUDGE": "candidate"}
+               "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", SIGN_IN_VAR: FAKE_SIGN_IN, "FAKE_JUDGE": "candidate"}
         done = self.h.run("improve", "propose", str(self.skill), "--proposer", "file", "--candidate", str(new),
                           "--eval", str(self.spec()), "--", "--k", "3", env=env)
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
@@ -429,7 +429,7 @@ class Eval(unittest.TestCase):
         new.parent.mkdir()
         new.write_text("---\nname: tidy\ndescription: Helps with tidy work.\n---\n\nWorse steps.\n")
         env = {"PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(self.site),
-               "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", "FAKE_JUDGE": "candidate", "FAKE_REGRESS": "all"}
+               "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", SIGN_IN_VAR: FAKE_SIGN_IN, "FAKE_JUDGE": "candidate", "FAKE_REGRESS": "all"}
         done = self.h.run("improve", "propose", str(self.skill), "--proposer", "file", "--candidate", str(new),
                           "--eval", str(self.spec()), env=env)
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
