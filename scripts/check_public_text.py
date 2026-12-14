@@ -49,7 +49,7 @@ ALLOWED = (
     "README.md", "LICENSE", "NOTICE", "SECURITY.md", "CONTRIBUTING.md", "CHANGELOG.md",
     "Makefile", "pyproject.toml", "requirements*.txt", ".gitignore", ".gitattributes",
     ".github/*", ".githooks/*", "docs/*", "scripts/*", "src/*", "tests/*", "package.json",
-    "package-lock.json",
+    "package-lock.json", "ui/*",
 )
 SELF = ("scripts/check_public_text.py", "tests/test_check_public_text.py")
 ALLOW_MARKER = "public-text: allow"

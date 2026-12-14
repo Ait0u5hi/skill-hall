@@ -23,6 +23,12 @@ change commands or file formats.
   view shows the newest check of the same judge model and prompt beside each eval and on the
   Scorecard; the scorecard measures in `bundle.json` gain `judge_checks` and each eval
   `judge_labels`.
+- A React preview of the web view at `next.html`, built from `ui/` with React 19 and Vite into
+  `src/skill_hall/web/` (`make ui`). It runs under the same policy as the current view and only
+  shows the skill count for now; the current view stays the default while pages move over one at a
+  time. The built files ship in the package, so installing needs no Node. `make ui-check`, run in
+  CI, fails when the committed build differs from `ui/src`. The sink search now reads `ui/src` and
+  also refuses `dangerouslySetInnerHTML`, a ref used to set markup, a URL or style, and `createPortal`.
 - `skill-hall ui service install` runs the web view as a systemd user service that starts at
   boot and again after a crash, with the `--host`, `--port` and `--config` given to it. `status`,
   `print` and `uninstall` go with it. It says when lingering is off, since a user service then

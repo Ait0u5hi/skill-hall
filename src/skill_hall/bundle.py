@@ -45,7 +45,8 @@ from .scan import LARGE_FILE_BYTES, body_of, file_set, variant_of
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
 WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "settings.js", "trends.js", "icon.svg",
-             "i-shield.svg", "i-theme.svg", "i-search.svg", "i-settings.svg")
+             "i-shield.svg", "i-theme.svg", "i-search.svg", "i-settings.svg",
+             "next.html", "next.js", "next.css")  # the React preview, built from ui/ (make ui)
 TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
 DIFF_READ_CAP = 256 * 1024  # a file larger than this is compared by size, not by lines
 DIFF_LINES_CAP = 4000  # lines of one fork's diff
@@ -354,7 +355,7 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
                                 "commands": {"evaluate": ["skill-hall", "eval"]}, **extra}))
     for name in WEB_FILES:
         data = (WEB / name).read_bytes()
-        if name == "index.html":
+        if name in ("index.html", "next.html"):
             data = data.replace(b"__META_POLICY__", html.escape(meta_policy(), quote=True).encode("utf-8"))
         write(name, data)
     (out / MANIFEST).write_text(json.dumps({"schema": SCHEMA, "files": manifest}, indent=1, sort_keys=True) + "\n",

@@ -780,6 +780,21 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
         w.close()
 
 
+def react_preview(r: Report, browser, base: str, label: str) -> None:
+    """The React view (next.html, built from ui/) draws the catalog under the same policy, with no error, dialog or
+    policy violation, at desktop and 390 px."""
+    for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
+        w = Watched(browser, viewport)
+        try:
+            w.page.goto(base.rsplit("/", 1)[0] + "/next.html", wait_until="load")  # the export's base ends in index.html
+            w.page.wait_for_function("() => /skills in the catalog/.test(document.body.textContent)", timeout=10000)
+            r.check(w.errors == [] and w.dialogs == [] and w.violations() == [],
+                    f"{label}: the React view draws at {size} with no error or violation",
+                    str(w.errors[:3] + w.violations()[:3]))
+        finally:
+            w.close()
+
+
 # A box that cuts its own content off at the side: a row of tabs or links running past the edge, which no page-level
 # scroll check sees. Text blocks meant to scroll (SKILL.md lines, diffs, commands) are left out.
 CLIPPED_JS = """() => [...document.querySelectorAll('main *')].filter((e) => {
@@ -1072,6 +1087,7 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
+                    stage(r, label, "react preview", react_preview, r, browser, base, label)
                     stage(r, label, "clear filters", clear_filters, r, browser, base, label)
                     stage(r, label, "phone bars", phone_bars, r, browser, base, label)
                     for size in LAYER_SIZES:
