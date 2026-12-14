@@ -379,7 +379,7 @@ test("trust checks say what passed, what failed and what nobody checked", () => 
   assert.equal(by["Judge canaries"].state, "ok");
   assert.equal(by["Spec leaks"].state, "ok");
   assert.equal(by["Infrastructure errors"].state, "ok");
-  assert.equal(by["Judge against a person's labels"].state, "unchecked");
+  assert.equal(by["Judge against labels"].state, "unchecked");
   assert.equal(by.Sandbox.state, "info");
 
   const bad = withWithout({ method: { k: 2, min_prompts: 20, sandbox: null }, judge_check: { pairs: 12, canary_wins: 1, passed: false } });
@@ -402,20 +402,22 @@ test("trust checks say what passed, what failed and what nobody checked", () => 
 
 test("the judge's agreement with a person's labels is shown when a check of the same judge exists", () => {
   const plain = Object.fromEntries(m.trustChecks(withWithout()).map((c) => [c.label, c]));
-  assert.match(plain["Judge against a person's labels"].detail, /has not been checked/);
+  assert.match(plain["Judge against labels"].detail, /has not been checked/);
   assert.equal(plain.Home.state, "unchecked", "older records say nothing of the home");
   const check = { pairs: 20, agree: 15, rate: 0.75, interval: [0.53, 0.89], opposite: 1, both_picked: 12, enough: true };
   const rec = withWithout({ judge_labels: check });
   rec.method.home = "scratch";
   const by = Object.fromEntries(m.trustChecks(rec).map((c) => [c.label, c]));
-  assert.equal(by["Judge against a person's labels"].state, "info");
-  assert.equal(by["Judge against a person's labels"].detail,
+  assert.equal(by["Judge against labels"].state, "info");
+  assert.equal(by["Judge against labels"].detail,
     "agreed with a person on 15 of 20 pairs (75%, 95% interval 53% to 89%); picked the other answer on 1 of 12 where both picked one");
   assert.equal(by.Home.state, "ok");
   const small = Object.fromEntries(m.trustChecks(withWithout({ judge_labels: { ...check, pairs: 8, agree: 6, enough: false } }))
     .map((c) => [c.label, c]));
-  assert.equal(small["Judge against a person's labels"].state, "fail");
-  assert.match(small["Judge against a person's labels"].detail, /too few pairs to lean on/);
+  assert.equal(small["Judge against labels"].state, "fail");
+  assert.match(small["Judge against labels"].detail, /too few pairs to lean on/);
+  assert.match(m.labelsText({ ...check, labeler: "model", labeler_model: "claude-fable-5-2" }),
+    /^agreed with claude-fable-5-2 \(a model, not a person\) on 15 of 20 pairs/);
   assert.equal(m.labelsText(null), null);
   assert.equal(m.labelsText({ pairs: 0, agree: 0 }), null);
 });

@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall judge-check --labeler-model MODEL` records that a model, not a person, gave the
+  labels. The web view then says the judge agreed with that model "(a model, not a person)", and a
+  check against a person's labels is shown before a newer one against a model's. The check is
+  listed as "Judge against labels".
 - `skill-hall eval` runs caliper, its grader and the judge from a scratch home that is removed
   afterwards. Before, caliper's grader ran `claude -p` in your own environment, so it loaded your
   CLAUDE.md, hooks and settings and left each grading in your Claude Code history. Runs sign in
