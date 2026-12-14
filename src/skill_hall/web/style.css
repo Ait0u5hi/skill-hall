@@ -333,6 +333,108 @@ td .badge { margin-top: 2px; }
 
 .measures td:nth-child(2) { color: var(--text-2); font-style: italic; }
 
+/* ---------- Cockpit panels ---------- */
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 0 0 12px; }
+.grid > .card { margin: 0; min-width: 0; }
+.grid h2, .results .card h2 { margin-top: 0; }
+.rows { list-style: none; margin: 0 0 8px; padding: 0; }
+.rows > li { border-top: 1px solid var(--line); padding: 6px 0; }
+.rows > li:first-child { border-top: 0; }
+.rows a, .skill-evals a, .copy button { min-height: 24px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 8px 0; padding: 0; color: var(--text-2); font-size: var(--text-sm); }
+.legend strong { color: var(--text); }
+
+/* The share of skills under each verdict: blue helps, orange hurts, grey no effect; said in words beside it. */
+.stack-bar { display: flex; height: 14px; border-radius: var(--radius-sm); overflow: hidden; background: var(--line); }
+.stack-bar > span { display: block; min-width: 4px; }
+.sb-helps { background: var(--blue); }
+.sb-hurts { background: var(--orange); }
+.sb-none { background: var(--muted); }
+.sb-noverdict { background: var(--border); }
+.sb-unmeasured { background: var(--line); }
+.stack-bar > .w-1 { flex: 1 1 0; }
+.stack-bar > .w-2 { flex: 2 1 0; }
+.stack-bar > .w-3 { flex: 3 1 0; }
+.stack-bar > .w-4 { flex: 4 1 0; }
+.stack-bar > .w-5 { flex: 5 1 0; }
+.stack-bar > .w-6 { flex: 6 1 0; }
+.stack-bar > .w-7 { flex: 7 1 0; }
+.stack-bar > .w-8 { flex: 8 1 0; }
+.stack-bar > .w-9 { flex: 9 1 0; }
+.stack-bar > .w-10 { flex: 10 1 0; }
+.stack-bar > .w-11 { flex: 11 1 0; }
+.stack-bar > .w-12 { flex: 12 1 0; }
+.stack-bar > .w-13 { flex: 13 1 0; }
+.stack-bar > .w-14 { flex: 14 1 0; }
+.stack-bar > .w-15 { flex: 15 1 0; }
+.stack-bar > .w-16 { flex: 16 1 0; }
+.stack-bar > .w-17 { flex: 17 1 0; }
+.stack-bar > .w-18 { flex: 18 1 0; }
+.stack-bar > .w-19 { flex: 19 1 0; }
+.stack-bar > .w-20 { flex: 20 1 0; }
+
+/* ---------- Verdicts: the word carries the meaning; colour (blue helps, orange hurts) and the border repeat it ---------- */
+
+.v-helps { color: var(--blue); background: var(--blue-bg); }
+.v-hurts { color: var(--orange); background: var(--orange-bg); border-style: dashed; }
+.v-none { color: var(--text-2); background: var(--panel); }
+.v-noverdict { color: var(--text-2); background: var(--panel); border-style: dotted; border-width: 2px; line-height: 20px; }
+.v-ok { color: var(--green); background: var(--green-bg); }
+
+.verdict { border-left: 4px solid var(--border); }
+.vc-helps { border-left-color: var(--blue); }
+.vc-hurts { border-left-color: var(--orange); }
+.verdict h2 { margin: 0 0 8px; }
+.verdict h2 .badge { font-size: var(--text-base); line-height: 28px; padding: 0 12px; }
+
+/* ---------- The interval plot: 50 cells of 2 points each; the numbers are written beside every row ---------- */
+
+.plot { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.plot-row { display: grid; grid-template-columns: 9em minmax(0, 1fr) 9.5em; gap: 10px; align-items: center; }
+.plot-label, .plot-value { font-size: var(--text-sm); }
+.plot-value { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ticks { display: flex; justify-content: space-between; color: var(--text-2); font-size: var(--text-sm); }
+.track { display: grid; grid-template-columns: repeat(50, minmax(0, 1fr)); height: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.track > span { display: block; }
+.track > .nb { background: var(--tint); }
+.track > .ci { background: var(--muted); margin: 5px 0; }
+.track > .ci-helps { background: var(--blue); }
+.track > .ci-hurts { background: var(--orange); }
+.track > .pt { background: var(--text); margin: 0 1px; }
+.track > .half { border-left: 1px solid var(--muted); }
+
+/* ---------- Checks ---------- */
+
+.checks { list-style: none; margin: 0 0 10px; padding: 0; }
+.checks > li { display: grid; grid-template-columns: 1.6em minmax(10em, 16em) minmax(0, 1fr); gap: 8px; align-items: baseline; border-top: 1px solid var(--line); padding: 6px 0; }
+.checks > li:first-child { border-top: 0; }
+.mark { display: inline-block; width: 1.4em; text-align: center; border-radius: var(--radius-sm); font-weight: 700; }
+.m-ok { color: var(--green); background: var(--green-bg); }
+.m-fail { color: var(--red); background: var(--red-bg); }
+.m-info { color: var(--text-2); background: var(--panel); }
+.m-unchecked { color: var(--amber); background: var(--amber-bg); }
+
+/* ---------- The setup form and its command ---------- */
+
+.setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.setup > .card { margin: 0; min-width: 0; }
+.f { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
+.f > span:first-child { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+.opt { display: flex; align-items: center; gap: 6px; min-height: var(--target); }
+input[type="text"] { min-height: var(--target); padding: 0 10px; border: 1px solid var(--muted); border-radius: var(--radius-md); background: var(--panel); max-width: 100%; }
+input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.command { margin: 0 0 8px; padding: 10px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy { margin: 0 0 8px; }
+.warnings { margin: 0 0 8px; padding-left: 20px; color: var(--text-2); font-size: var(--text-sm); }
+
+@media (max-width: 600px) {
+  .plot-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .plot-row.scale > span { display: none; }
+  .checks > li { grid-template-columns: 1.6em minmax(0, 1fr); }
+  .checks > li > .note { grid-column: 2; }
+}
+
 @media (max-width: 600px) {
   .top { padding: 8px 12px; }
   .controls { margin-left: 0; }

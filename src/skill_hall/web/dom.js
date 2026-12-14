@@ -67,6 +67,12 @@ export function clear(node) {
   return node;
 }
 
+// Empties a node and appends the children through append(), which skips null, undefined and
+// false. The DOM's own node.append would print a null part as the word "null".
+export function fill(node, ...children) {
+  return append(clear(node), children);
+}
+
 // sink-allow-start: the one href setter in the shipped code
 export function hashLink(route, ...children) {
   const target = formatRoute(route);

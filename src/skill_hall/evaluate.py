@@ -1039,6 +1039,132 @@ def version_cell(rec: dict | None) -> dict | None:
             "cost_flag": (rec.get("cost") or {}).get("flag")}
 
 
+UI_RECORDS = 200  # eval records the local web view shows, newest first
+
+
+def all_records(state: Path, limit: int = UI_RECORDS) -> list[tuple[str, dict]]:
+    """Every readable eval record of either kind, newest first, as (file stem, record); at most `limit`."""
+    root = eval_dir(state)
+    if not root.is_dir():
+        return []
+    found = []
+    for path in root.glob("*/*.json"):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or rec.get("schema") != EVAL_SCHEMA or not isinstance(rec.get("skill"), str):
+            continue
+        if not isinstance(rec.get("result"), dict) or not isinstance(rec.get("generated_at"), str):
+            continue
+        found.append((path.stem, rec))
+    found.sort(key=lambda item: (item[1]["generated_at"], item[0]), reverse=True)
+    return found[:limit]
+
+
+def _num(value: object) -> float | int | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _pair(value: object) -> list[float] | None:
+    if isinstance(value, list) and len(value) == 2 and all(_num(v) is not None for v in value):
+        return [value[0], value[1]]
+    return None
+
+
+def _comparison(c: object, labels: dict[str, str]) -> dict | None:
+    """One judged comparison as the web view shows it: counts, rates and intervals, and each prompt's score under its
+    label (P1, P2, ...), never the task's own name."""
+    if not isinstance(c, dict):
+        return None
+    lc = c.get("length_controlled") if isinstance(c.get("length_controlled"), dict) else {}
+    per = c.get("per_prompt") if isinstance(c.get("per_prompt"), dict) else {}
+    return {
+        "verdict": c.get("verdict") if isinstance(c.get("verdict"), str) else None,
+        "verdict_note": c.get("verdict_note") if isinstance(c.get("verdict_note"), str) else None,
+        "prompts": _num(c.get("prompts")), "pairs": _num(c.get("pairs")),
+        "win_rate": _num(c.get("win_rate")), "interval": _pair(c.get("interval")),
+        "sign_flip_p": _pair(c.get("sign_flip_p")),
+        "length_controlled": _num(lc.get("win_rate")),
+        "wins": _num(c.get("wins")), "losses": _num(c.get("losses")), "ties": _num(c.get("ties")),
+        "swap_agreement": _num(c.get("swap_agreement")), "judge_errors": _num(c.get("judge_errors")),
+        "per_prompt": [{"label": labels[t], "score": _num(v)} for t, v in per.items() if t in labels],
+    }
+
+
+_ARM_KEYS = ("attempts", "usable", "success_rate", "wall_seconds", "tool_calls", "tool_errors", "activation_rate",
+             "activated_attempts", "infra_errors", "no_answer", "spec_leaks")
+
+
+def ui_record(stem: str, rec: dict) -> dict:
+    """What the local web view shows of one eval record: verdicts, rates, intervals, counts, checks and the method's
+    settings. Tasks appear as P1, P2, ... (in the order of their names), and no spec name, path, prompt or answer is
+    kept: a person may share a screenshot of this page."""
+    comparisons = rec.get("comparisons") if isinstance(rec.get("comparisons"), dict) else {}
+    names = sorted({t for c in comparisons.values() if isinstance(c, dict)
+                    for t in (c.get("per_prompt") or {}) if isinstance(t, str)})
+    names = sorted(set(names) | {t for t in rec.get("regressions") or [] if isinstance(t, str)})
+    labels = {t: f"P{i + 1}" for i, t in enumerate(names)}
+    method = rec.get("method") if isinstance(rec.get("method"), dict) else {}
+    judge = method.get("judge") if isinstance(method.get("judge"), dict) else {}
+    runner = rec.get("runner") if isinstance(rec.get("runner"), dict) else {}
+    jc = rec.get("judge_check") if isinstance(rec.get("judge_check"), dict) else {}
+    arms = {}
+    for arm, s in (rec.get("arms") or {}).items():
+        if not isinstance(s, dict):
+            continue
+        tokens = s.get("tokens") if isinstance(s.get("tokens"), dict) else None
+        arms[arm] = {**{k: _num(s.get(k)) for k in _ARM_KEYS},
+                     "tokens": sum(v for v in tokens.values() if _num(v) is not None) if tokens else None}
+    result = rec["result"]
+    out = {
+        "id": stem,
+        "kind": rec.get("kind", "with-without"),
+        "skill": rec["skill"],
+        "generated_at": rec["generated_at"],
+        "method": {"k": _num(method.get("k")), "min_prompts": _num(method.get("min_prompts")),
+                   "sandbox": method.get("sandbox") if method.get("sandbox") in ("container", "host") else None,
+                   "judge_model": judge.get("model") if isinstance(judge.get("model"), str) else None,
+                   "max_dev_tries": _num(method.get("max_dev_tries"))},
+        "runner": {k: runner.get(k) if isinstance(runner.get(k), str) else None
+                   for k in ("version", "backend", "model")},
+        "arms": arms,
+        "comparisons": {k: _comparison(v, labels) for k, v in comparisons.items()},
+        "noise": _comparison(rec.get("noise"), labels),
+        "judge_check": {"pairs": _num(jc.get("pairs")), "canary_wins": _num(jc.get("canary_wins")),
+                        "passed": jc.get("passed") if isinstance(jc.get("passed"), bool) else None} if jc else None,
+        "result": {
+            "verdict": result.get("verdict") if isinstance(result.get("verdict"), str) else None,
+            "decision": result.get("decision") if isinstance(result.get("decision"), str) else None,
+            "reportable": result.get("reportable") if isinstance(result.get("reportable"), bool) else None,
+            "not_reportable_because": [w for w in result.get("not_reportable_because") or [] if isinstance(w, str)],
+            "win_rate": _num(result.get("win_rate")), "interval": _pair(result.get("interval")),
+            "prompts": _num(result.get("prompts")),
+            "vs_placebo": result.get("vs_placebo") if isinstance(result.get("vs_placebo"), str) else None,
+        },
+    }
+    if out["kind"] == "new-version":
+        pr = rec.get("pass_rate") if isinstance(rec.get("pass_rate"), dict) else {}
+        cost = rec.get("cost") if isinstance(rec.get("cost"), dict) else {}
+        held = rec.get("held_out") if isinstance(rec.get("held_out"), dict) else {}
+        versions = rec.get("versions") if isinstance(rec.get("versions"), dict) else {}
+        folder = versions.get("candidate_folder_sha256")
+        out.update({
+            "try": _num(rec.get("try")),
+            "regressions": [labels[t] for t in rec.get("regressions") or [] if t in labels],
+            "pass_rate": {"tasks": _num(pr.get("tasks")), "change": _num(pr.get("change")),
+                          "interval": _pair(pr.get("interval")), "margin": _num(pr.get("margin")),
+                          "status": pr.get("status") if isinstance(pr.get("status"), str) else None},
+            "cost": {"tokens_ratio": _num(cost.get("tokens_ratio")), "wall_ratio": _num(cost.get("wall_ratio")),
+                     "flag": cost.get("flag") if isinstance(cost.get("flag"), bool) else None},
+            "held_out": {"ran": held.get("ran") is True, "passed": held.get("passed") if held.get("ran") else None,
+                         "use": _num(held.get("use")), "budget": _num(held.get("budget"))},
+            "candidate_folder": folder[:10] if isinstance(folder, str) and re.fullmatch(r"[0-9a-f]{64}", folder)
+            else None,
+        })
+    return out
+
+
 def _pct(x: float | None) -> str:
     return "-" if x is None else f"{round(x * 100)}%"
 

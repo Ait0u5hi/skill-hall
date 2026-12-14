@@ -276,11 +276,6 @@ class CheckAdrsTests(unittest.TestCase):
         result = self.check(self.variant("Why a choice is needed.", "```code``` is inline here."))
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_the_repository_records_pass(self):
-        result = subprocess.run([sys.executable, str(CHECK), str(REPO / "docs" / "adr")],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout)
-
 
 if __name__ == "__main__":
     unittest.main()

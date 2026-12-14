@@ -3,6 +3,9 @@
 # from make dist, installed once on their own (make dist-check) before they are published.
 # PyPI trusts this workflow through trusted publishing (OpenID Connect), so no PyPI token is stored
 # in the repository; docs/releasing.md says how to set that up once on PyPI.
+# The build job also writes an SBOM of what a user installs and signs two attestations for the files
+# it built: SLSA build provenance and the SBOM. Anyone can check them with `gh attestation verify`
+# (docs/releasing.md).
 name: Release
 
 on:
@@ -20,6 +23,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write       # signs the attestations (Sigstore, through GitHub's OIDC token)
+      attestations: write   # stores them on the repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -41,10 +48,33 @@ jobs:
         run: make ci PYTHON="$(command -v python3)"
       - name: make dist-check
         run: make dist-check PYTHON="$(command -v python3)"
+      # The SBOM lists what a user gets: the fresh environment make dist-check installed the wheel into.
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: build/dist-check
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SLSA build provenance for the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: SBOM attestation for the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*
+          sbom-path: sbom.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
+      # Its own artifact, not inside dist/: the publish job uploads every file in dist/ to PyPI.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
           if-no-files-found: error
 
   publish:

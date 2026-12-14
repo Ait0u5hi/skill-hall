@@ -2,7 +2,7 @@
 // switch, the theme button, the status and trust lines) and draws the view the hash names. Remembered choices
 // (theme, agent tool) live in localStorage, read and written inside try/catch so a page without storage works.
 
-import { clear, el, hashLink, setAttr } from "./dom.js";
+import { el, fill, hashLink, setAttr } from "./dom.js";
 import { bundlePath, countOf, formatRoute, formatTime, indexCatalog, parseRoute } from "./model.js";
 import { render as renderView } from "./views.js";
 
@@ -11,10 +11,10 @@ const BUNDLE_SCHEMA = "skill-hall/ui-bundle@0";
 const CATALOG_SCHEMA = "skill-hall/catalog@0";
 const THEMES = ["", "light", "dark"];
 const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
-const NAV = [["overview", "Overview"], ["skills", "Skills"], ["scorecard", "Scorecard"], ["tools", "Agent tools"],
-  ["sources", "Sources"]];
+const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], ["scorecard", "Scorecard"],
+  ["tools", "Agent tools"], ["sources", "Sources"]];
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
-  sources: "sources" };
+  sources: "sources", evals: "evals", result: "evals", setup: "evals" };
 
 const state = { idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [] };
 const main = document.getElementById("main");
@@ -63,7 +63,7 @@ function setTheme(theme) {
   state.theme = THEMES.includes(theme) ? theme : "";
   if (state.theme) document.documentElement.dataset.theme = state.theme;
   else delete document.documentElement.dataset.theme;
-  clear(themeButton).append(`Theme: ${state.theme || "system"}`);
+  fill(themeButton, `Theme: ${state.theme || "system"}`);
   remember(KEYS.theme, state.theme);
 }
 
@@ -110,7 +110,7 @@ function buildTop(catalog) {
     el("label", { class: "field", for: "agent-tool" }, el("span", {}, "Agent tool"), toolSelect),
     themeButton);
   offerSignOut(controls);
-  clear(top).append(
+  fill(top,
     el("div", { class: "bar" },
       el("span", { class: "brand" }, "skill-hall"),
       el("nav", { "aria-label": "Views" }, el("ul", { class: "nav" }, state.navLinks.map((a) => el("li", {}, a)))),
@@ -119,7 +119,8 @@ function buildTop(catalog) {
       el("span", {}, `Scanned ${formatTime(catalog.generated_at)}`),
       el("span", {}, `${countOf(s.skills, "skill")}, ${countOf(s.instances, "copy", "copies")}`),
       el("span", {}, "Check: ", el("span", { class: ["badge", s.check === "pass" ? "check-pass" : "check-fail"] }, s.check)),
-      el("span", { data: { trust: "line" } }, TRUST)));
+      el("span", { data: { trust: "line" } }, TRUST),
+      el("span", {}, "Read-only: the page never runs a command or changes a file.")));
 }
 
 // ---------- Drawing a view ----------
@@ -144,7 +145,7 @@ function draw(focus) {
     view = { title: "Error", node: el("div", {}, el("h1", { tabindex: "-1" }, "This view could not be drawn"),
       el("p", {}, String((err && err.message) || err))) };
   }
-  clear(main).append(view.node);
+  fill(main, view.node);
   document.title = `${view.title} - skill-hall`;
   const section = NAV_OF[route.view] || "";
   for (const link of state.navLinks) setAttr(link, "aria-current", link.dataset.view === section ? "page" : null);
@@ -157,7 +158,7 @@ function draw(focus) {
 
 async function start() {
   setTheme(remembered(KEYS.theme));
-  clear(top).append(el("div", { class: "bar" }, el("span", { class: "brand" }, "skill-hall"),
+  fill(top, el("div", { class: "bar" }, el("span", { class: "brand" }, "skill-hall"),
     el("div", { class: "controls" }, themeButton)),
   el("div", { class: "status" }, el("span", { data: { trust: "line" } }, TRUST)));
   try {
@@ -175,7 +176,7 @@ async function start() {
     draw(false);
     window.addEventListener("hashchange", () => draw(true));
   } catch (err) {
-    clear(main).append(
+    fill(main, 
       el("h1", { tabindex: "-1" }, "The catalog could not be loaded"),
       el("p", {}, String((err && err.message) || err)),
       el("p", { class: "note" }, "Open this page through skill-hall ui or a web server: a browser does not let a page opened "

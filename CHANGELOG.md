@@ -27,6 +27,10 @@ change commands or file formats.
   helps, hurts or no detectable effect, shown in the scorecard's with/without column. Two control
   specs in `docs/eval-controls/`. `--candidate SKILL.md` tests a new version against the one in
   use: accepted only with a gain over 20 or more prompts and no task lost.
+- `skill-hall ui`: a cockpit (verdict counts, latest results, tiers, always-on skills with no
+  with/without result) and an Evals section: every eval record, one result with its interval
+  plot, trust checks, cost per arm and per-prompt scores, a new version's gate checks, and a form
+  that builds an eval command to copy. Local view only; the page never runs anything.
 
 ## 0.1.0
 

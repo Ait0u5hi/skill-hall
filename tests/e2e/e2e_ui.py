@@ -167,6 +167,17 @@ def h1(w: Watched) -> str:
     return (w.page.locator("main h1").first.text_content(timeout=5000) or "").strip()
 
 
+# Text nodes that are only "null" or "undefined": a missing part printed instead of left out.
+STRAY_WORDS_JS = """() => { const out = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const t = n.nodeValue.trim(); if (t === "null" || t === "undefined") out.push(n.parentElement.tagName + ": " + t); }
+  return out; }"""
+
+
+def stray_words(w: Watched) -> list:
+    return w.page.evaluate(STRAY_WORDS_JS)
+
+
 def count(w: Watched, key: str) -> str:
     return (w.page.locator(f'[data-count="{key}"]').first.text_content(timeout=5000) or "").strip()
 
@@ -185,13 +196,14 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
     p = w.page
     try:
         w.go(base + "#/")
-        r.check(h1(w) == "Overview", f"{label}: the overview opens")
+        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens")
         shown = {k: count(w, k) for k in ("skills", "copies", "duplicates", "forks", "parse", "unreadable")}
         want = {"skills": s["skills"], "copies": s["instances"], "duplicates": s["findings"]["DUPLICATE"],
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
         r.check(shown == {k: str(v) for k, v in want.items()}, f"{label}: overview counts equal catalog.json", str(shown))
         step = p.locator("section.next").first.text_content() or ""
         r.check("Next step" in step and "Claude Code lists beta twice" in step, f"{label}: the next-step card names the top item", step[:200])
+        r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
         r.check(p.locator("ol.attention > li").count() == len(catalog["findings"]), f"{label}: every finding is listed")
         r.check("Runs on this machine; nothing is uploaded." in (p.locator('[data-trust="line"]').text_content() or ""),
                 f"{label}: the trust line shows")
@@ -199,6 +211,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         p.get_by_role("link", name="Open alpha").first.click()
         p.wait_for_selector("pre.lines > span", timeout=10000)
         r.check(h1(w) == "alpha", f"{label}: a skill page opens from the list")
+        r.check(not stray_words(w), f"{label}: the skill page prints no empty part", str(stray_words(w)))
         headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
         for needed in ("Size", "Measures", "One copy in full", "Front matter", "SKILL.md"):
             r.check(needed in headings, f"{label}: the skill page has {needed}", str(headings))
@@ -206,8 +219,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 f"{label}: the skill page has copies and files")
         measures = p.locator(".measures tbody tr")
         cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
-        r.check([c[0] for c in cells] == ["Usage", "With/without", "Cost per call", "Lint", "Scan"]
-                and all(c[1] == "not measured yet" for c in cells), f"{label}: the measures panel", str(cells))
+        r.check([c[0] for c in cells] == ["Usage", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
+                and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
         r.check(p.locator("span.badge.reference").count() == 1, f"{label}: the reference variant is marked")
         r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
 
@@ -330,7 +343,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources"]
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:

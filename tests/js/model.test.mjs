@@ -262,3 +262,141 @@ test("el builds only the elements on its list", () => {
     assert.equal(allowedTag(tag), false, tag);
   }
 });
+
+// ---------- Eval records ----------
+
+function withWithout(extra = {}) {
+  const arm = (activated, attempts = 60) => ({ attempts, usable: attempts, success_rate: 0.5, wall_seconds: 600, tool_calls: 120,
+    tool_errors: null, activation_rate: activated / attempts, activated_attempts: activated, infra_errors: 0, no_answer: 1,
+    spec_leaks: 0, tokens: 60000 });
+  const comp = (rate, lo, hi, verdict) => ({ verdict, verdict_note: null, prompts: 20, pairs: 120, win_rate: rate,
+    interval: [lo, hi], sign_flip_p: [0.002, 0.998], length_controlled: rate - 0.02, wins: 80, losses: 30, ties: 10,
+    swap_agreement: 0.9, judge_errors: 0, per_prompt: [{ label: "P2", score: 0.25 }, { label: "P10", score: 0.5 }, { label: "P1", score: 0.75 }] });
+  return {
+    id: "2026-12-12T10-00-00Z", kind: "with-without", skill: "tidy", generated_at: "2026-12-12T10:00:00Z",
+    method: { k: 3, min_prompts: 20, sandbox: "container", judge_model: "sonnet", max_dev_tries: null },
+    runner: { version: "0.26.0", backend: "claude-code", model: null },
+    arms: { with: arm(58), without: arm(0), placebo: arm(57) },
+    comparisons: { vs_without: comp(0.71, 0.62, 0.79, "helps"), vs_placebo: comp(0.66, 0.57, 0.75, "helps") },
+    noise: comp(0.5, 0.44, 0.56, "no detectable effect"),
+    judge_check: { pairs: 12, canary_wins: 0, passed: true },
+    result: { verdict: "helps", decision: null, reportable: true, not_reportable_because: [], win_rate: 0.71,
+      interval: [0.62, 0.79], prompts: 20, vs_placebo: "helps" },
+    ...extra,
+  };
+}
+
+test("eval routes round-trip, and an id must look like a record's file name", () => {
+  for (const route of [{ view: "evals" }, { view: "result", name: "a b/c", id: "2026-12-12T10-00-00Z" },
+    { view: "setup", skill: "tidy", candidate: true }, { view: "setup", skill: "", candidate: false }]) {
+    assert.deepEqual(m.parseRoute(m.formatRoute(route)), route);
+  }
+  assert.equal(m.parseRoute("#/result/tidy/..%2F..%2Fetc").view, "notfound");
+  assert.equal(m.parseRoute("#/result/tidy").view, "notfound");
+});
+
+test("a record's state: the verdict, or why there is none", () => {
+  assert.deepEqual(m.recordState(withWithout()), { kind: "helps", word: "helps", why: "" });
+  const nl = withWithout({ result: { ...withWithout().result, verdict: "not loaded", reportable: false } });
+  assert.equal(m.recordState(nl).word, "not loaded");
+  const nr = withWithout({ result: { ...withWithout().result, reportable: false, not_reportable_because: ["12 prompts", "k=2"] } });
+  assert.deepEqual(m.recordState(nr), { kind: "noverdict", word: "not reportable", why: "12 prompts; k=2" });
+  const nv = { ...withWithout(), kind: "new-version", result: { decision: "reject: a task the version in use passes now fails" } };
+  assert.deepEqual(m.recordState(nv), { kind: "hurts", word: "reject", why: "a task the version in use passes now fails" });
+  assert.equal(m.decisionKind("accept"), "helps");
+  assert.equal(m.decisionKind("inconclusive: no detectable gain"), "noverdict");
+});
+
+test("verdict counts cover every skill, and a skill with no result is not measured, never a zero", () => {
+  const measures = { skills: {
+    a: { with_without: { verdict: "helps", reportable: true } },
+    b: { with_without: { verdict: "hurts", reportable: true } },
+    c: { with_without: { verdict: "helps", reportable: false } },
+    d: { with_without: { verdict: "not loaded", reportable: false } },
+    e: { with_without: null },
+  } };
+  assert.deepEqual(m.verdictCounts(measures, ["a", "b", "c", "d", "e", "f"]),
+    { helps: 1, hurts: 1, none: 0, noverdict: 2, unmeasured: 2 });
+  assert.deepEqual(m.verdictCounts({ skills: {} }, ["__proto__"]).unmeasured, 1);
+});
+
+test("trust checks say what passed, what failed and what nobody checked", () => {
+  const checks = m.trustChecks(withWithout());
+  const by = Object.fromEntries(checks.map((c) => [c.label, c]));
+  assert.equal(by["Enough data"].state, "ok");
+  assert.equal(by["Skill loaded"].state, "ok");
+  assert.match(by["Skill loaded"].detail, /with 58 \/ 60/);
+  assert.equal(by["Judge canaries"].state, "ok");
+  assert.equal(by["Spec leaks"].state, "ok");
+  assert.equal(by["Infrastructure errors"].state, "ok");
+  assert.equal(by["Judge against a person's labels"].state, "unchecked");
+  assert.equal(by.Sandbox.state, "info");
+
+  const bad = withWithout({ method: { k: 2, min_prompts: 20, sandbox: null }, judge_check: { pairs: 12, canary_wins: 1, passed: false } });
+  bad.arms.with = { ...bad.arms.with, activated_attempts: 0, spec_leaks: 2, infra_errors: 9 };
+  const b = Object.fromEntries(m.trustChecks(bad).map((c) => [c.label, c]));
+  for (const label of ["Enough data", "Skill loaded", "Judge canaries", "Spec leaks", "Infrastructure errors"]) {
+    assert.equal(b[label].state, "fail", label);
+  }
+  assert.equal(b.Sandbox.state, "unchecked");
+
+  const empty = withWithout({ arms: {}, judge_check: null, comparisons: {} });
+  const e = Object.fromEntries(m.trustChecks(empty).map((c) => [c.label, c]));
+  assert.equal(e["Enough data"].state, "unchecked");
+  assert.equal(e["Spec leaks"].state, "unchecked");
+  assert.equal(e["Infrastructure errors"].detail, "not recorded");
+});
+
+test("per-prompt rows sort by number and tally won, lost and tied", () => {
+  const { rows, tally } = m.promptRows(withWithout().comparisons.vs_without);
+  assert.deepEqual(rows.map((r) => r.label), ["P1", "P2", "P10"]);
+  assert.deepEqual(tally, { won: 1, lost: 1, tied: 1 });
+  assert.deepEqual(m.promptRows(null), { rows: [], tally: { won: 0, lost: 0, tied: 0 } });
+});
+
+test("the interval rows carry the noise band; percentages never invent a value", () => {
+  const { rows, noise } = m.intervalRows(withWithout());
+  assert.deepEqual(rows.map((r) => r.label), ["vs without", "vs placebo"]);
+  assert.deepEqual(noise.interval, [0.44, 0.56]);
+  assert.equal(m.pctText(null), "-");
+  assert.equal(m.rangeText(null), "-");
+  assert.equal(m.rangeText([0.62, 0.79]), "62-79%");
+});
+
+test("the gate's checks: a protected regression, the pass rate, the held-out spec", () => {
+  const rec = { ...withWithout(), kind: "new-version", try: 2, regressions: ["P2"],
+    comparisons: { candidate_vs_current: { verdict: "no detectable effect", win_rate: 0.52, interval: [0.41, 0.63] } },
+    pass_rate: { tasks: 20, change: -0.08, interval: [-0.21, 0.05], margin: 0.1, status: "may be worse" },
+    cost: { tokens_ratio: 1.3, wall_ratio: 1.1, flag: false }, held_out: { ran: false }, candidate_folder: "9f3c000e21",
+    method: { k: 3, min_prompts: 20, sandbox: "container", max_dev_tries: 3 } };
+  const by = Object.fromEntries(m.gateChecks(rec).map((c) => [c.label, c]));
+  assert.equal(by["Protected regressions"].state, "fail");
+  assert.match(by["Protected regressions"].detail, /P2/);
+  assert.equal(by["Pass rate change"].state, "fail");
+  assert.match(by["Pass rate change"].detail, /-8 points, lower bound -21/);
+  assert.match(by["Held-out spec"].detail, /try 2 of 3/);
+  assert.equal(by["Cost against the version in use"].state, "info");
+  const unknown = m.gateChecks({ ...rec, regressions: [], pass_rate: { status: "unknown", change: null } });
+  assert.equal(unknown.find((c) => c.label === "Pass rate change").state, "unchecked");
+});
+
+test("the setup form builds a quoted command and warns about settings that cannot report", () => {
+  const RUN = ["skill-hall", "run-it"];
+  assert.equal(m.evalCommand({}), "skill-hall COMMAND SPEC");
+  assert.equal(m.evalCommand({}, RUN), "skill-hall run-it SPEC");
+  assert.equal(m.evalCommand({ spec: "specs/tidy.yaml", k: "3", judge: "sonnet", container: "img" }, RUN),
+    "skill-hall run-it specs/tidy.yaml --judge-model sonnet --container img");
+  assert.equal(m.evalCommand({ spec: "my spec's.yaml", k: "5", noPlacebo: true }, RUN),
+    "skill-hall run-it 'my spec'\\''s.yaml' --k 5 --no-placebo");
+  assert.equal(m.evalCommand({ spec: "s.yaml", candidate: true, candidateMd: "new/SKILL.md", heldOut: "h.yaml", noPlacebo: true }, RUN),
+    "skill-hall run-it s.yaml --candidate new/SKILL.md --held-out h.yaml");
+  assert.equal(m.shellWord("$(rm -rf ~)"), "'$(rm -rf ~)'");
+  const warn = m.setupWarnings({ k: "2", judge: "", container: "", spec: "" });
+  assert.equal(warn.length, 4);
+  assert.deepEqual(m.setupWarnings({ k: "3", judge: "sonnet", container: "img", spec: "s.yaml" }), []);
+});
+
+test("tier counts read where copies sit in a tiered source", () => {
+  const idx = m.indexCatalog(catalog());
+  assert.deepEqual(m.tierCounts(idx), [["core", 1]]);
+});
