@@ -14,6 +14,16 @@ change commands or file formats.
 - Web view, a result page: the prompts are one strip of dots (won, tied, lost; the highest score
   first) with the per-prompt table behind "Show the numbers". In the trust checks only a pass or a
   fail is coloured; a row given for information carries a neutral "i".
+- `skill-hall usage` now records when a skill's run ends, as `skill-end/0` events: wall time from
+  the start to the end of its turn (or to the next skill in the session), how the turn ended
+  (done, interrupted, API error with its type, session ended) and the tool calls that failed
+  meanwhile, counted by tool (built-in names; any MCP tool as `mcp`; never error text). The end
+  hooks run in the background. `skill-hall scorecard` adds median and 90th-percentile time,
+  failed tool calls and interrupted or API-error runs per skill. Print the hooks block again
+  (`skill-hall usage install claude-code`) to get the new hooks.
+- The printed hooks block runs skill-hall by its full path (from `"$HOME"` when under the home
+  folder), or as `python -m skill_hall`, never by the bare name, so the hooks work when
+  `skill-hall` is not on PATH.
 - `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
   `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
   each connection; elsewhere every browser signs in). `--host ADDRESS` serves it on that
