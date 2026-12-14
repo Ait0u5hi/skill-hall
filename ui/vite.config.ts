@@ -18,6 +18,10 @@ export default defineConfig({
         entryFileNames: "next.js",
         assetFileNames: "next[extname]",
         inlineDynamicImports: true,
+        // Minified, but one statement per line: the repo's leak gate reads files line by line, and one
+        // 200 KB line hides real findings and trips on library text (React's table of input types reads
+        // as a key and secret value once the spaces between its entries are gone).
+        minify: { compress: true, mangle: true, codegen: { removeWhitespace: false } },
       },
     },
   },
