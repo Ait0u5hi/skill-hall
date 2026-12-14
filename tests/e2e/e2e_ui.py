@@ -111,7 +111,7 @@ class UiProcess:
             line = self.proc.stdout.readline()
             if not line:
                 break
-            m = re.match(r"^Open (http://127\.0\.0\.1:\d+/s/[A-Za-z0-9_-]+/)$", line.strip())
+            m = re.match(r"^Open (http://127\.0\.0\.1:\d+/)$", line.strip())
             if m:
                 self.url = m.group(1)
                 break
@@ -167,6 +167,17 @@ def h1(w: Watched) -> str:
     return (w.page.locator("main h1").first.text_content(timeout=5000) or "").strip()
 
 
+# Text nodes that are only "null" or "undefined": a missing part printed instead of left out.
+STRAY_WORDS_JS = """() => { const out = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const t = n.nodeValue.trim(); if (t === "null" || t === "undefined") out.push(n.parentElement.tagName + ": " + t); }
+  return out; }"""
+
+
+def stray_words(w: Watched) -> list:
+    return w.page.evaluate(STRAY_WORDS_JS)
+
+
 def count(w: Watched, key: str) -> str:
     return (w.page.locator(f'[data-count="{key}"]').first.text_content(timeout=5000) or "").strip()
 
@@ -185,13 +196,14 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
     p = w.page
     try:
         w.go(base + "#/")
-        r.check(h1(w) == "Overview", f"{label}: the overview opens")
+        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens")
         shown = {k: count(w, k) for k in ("skills", "copies", "duplicates", "forks", "parse", "unreadable")}
         want = {"skills": s["skills"], "copies": s["instances"], "duplicates": s["findings"]["DUPLICATE"],
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
         r.check(shown == {k: str(v) for k, v in want.items()}, f"{label}: overview counts equal catalog.json", str(shown))
         step = p.locator("section.next").first.text_content() or ""
         r.check("Next step" in step and "Claude Code lists beta twice" in step, f"{label}: the next-step card names the top item", step[:200])
+        r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
         r.check(p.locator("ol.attention > li").count() == len(catalog["findings"]), f"{label}: every finding is listed")
         r.check("Runs on this machine; nothing is uploaded." in (p.locator('[data-trust="line"]').text_content() or ""),
                 f"{label}: the trust line shows")
@@ -199,6 +211,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         p.get_by_role("link", name="Open alpha").first.click()
         p.wait_for_selector("pre.lines > span", timeout=10000)
         r.check(h1(w) == "alpha", f"{label}: a skill page opens from the list")
+        r.check(not stray_words(w), f"{label}: the skill page prints no empty part", str(stray_words(w)))
         headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
         for needed in ("Size", "Measures", "One copy in full", "Front matter", "SKILL.md"):
             r.check(needed in headings, f"{label}: the skill page has {needed}", str(headings))
@@ -206,8 +219,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 f"{label}: the skill page has copies and files")
         measures = p.locator(".measures tbody tr")
         cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
-        r.check([c[0] for c in cells] == ["Usage", "With/without", "Cost per call", "Lint", "Scan"]
-                and all(c[1] == "not measured yet" for c in cells), f"{label}: the measures panel", str(cells))
+        r.check([c[0] for c in cells] == ["Usage", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
+                and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
         r.check(p.locator("span.badge.reference").count() == 1, f"{label}: the reference variant is marked")
         r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
 
@@ -330,7 +343,69 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources"]
+# ---------- An empty catalog, and Copy without the clipboard API ----------
+
+# Plain http on a LAN address is not a secure context, so the browser offers no navigator.clipboard. This takes it
+# away on the loopback address too, and records each document.execCommand call with the selection it copied.
+NO_CLIPBOARD = """Object.defineProperty(Navigator.prototype, "clipboard", { get: () => undefined, configurable: true });
+window.__copies = []; window.__refuseCopy = false;
+const realExec = Document.prototype.execCommand;
+Document.prototype.execCommand = function (cmd, ...rest) {
+  const ok = realExec.call(this, cmd, ...rest);
+  window.__copies.push([cmd, String(window.getSelection())]);
+  return window.__refuseCopy ? false : ok; };"""
+
+
+def first_run(r: Report, browser, base: str, label: str) -> None:
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens on an empty catalog")
+        text = p.locator("main").text_content() or ""
+        r.check("No skills found yet" in text, f"{label}: an empty catalog says no skills found yet", text[:200])
+        r.check("All clear" not in text and "Nothing needs attention" not in text,
+                f"{label}: an empty catalog is not all clear", text[:300])
+        check = (p.locator("[data-check]").first.text_content() or "").strip()
+        r.check(check == "nothing to check", f"{label}: the check reads nothing to check", check)
+        items = [t.strip() for t in p.locator("ul.searched > li").all_text_contents()]
+        r.check(len(items) >= 3 and all(t.startswith("~/") for t in items), f"{label}: each folder checked is listed from ~/", str(items))
+        r.check(any(t.endswith(" empty") for t in items) and any(t.endswith("not on this machine") for t in items)
+                and any(t.endswith("no configuration file yet") for t in items), f"{label}: each folder says what it held", str(items))
+        r.check(not stray_words(w), f"{label}: the first-run state prints no empty part", str(stray_words(w)))
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
+    w = Watched(browser, DESKTOP)
+    w.context.add_init_script(NO_CLIPBOARD)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        r.check(p.evaluate("() => navigator.clipboard === undefined"), f"{label}: the page has no clipboard API, as over a LAN address")
+        snippet = (p.locator('[data-snippet="sources"]').text_content() or "")
+        button = p.locator('[data-copy="button"]').first
+        button.click()
+        p.wait_for_function("() => window.__copies.length === 1")
+        copies = p.evaluate("() => window.__copies")
+        r.check(copies == [["copy", snippet]], f"{label}: Copy selects the text and copies it the legacy way", str(copies))
+        r.check(button.text_content() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
+        p.wait_for_function("() => document.querySelector('[data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
+        r.check(True, f"{label}: the button reads Copy again after 2 s")
+        p.evaluate("() => { window.__refuseCopy = true; window.getSelection().removeAllRanges(); }")
+        button.click()
+        p.wait_for_function("() => window.__copies.length === 2")
+        hint = (p.locator('[data-copy="hint"]').first.text_content() or "").strip()
+        r.check(hint == "Selected. Press Ctrl+C (Cmd+C on a Mac).", f"{label}: a refused copy says what to press", hint)
+        r.check(p.evaluate("() => String(window.getSelection())") == snippet, f"{label}: a refused copy leaves the text selected")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:
@@ -492,13 +567,23 @@ def fixture_run(args, r: Report) -> None:
                 if args.plant == "no-meta":
                     targets = [("export", static.url)]
                 for label, base in targets:
-                    print(f"----  {label}: {base.split('/s/')[0]}", flush=True)
+                    print(f"----  {label}: {base.rstrip('/')}", flush=True)
                     stage(r, label, "walkthrough", walkthrough, r, browser, base, catalog, label, names)
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
+                empty = Home(cleanups)
+                (empty.home / ".claude" / "skills").mkdir(parents=True)
+                empty_ui = UiProcess(args.skill_hall, empty.home, empty.root / "cache")
+                try:
+                    print("----  ui on an empty home: the first-run state", flush=True)
+                    stage(r, "empty", "first run", first_run, r, browser, empty_ui.url, "empty")
+                    stage(r, "empty", "copy", copy_without_clipboard, r, browser, empty_ui.url, "empty")
+                    stage(r, "empty", "accessibility", accessibility, r, browser, empty_ui.url, "empty", axe, ["#/"])
+                finally:
+                    empty_ui.stop()
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()

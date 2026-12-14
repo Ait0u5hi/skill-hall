@@ -5,25 +5,27 @@
 run the catalog first, so the page is a scan taken when the command started, and it says when
 ("Scanned ...").
 
-Decision records: [ADR 0008](adr/0008-ui-stack.md) (plain ES modules over the catalog's JSON,
-served by the command or written out) and [ADR 0009](adr/0009-look.md) (colours, type and the
-contrast they are held to).
+The page is plain ES modules over the catalog's JSON, served by the command or written out, and
+its colours and type are held to the contrast that `tests/test_ui_contrast.py` measures.
 
 ## Running it
 
 ```
-.venv/bin/skill-hall ui                  # prints "Open http://127.0.0.1:8765/s/<token>/"
+.venv/bin/skill-hall ui                  # prints "Open http://127.0.0.1:8765/"
 .venv/bin/skill-hall ui --port 0         # any free port
 .venv/bin/skill-hall ui --as-published   # exactly what `site` would publish (for screenshots to share)
 .venv/bin/skill-hall site --out ./site   # a folder for a static host
 ```
 
-- `ui` listens on 127.0.0.1 only. Any other `--bind` exits 2 before anything is read, and names
-  an SSH tunnel instead. On the machine you sit at, run
-  `ssh -L 8765:127.0.0.1:8765 <the machine with the skills>`, then open the printed address there.
-- The printed address carries a token made for this run. A request without it gets 401, so
-  another local user, or a page in another tab, cannot read the catalog by finding the port.
-  Ctrl-C stops the server (exit 0).
+- `ui` listens on 127.0.0.1 by default. To open it from another device, see
+  [From another device](#from-another-device) below.
+- Only your own browser on this machine is served without a sign-in, as agent-workroom's page
+  does: the kernel says which user owns each connection to 127.0.0.1 (Linux's `/proc/net/tcp`).
+  Another account on the machine, a page that reaches the port under another name (DNS
+  rebinding), or a request through a proxy gets 403 while no page password is set, and a sign-in
+  page once one is. On a system that does not say who owns a connection (macOS, for one), every
+  browser signs in, so set a page password first: `skill-hall ui password set`. Ctrl-C stops the
+  server (exit 0).
 - `ui` listens before it writes anything, so a busy port stops it at once (exit 2). Each run then
   writes the page's files to a folder of its own under `$XDG_CACHE_HOME/skill-hall/ui/` (or
   `--cache DIR`), readable by this user only (folders 0700, files 0600; a cache folder it has to
@@ -50,6 +52,88 @@ contrast they are held to).
   target in full. `ui --as-published` serves exactly the files `site` would write instead, with
   those folders labelled (below): use it before taking a screenshot to share. The home folder is
   `~` either way.
+
+## From another device
+
+When the skills sit on a machine without a screen (a dev box, a server), `ui` can listen on the
+network itself, behind a page password. It works as agent-workroom's page does: no sign-in for
+your own browser on the machine, a sign-in for every other browser, and HTTPS or single sign-on
+left to whatever you already put in front.
+
+**Through SSH**, with nothing to set up: leave this running and open the address `ui` printed on
+the machine you typed it on.
+
+```
+ssh -N -L 8765:127.0.0.1:8765 <the machine with the skills>
+```
+
+**On the network, with a page password.** Start with an address to listen on (`0.0.0.0` is every
+address of the machine):
+
+```
+skill-hall ui --host 0.0.0.0           # every network; prints "Open http://<this machine>:8765/"
+skill-hall ui --host 192.0.2.10        # one address only
+```
+
+The first time there is no password yet, so it prints a one-time setup link:
+
+```
+No page password yet: open this link once, in the browser you will use, to choose one
+(it works until it is used or skill-hall ui stops; only this terminal shows it):
+  http://<this machine>:8765/#setup=<32 hex characters>
+```
+
+Open it on your phone or laptop and choose a password (at least 12 characters): that browser is
+signed in. Every other browser then gets a sign-in page, and a session cookie once it signs in.
+Your own browser on the machine, at `http://127.0.0.1:8765/` or `http://localhost:8765/`, needs
+none, when that address is served: `0.0.0.0` serves it, one address such as `192.0.2.10` does not. The code rides after the `#`, which a browser never sends, so it stays out of request lines
+and proxy logs; it works once, and a new start prints a new one while no password is set.
+
+```
+skill-hall ui password set       # choose or change it from the terminal (twice, or piped in once)
+skill-hall ui password clear     # remove it: every browser is signed out
+skill-hall ui password status    # say whether one is set
+```
+
+(`skill-hall ui password` alone is `set`.) Only an Argon2id hash is kept, in agent-workroom's
+format and with its settings, in `page-password` beside the configuration file
+(`$XDG_CONFIG_HOME/skill-hall/page-password`, mode 0600). A new password, or none, ends every
+session at once.
+
+- **Where it listens.** `--host` (also `--bind`) and `--port`, else the variables
+  `SKILL_HALL_HOST` and `SKILL_HALL_PORT`, else `ui.host` and `ui.port` in the configuration
+  file, else 127.0.0.1:8765. A flag wins over a variable, a variable over the file. To keep the
+  address for every start:
+
+  ```
+  skill-hall config set ui.host 0.0.0.0
+  skill-hall config set ui.port 8765
+  skill-hall config list               # each value and where it comes from
+  skill-hall config unset ui.host      # back to 127.0.0.1
+  ```
+
+  `config set` changes only that line of `config.yaml` (it writes a `ui:` block if there is none)
+  and keeps the rest of the file as it is.
+- **Sessions.** The cookie is `skill_hall_session`: `HttpOnly`, `SameSite=Strict`, `Path=/`, and
+  `Secure` when a proxy says the browser came over HTTPS. A sign-in lasts a week at most, and every
+  session ends when `ui` stops. The page's **Sign out** button ends this browser's.
+- **Wrong passwords.** 5 in a minute, or 30 in an hour, and the page stops checking for a while
+  (429), the right password included. Wrong setup codes count too.
+- **Still read-only.** GET and HEAD for everything else. POST is taken only at `/api/signin`,
+  `/api/signout` and `/api/setup`: JSON of at most 4 KiB, from the page's own origin (an `Origin`
+  other than the address asked for is refused).
+
+The page itself is plain HTTP, and `ui` says so when it starts: the password and the page cross
+the network unencrypted. That is fine on a network you trust. Beyond it, put HTTPS in front with
+what you already use: a VPN (Tailscale, WireGuard and the like) or a reverse proxy (Caddy, nginx,
+your company's load balancer). skill-hall does not bring its own. Behind a proxy:
+
+- Point it at `http://127.0.0.1:8765` and pass the browser's `Host` header on. Every request
+  through it needs a sign-in, even yours: the proxy cannot vouch for who is asking.
+- Send `X-Forwarded-Proto: https` when the browser came over HTTPS, so the cookie is `Secure`.
+
+Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
+like), in front of the page password.
 
 ## What it shows
 
@@ -106,12 +190,12 @@ skill as text, never as markup or code.
     frame-ancestors 'none'; require-trusted-types-for 'script'`
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
     `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
-- It answers GET and HEAD only (405 for other methods it knows, 501 for the rest). It checks the
-  Host header against the address it listens on (400 otherwise, which stops a DNS-rebinding
-  page). It serves only the files listed in the page's manifest, compared after percent-decoding
+- It answers GET and HEAD only (405 for other methods it knows, 501 for the rest), and POST at
+  the three sign-in endpoints above. A request addressed to any name but `127.0.0.1:<port>` or
+  `localhost:<port>` is never your own browser's, so a DNS-rebinding page meets the sign-in (or a
+  403). It serves only the files listed in the page's manifest, compared after percent-decoding
   (404 for anything else, so `/../`, `%2e%2e` and absolute paths never reach the disk). A listed
-  file that can no longer be read also gets 404, with the same headers. It logs no request lines,
-  since they carry the token.
+  file that can no longer be read also gets 404, with the same headers. It logs no request lines.
 - The export carries the same policy in a meta element, without the directives a meta element
   ignores (`frame-ancestors`, `report-uri`, `sandbox`). A host that can send headers should send
   the full policy as well, so that `frame-ancestors 'none'` applies.

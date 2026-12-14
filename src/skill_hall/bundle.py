@@ -44,7 +44,7 @@ from .scan import LARGE_FILE_BYTES, body_of, file_set, variant_of
 
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
-WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "icon.svg")
+WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "icon.svg")
 TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
 DIFF_READ_CAP = 256 * 1024  # a file larger than this is compared by size, not by lines
 DIFF_LINES_CAP = 4000  # lines of one fork's diff
@@ -241,7 +241,7 @@ def _release_signals(held) -> None:
 
 
 def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: bool = True,
-                 notes: list[str] | None = None, measures: dict | None = None) -> dict[str, dict]:
+                 notes: list[str] | None = None, measures: dict | None = None, signin: bool = False) -> dict[str, dict]:
     """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
     manifest.json, written last, holds it under "files", with this tool's schema.
 
@@ -249,7 +249,8 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     targets outside them. publish=False is for the local view on this machine: paths outside the home folder are
     shown as they are; the home folder is still ~. When publishing, notes (if given) receives one line for each
     path outside the home folder that a skill's text names and no label covers: it is published as written.
-    measures (the local view only) is the scorecard and eval summary the page shows under each skill."""
+    measures (the local view only) is the scorecard and eval summary the page shows under each skill. signin marks a
+    bundle served behind the page password (`ui --host`), so the page offers a sign-out."""
     external = _external_paths(catalog, HomeScrubber(home)) if publish else []
     scrub = ExportScrubber(home, external, withhold_links=publish)
     out.mkdir(exist_ok=True)
@@ -315,9 +316,12 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
         notes.extend(f"{path} is a path outside the home folder, written in a skill's text or front matter; "
                      "it is published as written" for path in sorted(scrub.unlabelled))
     extra = {"measures": measures} if measures is not None else {}
+    if signin:
+        extra["signin"] = True
     write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
                                 "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
-                                                         "files": FILES_CAP}, **extra}))
+                                                         "files": FILES_CAP},
+                                "commands": {"evaluate": ["skill-hall", "eval"]}, **extra}))
     for name in WEB_FILES:
         data = (WEB / name).read_bytes()
         if name == "index.html":

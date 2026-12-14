@@ -559,8 +559,25 @@ class Eval(unittest.TestCase):
         self.assertEqual(tidy["new_version"]["try"], 1)
         self.assertTrue(tidy["new_version"]["judge_check"])
         self.assertIsNone(m["skills"]["neighbour"]["with_without"])
+        evals = m["evals"]
+        self.assertEqual([e["kind"] for e in evals], ["new-version", "with-without"], "newest first")
+        ww = evals[1]
+        self.assertEqual(ww["skill"], "tidy")
+        self.assertEqual(ww["result"]["verdict"], "helps")
+        self.assertEqual(ww["method"]["k"], 3)
+        self.assertEqual(set(ww["arms"]), {"with", "without", "placebo"})
+        self.assertIsInstance(ww["arms"]["with"]["tokens"], (int, type(None)))
+        labels = [p["label"] for p in ww["comparisons"]["vs_without"]["per_prompt"]]
+        self.assertEqual(sorted(labels, key=lambda x: int(x[1:])), [f"P{i}" for i in range(1, 21)])
+        stems = {f.stem for f in (self.state / "eval" / "tidy").glob("*.json")}
+        self.assertEqual({e["id"] for e in evals}, stems)
+        nv = evals[0]
+        self.assertEqual(nv["result"]["decision"], "accept")
+        self.assertEqual(nv["try"], 1)
+        self.assertRegex(nv["candidate_folder"], r"^[0-9a-f]{10}$")
+        self.assertIn(nv["pass_rate"]["status"], ("not worse", "may be worse", "worse", "unknown"))
         text = json.dumps(m)
-        for leaked in ("SECRET-PROMPT", "tidy.eval.yaml", str(self.h.home)):
+        for leaked in ("SECRET-PROMPT", "tidy.eval.yaml", str(self.h.home), "task 1", "it is tidy"):
             self.assertNotIn(leaked, text)
 
     def test_candidate_with_another_name_is_refused(self):

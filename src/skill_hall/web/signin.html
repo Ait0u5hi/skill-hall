@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Sign in - skill-hall</title>
+<link rel="stylesheet" href="/signin.css">
+<script src="/signin.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>skill-hall</h1>
+  <section id="signin-part" hidden>
+    <p>This page can be reached from other machines, so it asks for its page password.</p>
+    <form id="signin">
+      <label for="current">Page password</label>
+      <input id="current" name="current" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+      <p id="signin-error" class="error" role="alert"></p>
+    </form>
+    <p class="note">Forgot it? On the machine that runs skill-hall: <code>skill-hall ui password set</code>.</p>
+  </section>
+  <section id="setup-part" hidden>
+    <p>Choose the page password this page will ask for. This browser is signed in once it is kept.</p>
+    <form id="setup">
+      <label for="chosen">New page password</label>
+      <input id="chosen" name="chosen" type="password" autocomplete="new-password" minlength="12" required>
+      <label for="again">The same again</label>
+      <input id="again" name="again" type="password" autocomplete="new-password" minlength="12" required>
+      <button type="submit">Keep it and sign in</button>
+      <p id="setup-error" class="error" role="alert"></p>
+    </form>
+    <p class="note">At least 12 characters. To change it later: <code>skill-hall ui password set</code>.</p>
+  </section>
+  <section id="waiting-part" hidden>
+    <p>This page has no page password yet. Open the one-time setup link printed in the terminal where
+      <code>skill-hall ui</code> was started, and choose one there.</p>
+  </section>
+  <p class="note">Read-only: this page shows the skill catalog and changes nothing.</p>
+</main>
+</body>
+</html>

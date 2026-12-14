@@ -262,3 +262,249 @@ test("el builds only the elements on its list", () => {
     assert.equal(allowedTag(tag), false, tag);
   }
 });
+
+// ---------- Eval records ----------
+
+function withWithout(extra = {}) {
+  const arm = (activated, attempts = 60) => ({ attempts, usable: attempts, success_rate: 0.5, wall_seconds: 600, tool_calls: 120,
+    tool_errors: null, activation_rate: activated / attempts, activated_attempts: activated, infra_errors: 0, no_answer: 1,
+    spec_leaks: 0, tokens: 60000 });
+  const comp = (rate, lo, hi, verdict) => ({ verdict, verdict_note: null, prompts: 20, pairs: 120, win_rate: rate,
+    interval: [lo, hi], sign_flip_p: [0.002, 0.998], length_controlled: rate - 0.02, wins: 80, losses: 30, ties: 10,
+    swap_agreement: 0.9, judge_errors: 0, per_prompt: [{ label: "P2", score: 0.25 }, { label: "P10", score: 0.5 }, { label: "P1", score: 0.75 }] });
+  return {
+    id: "2026-12-12T10-00-00Z", kind: "with-without", skill: "tidy", generated_at: "2026-12-12T10:00:00Z",
+    method: { k: 3, min_prompts: 20, sandbox: "container", judge_model: "sonnet", max_dev_tries: null },
+    runner: { version: "0.26.0", backend: "claude-code", model: null },
+    arms: { with: arm(58), without: arm(0), placebo: arm(57) },
+    comparisons: { vs_without: comp(0.71, 0.62, 0.79, "helps"), vs_placebo: comp(0.66, 0.57, 0.75, "helps") },
+    noise: comp(0.5, 0.44, 0.56, "no detectable effect"),
+    judge_check: { pairs: 12, canary_wins: 0, passed: true },
+    result: { verdict: "helps", decision: null, reportable: true, not_reportable_because: [], win_rate: 0.71,
+      interval: [0.62, 0.79], prompts: 20, vs_placebo: "helps" },
+    ...extra,
+  };
+}
+
+test("eval routes round-trip, and an id must look like a record's file name", () => {
+  for (const route of [{ view: "evals" }, { view: "result", name: "a b/c", id: "2026-12-12T10-00-00Z" },
+    { view: "setup", skill: "tidy", candidate: true }, { view: "setup", skill: "", candidate: false }]) {
+    assert.deepEqual(m.parseRoute(m.formatRoute(route)), route);
+  }
+  assert.equal(m.parseRoute("#/result/tidy/..%2F..%2Fetc").view, "notfound");
+  assert.equal(m.parseRoute("#/result/tidy").view, "notfound");
+});
+
+test("a record's state: the verdict, or why there is none", () => {
+  assert.deepEqual(m.recordState(withWithout()), { kind: "helps", word: "helps", why: "" });
+  const nl = withWithout({ result: { ...withWithout().result, verdict: "not loaded", reportable: false } });
+  assert.equal(m.recordState(nl).word, "not loaded");
+  const nr = withWithout({ result: { ...withWithout().result, reportable: false, not_reportable_because: ["12 prompts", "k=2"] } });
+  assert.deepEqual(m.recordState(nr), { kind: "noverdict", word: "not reportable", why: "12 prompts; k=2" });
+  const nv = { ...withWithout(), kind: "new-version", result: { decision: "reject: a task the version in use passes now fails" } };
+  assert.deepEqual(m.recordState(nv), { kind: "hurts", word: "reject", why: "a task the version in use passes now fails" });
+  assert.equal(m.decisionKind("accept"), "helps");
+  assert.equal(m.decisionKind("inconclusive: no detectable gain"), "noverdict");
+});
+
+test("verdict counts cover every skill, and a skill with no result is not measured, never a zero", () => {
+  const measures = { skills: {
+    a: { with_without: { verdict: "helps", reportable: true } },
+    b: { with_without: { verdict: "hurts", reportable: true } },
+    c: { with_without: { verdict: "helps", reportable: false } },
+    d: { with_without: { verdict: "not loaded", reportable: false } },
+    e: { with_without: null },
+  } };
+  assert.deepEqual(m.verdictCounts(measures, ["a", "b", "c", "d", "e", "f"]),
+    { helps: 1, hurts: 1, none: 0, noverdict: 2, unmeasured: 2 });
+  assert.deepEqual(m.verdictCounts({ skills: {} }, ["__proto__"]).unmeasured, 1);
+});
+
+test("trust checks say what passed, what failed and what nobody checked", () => {
+  const checks = m.trustChecks(withWithout());
+  const by = Object.fromEntries(checks.map((c) => [c.label, c]));
+  assert.equal(by["Enough data"].state, "ok");
+  assert.equal(by["Skill loaded"].state, "ok");
+  assert.match(by["Skill loaded"].detail, /with 58 \/ 60/);
+  assert.equal(by["Judge canaries"].state, "ok");
+  assert.equal(by["Spec leaks"].state, "ok");
+  assert.equal(by["Infrastructure errors"].state, "ok");
+  assert.equal(by["Judge against a person's labels"].state, "unchecked");
+  assert.equal(by.Sandbox.state, "info");
+
+  const bad = withWithout({ method: { k: 2, min_prompts: 20, sandbox: null }, judge_check: { pairs: 12, canary_wins: 1, passed: false } });
+  bad.arms.with = { ...bad.arms.with, activated_attempts: 0, spec_leaks: 2, infra_errors: 9 };
+  const b = Object.fromEntries(m.trustChecks(bad).map((c) => [c.label, c]));
+  for (const label of ["Enough data", "Skill loaded", "Judge canaries", "Spec leaks", "Infrastructure errors"]) {
+    assert.equal(b[label].state, "fail", label);
+  }
+  assert.equal(b.Sandbox.state, "unchecked");
+
+  const empty = withWithout({ arms: {}, judge_check: null, comparisons: {} });
+  const e = Object.fromEntries(m.trustChecks(empty).map((c) => [c.label, c]));
+  assert.equal(e["Enough data"].state, "unchecked");
+  assert.equal(e["Spec leaks"].state, "unchecked");
+  assert.equal(e["Infrastructure errors"].detail, "not recorded");
+});
+
+test("per-prompt rows sort by number and tally won, lost and tied", () => {
+  const { rows, tally } = m.promptRows(withWithout().comparisons.vs_without);
+  assert.deepEqual(rows.map((r) => r.label), ["P1", "P2", "P10"]);
+  assert.deepEqual(tally, { won: 1, lost: 1, tied: 1 });
+  assert.deepEqual(m.promptRows(null), { rows: [], tally: { won: 0, lost: 0, tied: 0 } });
+});
+
+test("the interval rows carry the noise band; percentages never invent a value", () => {
+  const { rows, noise } = m.intervalRows(withWithout());
+  assert.deepEqual(rows.map((r) => r.label), ["vs without", "vs placebo"]);
+  assert.deepEqual(noise.interval, [0.44, 0.56]);
+  assert.equal(m.pctText(null), "-");
+  assert.equal(m.rangeText(null), "-");
+  assert.equal(m.rangeText([0.62, 0.79]), "62 to 79%");
+});
+
+test("the gate's checks: a protected regression, the pass rate, the held-out spec", () => {
+  const rec = { ...withWithout(), kind: "new-version", try: 2, regressions: ["P2"],
+    comparisons: { candidate_vs_current: { verdict: "no detectable effect", win_rate: 0.52, interval: [0.41, 0.63] } },
+    pass_rate: { tasks: 20, change: -0.08, interval: [-0.21, 0.05], margin: 0.1, status: "may be worse" },
+    cost: { tokens_ratio: 1.3, wall_ratio: 1.1, flag: false }, held_out: { ran: false }, candidate_folder: "9f3c000e21",
+    method: { k: 3, min_prompts: 20, sandbox: "container", max_dev_tries: 3 } };
+  const by = Object.fromEntries(m.gateChecks(rec).map((c) => [c.label, c]));
+  assert.equal(by["Protected regressions"].state, "fail");
+  assert.match(by["Protected regressions"].detail, /P2/);
+  assert.equal(by["Pass rate change"].state, "fail");
+  assert.match(by["Pass rate change"].detail, /-8 points, lower bound -21/);
+  assert.match(by["Held-out spec"].detail, /try 2 of 3/);
+  assert.equal(by["Cost against the version in use"].state, "info");
+  const unknown = m.gateChecks({ ...rec, regressions: [], pass_rate: { status: "unknown", change: null } });
+  assert.equal(unknown.find((c) => c.label === "Pass rate change").state, "unchecked");
+});
+
+test("the setup form builds a quoted command and warns about settings that cannot report", () => {
+  const RUN = ["skill-hall", "run-it"];
+  assert.equal(m.evalCommand({}), "skill-hall COMMAND SPEC");
+  assert.equal(m.evalCommand({}, RUN), "skill-hall run-it SPEC");
+  assert.equal(m.evalCommand({ spec: "specs/tidy.yaml", k: "3", judge: "sonnet", container: "img" }, RUN),
+    "skill-hall run-it specs/tidy.yaml --judge-model sonnet --container img");
+  assert.equal(m.evalCommand({ spec: "my spec's.yaml", k: "5", noPlacebo: true }, RUN),
+    "skill-hall run-it 'my spec'\\''s.yaml' --k 5 --no-placebo");
+  assert.equal(m.evalCommand({ spec: "s.yaml", candidate: true, candidateMd: "new/SKILL.md", heldOut: "h.yaml", noPlacebo: true }, RUN),
+    "skill-hall run-it s.yaml --candidate new/SKILL.md --held-out h.yaml");
+  assert.equal(m.shellWord("$(rm -rf ~)"), "'$(rm -rf ~)'");
+  const warn = m.setupWarnings({ k: "2", judge: "", container: "", spec: "" });
+  assert.equal(warn.length, 4);
+  assert.deepEqual(m.setupWarnings({ k: "3", judge: "sonnet", container: "img", spec: "s.yaml" }), []);
+});
+
+test("tier counts read where copies sit in a tiered source", () => {
+  const idx = m.indexCatalog(catalog());
+  assert.deepEqual(m.tierCounts(idx), [["core", 1]]);
+});
+
+// ---------- Leading with the verdict ----------
+
+function measures(cells) {
+  return { days: 30, skills: Object.fromEntries(Object.entries(cells).map(([name, ww]) => [name, { runs: 1, with_without: ww }])) };
+}
+const HURTS = { verdict: "hurts", win_rate: 0.4, interval: [0.29, 0.51], prompts: 20, reportable: true, vs_placebo: "hurts" };
+const HELPS = { verdict: "helps", win_rate: 0.74, interval: [0.63, 0.85], prompts: 24, reportable: true };
+
+test("a with/without cell becomes one chip: helps, hurts, no effect, no verdict or no test", () => {
+  assert.deepEqual(m.helpState(undefined), { kind: "untested", word: "no test" });
+  assert.deepEqual(m.helpState(HELPS), { kind: "helps", word: "helps" });
+  assert.deepEqual(m.helpState(HURTS), { kind: "hurts", word: "hurts" });
+  assert.deepEqual(m.helpState({ ...HELPS, verdict: "no detectable effect" }), { kind: "none", word: "no effect" });
+  assert.deepEqual(m.helpState({ ...HURTS, reportable: false }), { kind: "noverdict", word: "no verdict" });
+  assert.deepEqual(m.helpState({ ...HELPS, verdict: "not loaded" }), { kind: "noverdict", word: "no verdict" });
+  assert.equal(m.helpNumbers(HURTS), "40% win · 29 to 51% · 20 prompts");
+  assert.equal(m.helpNumbers({ verdict: "not loaded", reportable: false }), "- win · - · - prompts");
+  assert.equal(m.helpNumbers(null), "");
+});
+
+test("the scorecard puts a skill that hurts first, and filters to hurts or to no test", () => {
+  const rows = [
+    { name: "busy", runs: 50, cost_usd: 5, with_without: HELPS },
+    { name: "bad", runs: 2, cost_usd: 0.1, with_without: HURTS },
+    { name: "worse", runs: 1, cost_usd: null, with_without: { ...HURTS, win_rate: 0.2 } },
+    { name: "fresh", runs: 9 },
+  ];
+  assert.deepEqual(m.scorecardRows(rows).map((r) => r.name), ["worse", "bad", "busy", "fresh"]);
+  assert.deepEqual(m.scorecardRows(rows, "hurts").map((r) => r.name), ["worse", "bad"]);
+  assert.deepEqual(m.scorecardRows(rows, "untested").map((r) => r.name), ["fresh"]);
+  assert.equal(m.scorecardRows(rows).find((r) => r.name === "fresh").help.word, "no test");
+});
+
+test("the next step puts a loaded skill that hurts above a duplicate, and only for the tools that load it", () => {
+  const idx = m.indexCatalog(catalog());
+  const meas = measures({ gamma: HURTS, alpha: HELPS, broken: HURTS });
+  const step = m.nextStep(idx, "", meas);
+  assert.equal(step.finding.kind, "HURTS");
+  assert.equal(step.title, "gamma makes answers worse");
+  assert.match(step.action, /^Answers were worse with gamma in its with\/without test \(40% win · 29 to 51% · 20 prompts\), and against the placebo too\. /);
+  assert.match(step.action, /Claude Code, Codex load,/);
+  assert.deepEqual(step.where, ["~/lib/core/gamma"]);
+  // broken hurts too, but no agent tool loads it: it is not the next step, and not listed.
+  assert.deepEqual(m.hurtingSkills(idx, "", meas).map((f) => f.name), ["gamma"]);
+  assert.equal(m.nextStep(idx, "codex", meas).finding.name, "gamma");
+  assert.notEqual((m.nextStep(idx, "pi", meas) || { finding: {} }).finding.kind, "HURTS");
+  // Without measures (a published site) the catalog's own ranking stands.
+  assert.equal(m.nextStep(idx, "").finding.kind, "DUPLICATE");
+  assert.equal(m.nextStep(idx, "", measures({ gamma: { ...HURTS, reportable: false } })).finding.kind, "DUPLICATE");
+});
+
+test("the latest with/without record of a skill, never a new-version one", () => {
+  const bundle = { measures: { evals: [
+    { id: "n1", skill: "gamma", kind: "new-version" }, { id: "w2", skill: "gamma", kind: "with-without" }, { id: "w1", skill: "gamma", kind: "with-without" }] } };
+  assert.equal(m.latestHelpRecord(bundle, "gamma").id, "w2");
+  assert.equal(m.latestHelpRecord(bundle, "alpha"), null);
+  assert.equal(m.latestHelpRecord({}, "gamma"), null);
+});
+
+// ---------- An empty catalog ----------
+
+test("with no skill the check reads nothing to check, not pass", () => {
+  assert.equal(m.checkWord({ skills: 0, check: "pass" }), "nothing to check");
+  assert.equal(m.checkWord({ skills: 3, check: "pass" }), "pass");
+  assert.equal(m.checkWord({ skills: 3, check: "fail" }), "fail");
+});
+
+test("the first-run state lists each folder the scan read once, with what it found, and the configuration", () => {
+  const empty = {
+    config: { path: "~/.config/skill-hall/config.yaml", found: false }, sources: [],
+    agent_tools: [
+      { id: "claude-code", folders: [{ path: "~/.claude/skills", exists: true }, { path: "~/.agents/skills", exists: false }] },
+      { id: "codex", folders: [{ path: "~/.agents/skills", exists: false }] },
+    ],
+  };
+  const out = m.searchedFolders(empty);
+  assert.deepEqual(out.folders, [{ path: "~/.claude/skills", what: "empty" }, { path: "~/.agents/skills", what: "not on this machine" }]);
+  assert.deepEqual(out.config, { path: "~/.config/skill-hall/config.yaml", what: "no configuration file yet" });
+  const listed = { ...empty, config: { ...empty.config, found: true } };
+  assert.equal(m.searchedFolders(listed).config.what, "no sources listed");
+  const withSource = { ...listed, sources: [{ index: 1, path: "~/team", exists: false, skills: 0 }, { index: 2, path: "~/lib", exists: true, skills: 0 }] };
+  assert.deepEqual(m.searchedFolders(withSource).folders.slice(0, 2),
+    [{ path: "~/team", what: "not on this machine" }, { path: "~/lib", what: "empty" }]);
+  assert.equal(m.searchedFolders(withSource).config.what, "2 sources listed");
+  assert.match(m.SOURCE_SNIPPET, /^sources:\n  - ~\//);
+});
+
+// ---------- Copy, with a fallback ----------
+
+test("copy uses the clipboard API, else the legacy copy, else leaves the text selected", async () => {
+  const calls = [];
+  const legacyOk = () => { calls.push("legacy"); return true; };
+  const ok = { writeText: async (t) => { calls.push(`api:${t}`); } };
+  assert.equal(await m.copyText("x", { clipboard: ok, legacy: legacyOk }), "copied");
+  assert.deepEqual(calls, ["api:x"]);
+  calls.length = 0;
+  // Plain http on a LAN address: no clipboard API at all.
+  assert.equal(await m.copyText("x", { clipboard: undefined, legacy: legacyOk }), "copied");
+  assert.deepEqual(calls, ["legacy"]);
+  calls.length = 0;
+  // The API is there but refuses (no permission, no focus).
+  const refuses = { writeText: async () => { throw new Error("NotAllowedError"); } };
+  assert.equal(await m.copyText("x", { clipboard: refuses, legacy: legacyOk }), "copied");
+  assert.deepEqual(calls, ["legacy"]);
+  assert.equal(await m.copyText("x", { clipboard: undefined, legacy: () => false }), "selected");
+  assert.equal(await m.copyText("x", { clipboard: refuses, legacy: () => { throw new Error("no"); } }), "selected");
+});

@@ -1,4 +1,5 @@
-"""The user configuration (ADR 0001): sources, known forks, agent-tool folder overrides, ignore patterns.
+"""The user configuration (ADR 0001): sources, known forks, agent-tool folder overrides, ignore patterns, and where
+`skill-hall ui` listens (ui: host, port).
 
 Default location: $XDG_CONFIG_HOME/skill-hall/config.yaml (~/.config/skill-hall/config.yaml). A missing default
 file is an empty configuration; a missing file named with --config, or any invalid content, is a usage error.
@@ -15,7 +16,8 @@ from .paths import HomeScrubber, encodable, expand_user_path
 
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity")
 LAYOUTS = ("flat", "tiers")
-TOP_KEYS = ("sources", "known_forks", "agents", "ignore")
+TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui")
+UI_KEYS = ("host", "port")
 
 
 class ConfigError(Exception):
@@ -77,6 +79,8 @@ class Config:
     known_forks: list[KnownFork] = field(default_factory=list)
     agents: dict[str, AgentOverride] = field(default_factory=dict)
     ignore: list[str] = field(default_factory=list)
+    ui_host: str | None = None  # `ui: host:`, the address `skill-hall ui` listens on
+    ui_port: int | None = None  # `ui: port:`
 
 
 def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
@@ -161,6 +165,22 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         if not isinstance(pattern, str) or not pattern.strip():
             raise ConfigError(f"ignore[{i}]: a non-empty glob pattern")
         cfg.ignore.append(pattern.strip())
+
+    ui = data.get("ui")
+    if ui is None:
+        ui = {}
+    if not isinstance(ui, dict):
+        raise ConfigError("ui: a mapping with 'host' and/or 'port'")
+    _no_extra(ui, UI_KEYS, "ui")
+    if "host" in ui:
+        if not isinstance(ui["host"], str) or not ui["host"].strip():
+            raise ConfigError("ui.host: an address, such as 127.0.0.1 or 0.0.0.0")
+        cfg.ui_host = ui["host"].strip()
+    if "port" in ui:
+        port = ui["port"]
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
+            raise ConfigError("ui.port: a port number from 0 to 65535")
+        cfg.ui_port = port
     return cfg
 
 

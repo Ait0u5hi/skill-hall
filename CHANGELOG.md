@@ -5,6 +5,17 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
+  `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
+  each connection; elsewhere every browser signs in). `--host ADDRESS` serves it on that
+  address instead (`0.0.0.0`, every address, keeps 127.0.0.1 too), behind a page password kept as an Argon2id hash in agent-workroom's format: with none
+  set yet, the start prints a one-time setup link, and the browser that opens it chooses one.
+  `skill-hall ui password set | clear | status` does the same from the terminal. Other browsers
+  get a sign-in page and a session cookie (`HttpOnly`, `SameSite=Strict`, `Secure` behind an HTTPS
+  proxy, a week at most), and the page has a Sign out button. 5 wrong passwords a minute or 30 an
+  hour stop the checking for a while. The address and port can also come from `SKILL_HALL_HOST`
+  and `SKILL_HALL_PORT`, or from `skill-hall config set ui.host` / `ui.port`. HTTPS and single
+  sign-on are left to the user's own VPN or proxy. New dependency: argon2-cffi.
 - `skill-hall usage` for Claude Code: a hook that records which skill ran and whether the agent
   chose it or a person typed it (never prompt text, arguments or paths), and an optional receiver
   on 127.0.0.1 that keeps the cost, tokens and time of model calls per active skill.
@@ -16,6 +27,19 @@ change commands or file formats.
   helps, hurts or no detectable effect, shown in the scorecard's with/without column. Two control
   specs in `docs/eval-controls/`. `--candidate SKILL.md` tests a new version against the one in
   use: accepted only with a gain over 20 or more prompts and no task lost.
+- `skill-hall ui`: a cockpit (verdict counts, latest results, tiers, always-on skills with no
+  with/without result) and an Evals section: every eval record, one result with its interval
+  plot, trust checks, cost per arm and per-prompt scores, a new version's gate checks, and a form
+  that builds an eval command to copy. Local view only; the page never runs anything.
+- `skill-hall ui` leads with the verdict: the scorecard shows each result as a chip, puts a skill
+  that hurts first with a red edge and filters to Hurts or No test; a skill's page opens with
+  "Does it help?" and a callout when it hurts; the cockpit's next step names a loaded skill that
+  hurts before duplicates and forks. Intervals read "29 to 51%".
+- Copy buttons work over plain http on a LAN address: without the clipboard API they select the
+  text and copy it, or leave it selected and say which keys to press.
+- With no skill found, the cockpit says "No skills found yet", lists each folder it read and the
+  lines to add to the configuration; the check reads "nothing to check" instead of pass in the
+  page and in the catalog and ui commands' output (catalog.json keeps pass or fail).
 
 ## 0.1.0
 

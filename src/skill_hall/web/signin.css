@@ -1,0 +1,41 @@
+/* The sign-in page of `skill-hall ui --host`: the colours of style.css (ADR 0009), for the few elements it has. */
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fafafa, #0a0a0a);
+  --panel: light-dark(#ffffff, #141414);
+  --text: light-dark(#171717, #ededed);
+  --text-2: light-dark(#525252, #a3a3a3);
+  --muted: light-dark(#737373, #8a8a8a);
+  --accent: light-dark(#4f46e5, #818cf8);
+  --tint: light-dark(#eef2ff, #1e1b4b);
+  --red: light-dark(#991b1b, #fca5a5);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 26rem;
+  margin: 12vh auto 0;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--muted);
+  border-radius: 12px;
+}
+
+h1 { margin: 0 0 12px; font-size: 24px; }
+form { display: grid; gap: 8px; margin: 16px 0; }
+label { color: var(--text-2); }
+input, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--muted); border-radius: 4px; padding: 6px 10px; }
+button { cursor: pointer; justify-self: start; }
+button:hover { background: var(--tint); }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.error { color: var(--red); margin: 0; min-height: 1.5em; }
+.note { color: var(--text-2); font-size: 13px; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+[hidden] { display: none; }
