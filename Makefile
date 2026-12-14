@@ -8,7 +8,7 @@ PYTHON ?= $(firstword $(foreach p,python3.13 python3.12 python3.11,$(shell comma
 VENV := .venv
 VPY := $(VENV)/bin/python
 
-.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e clean
+.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff clean
 
 ci: public test test-js smoke
 	@echo "ci: every check passed"
@@ -84,6 +84,26 @@ AXE_JS := $(E2E_CACHE)/axe-core-$(AXE_VERSION)/axe.min.js
 
 e2e: venv $(E2E_VENV)/.ready $(AXE_JS)
 	$(E2E_VENV)/bin/python tests/e2e/e2e_ui.py --skill-hall $(VENV)/bin/skill-hall --axe $(AXE_JS)
+
+# Screenshots of every page and open menu at 390 and 1280 px, in light and dark, on the fixture home (the layers
+# stages of make e2e, alone). make shots-diff takes the same pictures of SHOTS_BASE (default origin/main), unpacked
+# with git archive into build/shots/base-src and run from there, and writes a review sheet of what changed to
+# build/shots/diff/index.html. SHOTS_STRICT=1 fails on any change: for a change meant to look the same.
+SHOTS := build/shots
+SHOTS_BASE ?= origin/main
+SHOTS_STRICT ?=
+
+shots: venv $(E2E_VENV)/.ready
+	rm -rf $(SHOTS)/after
+	$(E2E_VENV)/bin/python tests/e2e/e2e_ui.py --skill-hall $(VENV)/bin/skill-hall --shots-only --shots-dir $(SHOTS)/after
+
+shots-diff: shots
+	rm -rf $(SHOTS)/base-src $(SHOTS)/before && mkdir -p $(SHOTS)/base-src
+	git archive $(SHOTS_BASE) src | tar -x -C $(SHOTS)/base-src
+	printf '#!/bin/sh\nPYTHONPATH="%s" exec "%s" -m skill_hall "$$@"\n' "$(CURDIR)/$(SHOTS)/base-src/src" "$(CURDIR)/$(VPY)" > $(SHOTS)/base-skill-hall
+	chmod +x $(SHOTS)/base-skill-hall
+	$(E2E_VENV)/bin/python tests/e2e/e2e_ui.py --skill-hall $(SHOTS)/base-skill-hall --shots-only --shots-dir $(SHOTS)/before
+	$(E2E_VENV)/bin/python tests/e2e/shots_diff.py $(SHOTS)/before $(SHOTS)/after --out $(SHOTS)/diff $(if $(SHOTS_STRICT),--fail-on-change)
 
 $(E2E_VENV)/.ready: requirements-e2e.txt
 	rm -rf $(E2E_VENV)

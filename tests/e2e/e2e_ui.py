@@ -4,6 +4,7 @@
 The fixture home (tests/ui_fixtures.py) holds every finding kind, a folder five agent tools share, a hostile skill
 and a skill named __proto__. Each run fails on a dialog, a console error, an uncaught page error, a
 securitypolicyviolation event, horizontal scroll at 390 px, a serious or critical axe-core finding in light or dark,
+a popover over another or outside the screen at 390 or 1280 px,
 or a view or control the card names that is missing. On the export, a page-side eval('1') and a string assigned to
 innerHTML must both throw: only the page's meta policy protects it there.
 
@@ -11,6 +12,7 @@ innerHTML must both throw: only the page's meta policy protects it there.
   ... --plant no-meta                                      delete the meta policy from the export: must fail
   ... --plant innerhtml                                    one renderer uses innerHTML: must fail
   ... --real [--config PATH] --shots DIR                   the operator's own catalog: counts and screenshots
+  ... --shots-only [--shots-dir DIR]                       only the screenshots of every page and open menu
 """
 
 from __future__ import annotations
@@ -789,48 +791,84 @@ CLIPPED_JS = """() => [...document.querySelectorAll('main *')].filter((e) => {
   return clips && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0;
 }).slice(0, 5).map((e) => e.tagName + '.' + e.className + ' ' + e.scrollWidth + '>' + e.clientWidth)"""
 
-# Every open popover: where it sits, and the tab bar's top edge.
-OPEN_POPS_JS = """() => ({
-  open: [...document.querySelectorAll('.pop')].filter((p) => p.matches(':popover-open')).map((p) => {
-    const r = p.getBoundingClientRect(); return { id: p.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-  }),
-  tabbar: (document.getElementById('tabbar') || document.body).getBoundingClientRect().top,
-  width: window.innerWidth,
-})"""
+# Every open popover: where it sits, the tab bar's top edge (the bottom of the screen where there is no tab bar) and
+# the screen's size.
+OPEN_POPS_JS = """() => {
+  const bar = document.getElementById('tabbar');
+  const shown = bar && getComputedStyle(bar).display !== 'none';
+  return {
+    open: [...document.querySelectorAll('.pop')].filter((p) => p.matches(':popover-open')).map((p) => {
+      const r = p.getBoundingClientRect(); return { id: p.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    }),
+    floor: shown ? bar.getBoundingClientRect().top : window.innerHeight,
+    width: window.innerWidth,
+  };
+}"""
+
+# Text that differs from one run to the next on the same code (the port, the scan's time) is set to one fixed form
+# just before a layers screenshot, so make shots-diff shows only what a change did.
+STEADY_JS = r"""() => {
+  const rules = [
+    [/127\.0\.0\.1:\d+/g, '127.0.0.1:8765'],
+    [/\b(?:just now|\d+ (?:min|h|days) ago|yesterday)\b/g, 'just now'],
+    [/\b[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}(?::\d{2})? ?[AP]M\b/g, 'Jan 1, 2026, 12:00 PM'],
+    [/\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?: ?UTC|Z)?/g, '2026-01-01 12:00 UTC'],
+  ];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    let t = n.nodeValue;
+    for (const [re, to] of rules) t = t.replace(re, to);
+    if (t !== n.nodeValue) n.nodeValue = t;
+  }
+}"""
 
 LAYER_ROUTES = ROUTES + ["#/scorecard", "#/trends", "#/skills?q=zzz-no-such-skill"]
+LAYER_SIZES = {"390": PHONE, "1280": DESKTOP}
+LAYER_SCHEMES = ("light", "dark")
 
 
-def phone_layers(r: Report, browser, base: str, label: str, shots: Path) -> None:
-    """At 390 px, a screenshot of every page and of every menu and popover open: no box cuts its content off at the
-    side, and each popover opens alone, inside the screen and above the tab bar, never on top of another."""
-    shots.mkdir(parents=True, exist_ok=True)
-    w = Watched(browser, PHONE)
+def shot_name(route: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", route.lower()).strip("-") or "cockpit"
+
+
+def layers(r: Report, browser, base: str, label: str, shots: Path, size: str, scheme: str) -> None:
+    """At one width and colour scheme, a screenshot of every page and of every menu and popover open, saved under
+    shots/<size>-<scheme>/ for make shots-diff: no box cuts its content off at the side, and each popover opens alone,
+    inside the screen and above the phone's tab bar, never on top of another."""
+    where = f"{size} px {scheme}"
+    out = shots / f"{size}-{scheme}"
+    out.mkdir(parents=True, exist_ok=True)
+    w = Watched(browser, LAYER_SIZES[size], scheme)
     p = w.page
-    name = lambda route: re.sub(r"[^a-z0-9]+", "-", route.lower()).strip("-") or "cockpit"
     try:
         for route in LAYER_ROUTES:
             w.go(base + route)
             p.wait_for_timeout(250)
-            p.screenshot(path=str(shots / f"{label}-{name(route)}.png"), full_page=True)
             clipped = p.evaluate(CLIPPED_JS)
-            r.check(clipped == [], f"{label}: nothing is cut off at the side at 390 px on {route}", str(clipped))
+            r.check(clipped == [], f"{label}: nothing is cut off at the side at {where} on {route}", str(clipped))
+            p.evaluate(STEADY_JS)
+            p.screenshot(path=str(out / f"{label}-{shot_name(route)}.png"), full_page=True, animations="disabled", caret="hide")
         w.go(base + "#/settings")
-        opens = [("more", lambda: p.click("#more")),
-                 ("trust", lambda: (p.click("#more"), p.locator("#more-pop .shield").click())),
-                 ("theme", lambda: (p.click("#more"), p.locator("#more-pop").get_by_role("button", name="Theme").click()))]
+        if size == "390":
+            opens = [("more", lambda: p.click("#more")),
+                     ("trust", lambda: (p.click("#more"), p.locator("#more-pop .shield").click())),
+                     ("theme", lambda: (p.click("#more"), p.locator("#more-pop").get_by_role("button", name="Theme").click()))]
+        else:
+            opens = [("trust", lambda: p.click("#trust")),
+                     ("theme", lambda: p.click("#theme"))]
         for key, open_it in opens:
             p.keyboard.press("Escape")
             p.wait_for_timeout(100)
             open_it()
             p.wait_for_timeout(250)
-            p.screenshot(path=str(shots / f"{label}-open-{key}.png"))
             seen = p.evaluate(OPEN_POPS_JS)
-            r.check(len(seen["open"]) == 1, f"{label}: at 390 px, {key} opens alone", str(seen["open"]))
-            inside = all(o["left"] >= 0 and o["right"] <= seen["width"] and o["top"] >= 0 and o["bottom"] <= seen["tabbar"] + 1
+            r.check(len(seen["open"]) == 1, f"{label}: at {where}, {key} opens alone", str(seen["open"]))
+            inside = all(o["left"] >= 0 and o["right"] <= seen["width"] and o["top"] >= 0 and o["bottom"] <= seen["floor"] + 1
                          for o in seen["open"])
-            r.check(inside, f"{label}: at 390 px, {key} sits inside the screen, above the tab bar", str(seen))
-        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the phone layers", str(w.errors[:3]))
+            r.check(inside, f"{label}: at {where}, {key} sits inside the screen, above any tab bar", str(seen))
+            p.evaluate(STEADY_JS)
+            p.screenshot(path=str(out / f"{label}-open-{key}.png"), animations="disabled", caret="hide")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the layers at {where}", str(w.errors[:3]))
     finally:
         w.close()
 
@@ -989,7 +1027,7 @@ def plant_innerhtml(folder: Path) -> None:
 
 
 def fixture_run(args, r: Report) -> None:
-    axe = Path(args.axe).read_text(encoding="utf-8")
+    axe = Path(args.axe).read_text(encoding="utf-8") if args.axe else ""
     cleanups = Cleanups()
     try:
         h = Home(cleanups)
@@ -1020,6 +1058,13 @@ def fixture_run(args, r: Report) -> None:
                 targets = [("ui", ui.url), ("export", static.url)]
                 if args.plant == "no-meta":
                     targets = [("export", static.url)]
+                if args.shots_only:
+                    for size in LAYER_SIZES:
+                        for scheme in LAYER_SCHEMES:
+                            stage(r, "ui", f"layers at {size} px {scheme}", layers, r, browser, ui.url, "ui", args.shots_dir,
+                                  size, scheme)
+                    browser.close()
+                    return
                 for label, base in targets:
                     print(f"----  {label}: {base.rstrip('/')}", flush=True)
                     stage(r, label, "walkthrough", walkthrough, r, browser, base, catalog, label, names)
@@ -1029,7 +1074,10 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
                     stage(r, label, "clear filters", clear_filters, r, browser, base, label)
                     stage(r, label, "phone bars", phone_bars, r, browser, base, label)
-                    stage(r, label, "phone layers", phone_layers, r, browser, base, label, Path("build") / "e2e-phone")
+                    for size in LAYER_SIZES:
+                        for scheme in LAYER_SCHEMES:
+                            stage(r, label, f"layers at {size} px {scheme}", layers, r, browser, base, label, args.shots_dir,
+                                  size, scheme)
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
                 empty = Home(cleanups)
@@ -1156,6 +1204,10 @@ def main() -> int:
     parser.add_argument("--real", action="store_true", help="the operator's own catalog instead of the fixture")
     parser.add_argument("--config", help="with --real: the configuration file")
     parser.add_argument("--shots", help="with --real: where to save screenshots")
+    parser.add_argument("--shots-dir", type=Path, default=Path("build") / "e2e-shots",
+                        help="where the layers stages save their screenshots, one folder per width and scheme")
+    parser.add_argument("--shots-only", action="store_true",
+                        help="only the layers stages, on `skill-hall ui`: the screenshots make shots-diff compares")
     args = parser.parse_args()
     args.skill_hall = os.path.abspath(args.skill_hall)
     r = Report()
@@ -1165,7 +1217,7 @@ def main() -> int:
                 parser.error("--real needs --shots")
             real_run(args, r)
         else:
-            if not args.axe:
+            if not args.axe and not args.shots_only:
                 parser.error("--axe is required")
             fixture_run(args, r)
     except PlaywrightError as exc:
