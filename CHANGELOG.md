@@ -5,6 +5,20 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall eval` runs caliper, its grader and the judge from a scratch home that is removed
+  afterwards. Before, caliper's grader ran `claude -p` in your own environment, so it loaded your
+  CLAUDE.md, hooks and settings and left each grading in your Claude Code history. Runs sign in
+  with `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` when set, else with the access token alone
+  from your Claude Code sign-in (never the refresh token or MCP servers' tokens), and refuse to
+  start when that token renews within the hour. `--container` passes the token by name instead of
+  mounting the credentials file. Eval records gain `method.home` (`scratch` or `user`), shown as
+  the Home check.
+- `skill-hall judge-check PAIRS` measures the eval's judge against your own labels: it judges
+  answer pairs you labelled A, B or tie, exactly as an eval does, and records the agreement with a
+  95% interval, Cohen's kappa and the pairs where it picked the other answer outright. The web
+  view shows the newest check of the same judge model and prompt beside each eval and on the
+  Scorecard; the scorecard measures in `bundle.json` gain `judge_checks` and each eval
+  `judge_labels`.
 - `skill-hall ui service install` runs the web view as a systemd user service that starts at
   boot and again after a crash, with the `--host`, `--port` and `--config` given to it. `status`,
   `print` and `uninstall` go with it. It says when lingering is off, since a user service then
