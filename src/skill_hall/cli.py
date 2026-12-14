@@ -36,7 +36,7 @@ from .paths import HomeScrubber, default_cache_dir, default_config_path, default
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
 from .server import LOOPBACK, UiServer, password_file, password_problem, read_password, start_run_folder, \
     write_password
-from .usage import TOOLS, claude_code_settings, cost_dir, hook_command, run_hook, state_dir, usage_dir
+from .usage import TOOLS, claude_code_settings, cost_dir, hook_command, hook_program, run_hook, state_dir, usage_dir
 
 TRUST_LINE = "Runs on this machine; nothing is uploaded."
 UI_PORT = 8765
@@ -120,20 +120,21 @@ def _parser() -> argparse.ArgumentParser:
 
     usage = sub.add_parser(
         "usage",
-        help="record which skills run (Claude Code hooks) and what model calls cost while they are active",
+        help="record which skills run (agent tool hooks) and what model calls cost while they are active",
         description="Record skill-use events on this machine: which skill ran, in which agent tool, and whether the "
                     "agent chose it or a person typed it. Never prompt text, arguments, file contents or paths. "
                     "Events go to $XDG_STATE_HOME/skill-hall/usage/. " + TRUST_LINE,
     )
     usage_sub = usage.add_subparsers(dest="usage_command", metavar="ACTION")
-    hook = usage_sub.add_parser("hook", help="the hook an agent tool runs; reads its input on stdin, prints nothing",
+    hook = usage_sub.add_parser("hook", help="the hook an agent tool runs; reads its input on stdin",
                                 description="Run by the agent tool, not by hand: reads one hook input on stdin and "
-                                            "appends one event. Always exits 0 and prints nothing.")
-    hook.add_argument("tool", help="the agent tool: claude-code")
+                                            "appends one event. Always exits 0; prints nothing, or {} for a tool that "
+                                            "reads a JSON answer (gemini-cli, antigravity).")
+    hook.add_argument("tool", help="the agent tool: " + ", ".join(TOOLS))
     install = usage_sub.add_parser("install", help="print the hooks block to add to the agent tool's settings",
-                                   description="Print the hooks block to add to ~/.claude/settings.json. Nothing is "
-                                               "changed: copy it in yourself.")
-    install.add_argument("tool", help="the agent tool: claude-code")
+                                   description="Print the hooks block (or, for OpenCode, the plugin file) to add "
+                                               "to the agent tool's settings. Nothing is changed: copy it in yourself.")
+    install.add_argument("tool", help="the agent tool: " + ", ".join(TOOLS))
     collect = usage_sub.add_parser(
         "collect",
         help="receive Claude Code's telemetry on 127.0.0.1 and keep cost per skill",
@@ -292,7 +293,9 @@ def main(argv: list[str] | None = None) -> int:
     if raw[:2] == ["usage", "hook"] and "-h" not in raw and "--help" not in raw:
         # Before argparse: its usage errors exit 2, and Claude Code reads exit 2 from a PreToolUse hook as "block".
         try:
-            run_hook(raw[2] if len(raw) > 2 else "", sys.stdin.read(), os.environ, _home())
+            reply = run_hook(raw[2] if len(raw) > 2 else "", sys.stdin.read(), os.environ, _home())
+            if reply:
+                sys.stdout.write(reply)
         except BaseException:  # noqa: BLE001 - whatever happens, the agent session goes on
             pass
         return 0
@@ -739,7 +742,9 @@ def _site(args: argparse.Namespace) -> int:
 def _usage(args: argparse.Namespace) -> int:
     home = _home()
     if args.usage_command == "hook":
-        run_hook(args.tool, sys.stdin.read(), os.environ, home)  # never raises, never prints
+        reply = run_hook(args.tool, sys.stdin.read(), os.environ, home)  # never raises
+        if reply:
+            sys.stdout.write(reply)
         return 0
     if args.usage_command is None:
         print("skill-hall usage: choose hook, install or collect (see skill-hall usage --help)", file=sys.stderr)
@@ -749,6 +754,13 @@ def _usage(args: argparse.Namespace) -> int:
             print(f"skill-hall usage install: no adapter for {args.tool!r} yet; adapters: {', '.join(TOOLS)}",
                   file=sys.stderr)
             return 2
+        if args.tool != "claude-code":
+            from .adapters import install_text
+            print(install_text(args.tool, hook_program(), hook_command(home=home), home))
+            print(f"Events go to {HomeScrubber(home).path(usage_dir(state_dir(os.environ, home)))}/: the skill's name, "
+                  "the agent tool, keyed hashes of the session and project, and how the turn ended. Never prompt "
+                  "text, arguments, error text, file contents or paths.")
+            return 0
         print("Add this to ~/.claude/settings.json (merge the \"hooks\" key if you already have one):")
         print(json.dumps(claude_code_settings(hook_command(home=home)), indent=2))
         print("The hooks run this install by its full path, so skill-hall need not be on PATH; print the block again "

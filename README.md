@@ -84,6 +84,19 @@ to the next skill), how the turn ended (done, interrupted, API error) and how ma
 failed meanwhile, by tool. It never records prompt text, arguments, error text, file contents or
 paths. The hooks block it prints runs this install by its full path, so it works from a clone's
 `.venv` without `skill-hall` on your PATH.
+
+The same events come from four more agent tools. Each sees a skill start differently, so each
+records what its hooks allow:
+
+| Tool | How a start is seen | Who chose it | Turn end | Failed tool calls |
+| --- | --- | --- | --- | --- |
+| Codex | `$name` in the prompt, or the model reading a skill's `SKILL.md` through the shell | person or agent | Stop, Interrupt, SessionEnd | not counted |
+| Gemini CLI | the `activate_skill` tool | not known (a `/name` command runs the same tool) | AfterAgent, SessionEnd | counted |
+| Antigravity | the model reading a skill's `SKILL.md` | agent | Stop, with how it stopped | not counted |
+| OpenCode | the `skill` tool, through a small plugin file | agent | session idle, error or deleted | not counted |
+
+`skill-hall usage install codex` (or `gemini-cli`, `antigravity`, `opencode`) prints the block, or
+for OpenCode the plugin file, and says where it goes.
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
 else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
@@ -91,7 +104,7 @@ projects, weeks used, median time, failed tool calls, interrupted runs and cost 
 measured shows as -, never as zero.
 
 ```
-skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (it runs `skill-hall` from PATH)
+skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (also: codex, gemini-cli, antigravity, opencode)
 skill-hall usage collect               # optional: prints the four variables to start Claude Code with
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
@@ -136,7 +149,7 @@ accepted exactly those files ([docs/improve.md](https://github.com/Ait0u5hi/skil
 |---|---|---|
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
-| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
+| `skill-hall usage` | Works today for Claude Code, Codex, Gemini CLI, Antigravity and OpenCode | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
 | `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run and the latest with/without verdict; lint and scan to come |
 | `skill-hall init`, `check` | Work today | Write a skill library with tier folders, and check one: layout, reference validator, tier policy, CODEOWNERS, frozen evals |
 | `skill-hall improve` | Works today | Runs a proposer (SkillOpt, your own loop, a file) on a copy of a skill without its evals, keeps the candidate, and hands it to `eval --candidate`, the only acceptor; `apply` copies only an accepted candidate |
