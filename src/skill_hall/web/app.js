@@ -3,7 +3,8 @@
 // (theme, agent tool) live in localStorage, read and written inside try/catch so a page without storage works.
 
 import { el, fill, hashLink, setAttr } from "./dom.js";
-import { bundlePath, checkWord, countOf, formatRoute, formatTime, indexCatalog, parseRoute } from "./model.js";
+import { when } from "./evals.js";
+import { bundlePath, checkWord, countOf, formatRoute, indexCatalog, parseRoute } from "./model.js";
 import { render as renderView } from "./views.js";
 
 const TRUST = "Runs on this machine; nothing is uploaded.";
@@ -116,7 +117,7 @@ function buildTop(catalog) {
       el("nav", { "aria-label": "Views" }, el("ul", { class: "nav" }, state.navLinks.map((a) => el("li", {}, a)))),
       controls),
     el("div", { class: "status" },
-      el("span", {}, `Scanned ${formatTime(catalog.generated_at)}`),
+      el("span", {}, "Scanned ", when(catalog.generated_at)),
       el("span", {}, `${countOf(s.skills, "skill")}, ${countOf(s.instances, "copy", "copies")}`),
       el("span", {}, "Check: ", el("span", { class: ["badge", s.skills === 0 ? "check-none" : s.check === "pass" ? "check-pass" : "check-fail"],
         data: { check: s.skills === 0 ? "none" : s.check } }, checkWord(s))),

@@ -119,7 +119,7 @@ test("the next step names the top-ranked finding, and there is none when all is 
   const idx = m.indexCatalog(catalog());
   const step = m.nextStep(idx, "");
   assert.equal(step.finding.kind, "DUPLICATE");
-  assert.equal(step.title, "Claude Code lists beta twice");
+  assert.equal(step.title, "Claude Code reads 2 copies of beta");
   assert.deepEqual(step.where, ["~/team/beta", "~/plugins/kit/beta"]);
   assert.equal(m.nextStep(idx, "codex").finding.kind, "FORK");
   const clear = catalog();
@@ -240,10 +240,29 @@ test("small formatters", () => {
 });
 
 test("countOf pairs a count with the right form of its noun", () => {
+  assert.equal(m.countOf(1, "attempt"), "1 attempt");
+  assert.equal(m.countOf(2, "attempt"), "2 attempts");
   assert.equal(m.countOf(1, "file"), "1 file");
   assert.equal(m.countOf(0, "file"), "0 files");
   assert.equal(m.countOf(2, "copy", "copies"), "2 copies");
   assert.equal(m.countOf(1, "copy", "copies"), "1 copy");
+});
+
+test("whenText is relative when recent, in the reader's zone, with the exact UTC time kept", () => {
+  const now = new Date("2026-12-14T15:00:00Z");
+  const opt = { locale: "en-US", timeZone: "America/Chicago" }; // 09:00 on Dec 14 there
+  const w = (iso) => m.whenText(iso, now, opt).text;
+  assert.equal(w("2026-12-14T14:59:30Z"), "just now");
+  assert.equal(w("2026-12-14T14:55:00Z"), "5 minutes ago");
+  assert.equal(w("2026-12-14T14:59:00Z"), "1 minute ago");
+  assert.equal(w("2026-12-14T07:00:00Z"), "today, 1:00 AM");
+  assert.equal(w("2026-12-13T07:00:00Z"), "yesterday, 1:00 AM");
+  assert.equal(w("2026-12-14T05:00:00Z"), "yesterday, 11:00 PM", "the day boundary is the reader's, not UTC's");
+  assert.equal(w("2026-12-12T07:00:00Z"), "2 days ago");
+  assert.equal(w("2026-11-02T08:29:16Z"), "Nov 2, 2026");
+  assert.equal(m.whenText("2026-12-02T08:29:16Z", now, opt).exact, "2026-12-02 08:29 UTC");
+  assert.equal(w(""), "-");
+  assert.equal(w("not a time"), "not a time");
 });
 
 test("offered keeps a chosen value the list no longer holds, so the control shows what filters the rows", () => {
@@ -254,7 +273,8 @@ test("offered keeps a chosen value the list no longer holds, so the control show
 });
 
 test("el builds only the elements on its list", () => {
-  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section"]) {
+  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section",
+    "details", "summary", "time"]) {
     assert.equal(allowedTag(tag), true, tag);
   }
   for (const tag of ["script", "style", "iframe", "object", "embed", "base", "meta", "link", "form", "frame", "img",
@@ -325,7 +345,7 @@ test("trust checks say what passed, what failed and what nobody checked", () => 
   const by = Object.fromEntries(checks.map((c) => [c.label, c]));
   assert.equal(by["Enough data"].state, "ok");
   assert.equal(by["Skill loaded"].state, "ok");
-  assert.match(by["Skill loaded"].detail, /with 58 \/ 60/);
+  assert.match(by["Skill loaded"].detail, /with 58 of 60 attempts/);
   assert.equal(by["Judge canaries"].state, "ok");
   assert.equal(by["Spec leaks"].state, "ok");
   assert.equal(by["Infrastructure errors"].state, "ok");
@@ -345,13 +365,20 @@ test("trust checks say what passed, what failed and what nobody checked", () => 
   assert.equal(e["Enough data"].state, "unchecked");
   assert.equal(e["Spec leaks"].state, "unchecked");
   assert.equal(e["Infrastructure errors"].detail, "not recorded");
+  const half = withWithout({ arms: { with: { attempts: 60 } } });
+  const hb = Object.fromEntries(m.trustChecks(half).map((c) => [c.label, c]));
+  assert.equal(hb["Skill loaded"].detail, "with: 60 attempts, loads not recorded");
 });
 
 test("per-prompt rows sort by number and tally won, lost and tied", () => {
   const { rows, tally } = m.promptRows(withWithout().comparisons.vs_without);
   assert.deepEqual(rows.map((r) => r.label), ["P1", "P2", "P10"]);
   assert.deepEqual(tally, { won: 1, lost: 1, tied: 1 });
-  assert.deepEqual(m.promptRows(null), { rows: [], tally: { won: 0, lost: 0, tied: 0 } });
+  const scores = m.promptRows(withWithout().comparisons.vs_without).byScore.map((r) => r.score);
+  assert.deepEqual(scores, [...scores].sort((a, b) => b - a), "the dot strip runs from the highest score down");
+  const unscored = m.promptRows({ per_prompt: [{ label: "P1", score: null }, { label: "P2", score: 0.2 }, { label: "P3", score: 0.9 }] });
+  assert.deepEqual(unscored.byScore.map((r) => r.label), ["P3", "P2", "P1"], "a prompt with no score goes last");
+  assert.deepEqual(m.promptRows(null), { rows: [], byScore: [], tally: { won: 0, lost: 0, tied: 0 } });
 });
 
 test("the interval rows carry the noise band; percentages never invent a value", () => {
@@ -374,7 +401,10 @@ test("the gate's checks: a protected regression, the pass rate, the held-out spe
   assert.match(by["Protected regressions"].detail, /P2/);
   assert.equal(by["Pass rate change"].state, "fail");
   assert.match(by["Pass rate change"].detail, /-8 points, lower bound -21/);
-  assert.match(by["Held-out spec"].detail, /try 2 of 3/);
+  assert.match(by["Held-out spec"].detail, /try 2 of 3 on this spec/);
+  const past = Object.fromEntries(m.gateChecks({ ...rec, try: 4 }).map((c) => [c.label, c]));
+  assert.match(past["Held-out spec"].detail, /try 4, past the limit of 3: confirm on held-out prompts/);
+  assert.doesNotMatch(past["Held-out spec"].detail, /4 of 3/);
   assert.equal(by["Cost against the version in use"].state, "info");
   const unknown = m.gateChecks({ ...rec, regressions: [], pass_rate: { status: "unknown", change: null } });
   assert.equal(unknown.find((c) => c.label === "Pass rate change").state, "unchecked");
@@ -417,7 +447,10 @@ test("a with/without cell becomes one chip: helps, hurts, no effect, no verdict 
   assert.deepEqual(m.helpState({ ...HURTS, reportable: false }), { kind: "noverdict", word: "no verdict" });
   assert.deepEqual(m.helpState({ ...HELPS, verdict: "not loaded" }), { kind: "noverdict", word: "no verdict" });
   assert.equal(m.helpNumbers(HURTS), "40% win · 29 to 51% · 20 prompts");
-  assert.equal(m.helpNumbers({ verdict: "not loaded", reportable: false }), "- win · - · - prompts");
+  assert.equal(m.helpNumbers({ verdict: "not loaded", reportable: false }), "no numbers recorded");
+  assert.equal(m.helpNumbers({ verdict: "not loaded", reportable: false, prompts: 12 }), "no win rate · 12 prompts");
+  assert.equal(m.helpNumbers({ win_rate: 0.5, prompts: 1 }), "50% win · 1 prompt");
+  assert.doesNotMatch(m.helpNumbers({ prompts: 12 }), /(^|\s)-(\s|,|$)/, "no bare dash inside the words");
   assert.equal(m.helpNumbers(null), "");
 });
 

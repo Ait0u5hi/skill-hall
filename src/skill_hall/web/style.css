@@ -440,8 +440,24 @@ table.scorecard tr.hurt > td:first-child { box-shadow: inset 4px 0 0 var(--red);
 .mark { display: inline-block; width: 1.4em; text-align: center; border-radius: var(--radius-sm); font-weight: 700; }
 .m-ok { color: var(--green); background: var(--green-bg); }
 .m-fail { color: var(--red); background: var(--red-bg); }
-.m-info { color: var(--text-2); background: var(--panel); }
-.m-unchecked { color: var(--amber); background: var(--amber-bg); }
+/* Only a pass or a fail is coloured; "i" (said, not judged) and "?" (not checked) stay neutral, told apart by their
+   letter and their border (solid circle, dashed). */
+.m-info { color: var(--text-2); background: var(--panel); border: 1px solid var(--muted); border-radius: 999px; font-style: italic; font-family: Georgia, serif; }
+.m-unchecked { color: var(--text-2); background: var(--panel); border: 1px dashed var(--muted); }
+
+/* ---------- One prompt per dot, the highest score first: filled blue won, hollow grey tied, filled orange lost ---------- */
+
+.dots { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
+.dot { display: block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); }
+.d-won { background: var(--blue); border-color: var(--blue); }
+.d-lost { background: var(--orange); border-color: var(--orange); }
+.d-tied { background: var(--panel); }
+.d-none { background: var(--panel); border-style: dashed; }
+details.numbers > summary { cursor: pointer; min-height: 24px; color: var(--accent); }
+details.numbers[open] > summary { margin-bottom: 8px; }
+
+/* A moment never breaks across lines ("yesterday, 1:00 AM"). */
+time.when { white-space: nowrap; }
 
 /* ---------- The setup form and its command ---------- */
 

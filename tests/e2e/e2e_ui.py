@@ -202,7 +202,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
         r.check(shown == {k: str(v) for k, v in want.items()}, f"{label}: overview counts equal catalog.json", str(shown))
         step = p.locator("section.next").first.text_content() or ""
-        r.check("Next step" in step and "Claude Code lists beta twice" in step, f"{label}: the next-step card names the top item", step[:200])
+        r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
         r.check(p.locator("ol.attention > li").count() == len(catalog["findings"]), f"{label}: every finding is listed")
         r.check("Runs on this machine; nothing is uploaded." in (p.locator('[data-trust="line"]').text_content() or ""),
@@ -405,6 +405,84 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
         w.close()
 
 
+# ---------- One with/without result: the strip of prompt dots, the numbers behind a disclosure, the trust marks ----------
+
+RESULT_SKILL = "tidy"
+
+
+def eval_home(h) -> str:
+    """A home with one skill and one recorded with/without result for it: 20 prompts (12 won, 2 tied, 6 lost), made
+    two days ago. Returns the record's id as the page names it (its file name without .json)."""
+    h.skill(ui_fixtures.TEAM, RESULT_SKILL)
+    h.link(f".claude/skills/{RESULT_SKILL}", h.home / ui_fixtures.TEAM / RESULT_SKILL)
+    h.config({"sources": [f"~/{ui_fixtures.TEAM}"]})
+    from datetime import datetime, timedelta, timezone
+    made = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    scores = [1.0] * 12 + [0.5] * 2 + [0.0] * 6
+    per = {f"task-{i:02d}": v for i, v in enumerate(scores)}
+    arm = {"attempts": 60, "activated_attempts": 57, "wall_seconds": 900.0, "activation_rate": 0.95, "success_rate": 0.8,
+           "tool_calls": 300, "tokens": {"input": 90000, "output": 12000}}
+    comparison = {"verdict": "helps", "win_rate": 0.65, "interval": [0.52, 0.77], "prompts": 20, "per_prompt": per,
+                  "swap_agreement": 0.9}
+    record = {"schema": "skill-hall/eval@0", "kind": "with-without", "skill": RESULT_SKILL, "generated_at": made,
+              "method": {"k": 3, "min_prompts": 20, "sandbox": "container", "judge": {"model": "judge-model"}},
+              "runner": {"version": "0.4.0", "backend": "claude-code", "model": "agent-model"},
+              "arms": {"with": arm, "without": {**arm, "activated_attempts": 0}},
+              "comparisons": {"vs_without": comparison}, "noise": {"win_rate": 0.5, "interval": [0.44, 0.56]},
+              "judge_check": {"pairs": 6, "canary_wins": 0, "passed": True},
+              "result": {"verdict": "helps", "win_rate": 0.65, "interval": [0.52, 0.77], "prompts": 20, "reportable": True}}
+    folder = h.home / ".local" / "state" / "skill-hall" / "eval" / RESULT_SKILL
+    folder.mkdir(parents=True)
+    (folder / "tidy-1.json").write_text(json.dumps(record), encoding="utf-8")
+    return "tidy-1"
+
+
+def result_page(r: Report, browser, base: str, label: str, record_id: str) -> None:
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/evals")
+        r.check(p.locator("table tbody tr").count() == 1, f"{label}: the evals list shows the record")
+        moment = p.locator("main time.when").first
+        when = (moment.text_content() or "").strip()
+        r.check(when == "2 days ago", f"{label}: a recent time reads relative", when)
+        r.check(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", moment.get_attribute("title") or "") is not None,
+                f"{label}: the exact UTC time is in the title", str(moment.get_attribute("title")))
+        w.go(base + f"#/result/{RESULT_SKILL}/{record_id}")
+        r.check(h1(w) == f"Does {RESULT_SKILL} help?", f"{label}: the result opens")
+        dots = p.locator('[data-strip="prompts"] > .dot')
+        classes = [dots.nth(i).get_attribute("class") for i in range(dots.count())]
+        r.check(classes == ["dot d-won"] * 12 + ["dot d-tied"] * 2 + ["dot d-lost"] * 6,
+                f"{label}: one dot a prompt, highest score first", str(classes))
+        strip = p.locator('[data-strip="prompts"]')
+        r.check(strip.get_attribute("role") == "img" and "12 won, 2 tied, 6 lost" in (strip.get_attribute("aria-label") or ""),
+                f"{label}: the strip is said in words", str(strip.get_attribute("aria-label")))
+        r.check(all((dots.nth(i).get_attribute("title") or "").startswith("P") for i in range(dots.count())),
+                f"{label}: each dot names its prompt")
+        numbers = p.locator("details.numbers")
+        r.check(numbers.count() == 1 and numbers.get_attribute("open") is None
+                and (numbers.locator("summary").text_content() or "").strip() == "Show the numbers",
+                f"{label}: the per-prompt table sits closed behind Show the numbers")
+        r.check(not numbers.locator("table").is_visible(), f"{label}: the table is hidden until opened")
+        numbers.locator("summary").click()
+        r.check(numbers.locator("table tbody tr").count() == 20, f"{label}: opened, the table lists every prompt")
+        marks = {(m.get_attribute("class") or "").split()[-1]: (m.text_content() or "").strip()
+                 for m in p.locator("ul.checks .mark").all()}
+        r.check(marks.get("m-info") == "i" and marks.get("m-ok") == "✓", f"{label}: information rows carry a neutral i", str(marks))
+        colours = p.evaluate("""() => [...document.querySelectorAll('ul.checks .mark')].map((m) =>
+          [m.className.split(' ').pop(), getComputedStyle(m).backgroundColor])""")
+        panel = p.evaluate("() => getComputedStyle(document.querySelector('.card')).backgroundColor")
+        r.check(all(bg == panel for cls, bg in colours if cls in ("m-info", "m-unchecked")),
+                f"{label}: only a pass or a fail is coloured", str(colours))
+        text = p.locator("main").text_content() or ""
+        r.check(re.search(r"\d+ (attempt|prompt)s?\b", text) is not None and "1 attempts" not in text
+                and " - win" not in text, f"{label}: counts meet their nouns", text[:300])
+        r.check(not stray_words(w), f"{label}: the result prints no empty part", str(stray_words(w)))
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
 ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
 
 
@@ -584,6 +662,18 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, "empty", "accessibility", accessibility, r, browser, empty_ui.url, "empty", axe, ["#/"])
                 finally:
                     empty_ui.stop()
+                results = Home(cleanups)
+                record_id = eval_home(results)
+                results_ui = UiProcess(args.skill_hall, results.home, results.root / "cache")
+                try:
+                    print("----  ui with one recorded result", flush=True)
+                    stage(r, "result", "result page", result_page, r, browser, results_ui.url, "result", record_id)
+                    stage(r, "result", "390 px", phone_width, r, browser, results_ui.url, "result",
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", f"#/skill/{RESULT_SKILL}"])
+                    stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe,
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}"])
+                finally:
+                    results_ui.stop()
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()
