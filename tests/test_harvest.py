@@ -1,0 +1,140 @@
+"""`skill-hall harvest` and `skill-hall papercut`: real prompts become private eval tasks, never inside a repository."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+import yaml
+
+from catalog_fixtures import Home, clean_env
+
+from skill_hall.evaluate import load_spec
+from skill_hall.harvest import clean
+
+TASK_KEYS = {"name", "prompt", "expect"}  # caliper refuses any key it does not know in a task
+
+
+def user(text, **extra) -> dict:
+    return {"type": "user", "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
+            "timestamp": "2026-12-01T10:00:00Z", **extra}
+
+
+def skill_call(name: str) -> dict:
+    return {"type": "assistant", "timestamp": "2026-12-01T10:00:05Z",
+            "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": name}}]}}
+
+
+class Harvest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = Home(self)
+        self.h.skill(".claude/skills", "tidy")
+        lines = [
+            user("Please tidy the notes in this folder and list what you removed."),
+            skill_call("tidy"),
+            user([{"type": "tool_result", "content": "x"}]),
+            user("<command-message>tidy</command-message>\n<command-name>/tidy</command-name>\n"
+                 "<command-args>tidy up the meeting notes for the week</command-args>"),
+            user("Read ~/reports/brief.md and do exactly what it says."),
+            skill_call("tidy"),
+            user("use this token: ghp_" + "a" * 30 + " and tidy things"),
+            skill_call("tidy"),
+            user("a reminder from the system", isMeta=True),
+            user("please   TIDY the notes in this folder and list what you removed."),  # same prompt again
+            skill_call("my-plugin:tidy"),
+            user("Something unrelated to any skill at all"),
+        ]
+        folder = self.h.home / ".claude" / "projects" / "-work"
+        folder.mkdir(parents=True)
+        (folder / "s1.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\nnot json\n", encoding="utf-8")
+        self.spec = self.h.home / ".local" / "state" / "skill-hall" / "private-evals" / "tidy.eval.yaml"
+
+    def run_cli(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-m", "skill_hall", *args], env=clean_env(self.h.home),
+                              cwd=cwd or self.h.home, capture_output=True, text=True, timeout=60)
+
+    def tasks(self) -> list[dict]:
+        return yaml.safe_load(self.spec.read_text(encoding="utf-8"))["tasks"]
+
+    def test_harvest_keeps_real_prompts_only(self) -> None:
+        done = self.run_cli("harvest", "tidy")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        tasks = self.tasks()
+        self.assertEqual([t["prompt"] for t in tasks], ["Please tidy the notes in this folder and list what you removed.",
+                                                        "tidy up the meeting notes for the week"])
+        self.assertEqual([t["name"] for t in tasks], ["real 000 (agent chose it)", "real 001 (typed command)"])
+        for t in tasks:
+            self.assertLessEqual(set(t), TASK_KEYS)
+        text = self.spec.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# PRIVATE"))
+        self.assertNotIn("ghp_", text)
+        self.assertNotIn("reports/brief", text)
+        self.assertEqual(stat.S_IMODE(self.spec.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.spec.parent.stat().st_mode), 0o700)
+        self.assertNotIn(str(self.h.home), done.stdout)
+
+    def test_harvest_twice_adds_nothing_new(self) -> None:
+        self.run_cli("harvest", "tidy")
+        done = self.run_cli("harvest", "tidy")
+        self.assertIn("0 added", done.stdout)
+        self.assertEqual(len(self.tasks()), 2)
+
+    def test_the_spec_loads_as_an_eval_spec(self) -> None:
+        self.run_cli("harvest", "tidy")
+        spec = load_spec(self.spec, None)
+        self.assertEqual(spec.skill, "tidy")
+        self.assertEqual(spec.skill_md, (self.h.home / ".claude" / "skills" / "tidy" / "SKILL.md").resolve())
+
+    def test_never_inside_a_repository(self) -> None:
+        repo = self.h.home / "repo"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "evals").mkdir()
+        for args in (("harvest", "tidy", "--out", str(repo / "evals")),
+                     ("papercut", "tidy", "--problem", "it deleted a file", "--out", str(repo / "evals"))):
+            done = self.run_cli(*args)
+            self.assertEqual(done.returncode, 2)
+            self.assertIn("never written into a repository", done.stderr)
+        self.assertEqual(list((repo / "evals").iterdir()), [])
+
+    def test_papercut_uses_the_last_real_prompt(self) -> None:
+        done = self.run_cli("papercut", "tidy", "--problem", "It removed the agenda   section too.")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (task,) = self.tasks()
+        self.assertEqual(task["prompt"], "tidy up the meeting notes for the week")
+        self.assertTrue(task["name"].startswith("papercut 000 ("))
+        self.assertTrue(task["expect"].endswith("It removed the agenda section too."))
+        again = self.run_cli("papercut", "tidy", "--problem", "It removed the agenda section too.")
+        self.assertEqual(again.returncode, 0)
+        self.assertEqual(len(self.tasks()), 1, "the same papercut twice is one task")
+        self.run_cli("harvest", "tidy")
+        self.assertEqual(len(self.tasks()), 2, "harvest adds the other prompt and keeps the papercut")
+
+    def test_papercut_with_a_prompt_and_no_sessions(self) -> None:
+        done = self.run_cli("papercut", "other-skill", "--problem", "it ignored the word limit",
+                            "--prompt", "Summarise this page in 50 words.")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        spec = self.spec.with_name("other-skill.eval.yaml")
+        data = yaml.safe_load(spec.read_text(encoding="utf-8"))
+        self.assertIn("REPLACE-WITH-THE-PATH-TO", data["skills"][0])
+        missing = self.run_cli("papercut", "nobody", "--problem", "it went wrong somehow")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("--prompt", missing.stderr)
+
+
+class Clean(unittest.TestCase):
+    def test_secrets_and_local_files_are_left_out(self) -> None:
+        home = Path("/srv/u")
+        for text in ("aws " + "AKIA" + "QZ" * 8 + " please", "-----BEGIN RSA PRIVATE KEY----- xx",
+                     "pass" + "word" + ": " + "h2" * 5 + " now", "open /srv/u/notes.md and fix it", "see ~/x/y.md please",
+                     "short"):
+            self.assertIsNone(clean(text, home), text)
+        self.assertEqual(clean("Write a haiku about rivers, please.", home), "Write a haiku about rivers, please.")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -42,7 +42,8 @@ class KeysTest(Temp):
         self.assertNotIn(key[4:], text)
         self.assertEqual(keys.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(keys.machine_of(f"Bearer {key}"), "laptop-1")
-        for header in (None, key, f"Basic {key}", f"Bearer {key[:-1]}0", "Bearer shk_" + "0" * 64):
+        near = key[:-1] + ("1" if key.endswith("0") else "0")  # one character off, never the key itself
+        for header in (None, key, f"Basic {key}", f"Bearer {near}", "Bearer shk_" + "0" * 64):
             self.assertIsNone(keys.machine_of(header), header)
 
     def test_a_new_key_replaces_the_old_and_revoke_stops_it(self):

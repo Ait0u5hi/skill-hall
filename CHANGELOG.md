@@ -73,6 +73,11 @@ change commands or file formats.
   skill folder, and how its turn stopped; the hook answers `{}`, which Antigravity needs. OpenCode:
   a plugin file that passes the `skill` tool's id and the session's end. A skill read twice in one
   turn counts once.
+- `skill-hall harvest SKILL` turns the real prompts that ran a skill in Claude Code sessions into
+  tasks of a private spec under `$XDG_STATE_HOME/skill-hall/private-evals/` (mode 600, never inside
+  a git repository). Prompts that look like they hold a secret, or point at a file on the machine,
+  are left out; the same prompt is added once. `skill-hall papercut SKILL --problem TEXT` adds a
+  problem a person hit as a task whose expected outcome is that the answer does not have it.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
   The Settings sections and a skill page's tabs wrap to a second line instead of running off the
