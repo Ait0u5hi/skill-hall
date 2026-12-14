@@ -231,29 +231,68 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.go(base + "#/")
 
         p.get_by_role("link", name="Open alpha").first.click()
-        p.wait_for_selector("pre.lines > span", timeout=10000)
+        p.wait_for_selector("#skill-panel", timeout=10000)
         r.check(h1(w) == "alpha", f"{label}: a skill page opens from the list")
         r.check(not stray_words(w), f"{label}: the skill page prints no empty part", str(stray_words(w)))
+        tiles = p.locator(".tiles .tile").all_text_contents()
+        r.check(len(tiles) == (1 if label == "export" else 4) and "Size" in tiles[-1],
+                f"{label}: the skill page leads with its tiles", str(tiles))
+        r.check((p.locator('[data-state="no-measures"]').count() == 1) == (label == "export"),
+                f"{label}: a page without measures says so once")
+        tabs = [t.strip() for t in p.get_by_role("tab").all_text_contents()]
+        r.check(tabs == ["Overview", "Copies", "SKILL.md", "Evals", "Files"]
+                and p.get_by_role("tab", name="Overview").get_attribute("aria-selected") == "true",
+                f"{label}: the skill page has its five tabs, Overview chosen", str(tabs))
         headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
-        for needed in ("Size", "Measures", "One copy in full", "Front matter", "SKILL.md"):
-            r.check(needed in headings, f"{label}: the skill page has {needed}", str(headings))
-        r.check(any(h.startswith("Copies (") for h in headings) and any(h.startswith("Files (") for h in headings),
-                f"{label}: the skill page has copies and files")
+        for needed in ("Size", "Measures"):
+            r.check(needed in headings, f"{label}: the overview has {needed}", str(headings))
         measures = p.locator(".measures tbody tr")
         cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
         r.check([c[0] for c in cells] == ["Usage", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
                 and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
-        r.check(p.locator("span.badge.reference").count() == 1, f"{label}: the reference variant is marked")
-        r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
+        callout = p.locator('[data-callout="fork"]').first
+        r.check(callout.count() == 1 and callout.get_by_role("link", name="Compare the copies").count() == 1,
+                f"{label}: the fork callout links to the comparison")
+        callout.locator("summary").first.click()
+        snippet = (callout.locator('[data-snippet="known-fork"]').first.text_content() or "")
+        r.check(snippet.startswith("known_forks:\n  - path: ") and callout.locator('[data-copy="button"]').count() == 1,
+                f"{label}: Register as a known fork shows the lines to copy", snippet)
 
-        p.get_by_role("link", name="Compare with the reference").first.click()
+        p.get_by_role("tab", name="SKILL.md").click()
+        p.wait_for_selector("pre.lines > span", timeout=10000)
+        r.check(p.url.endswith("#/skill/alpha/text") and h1(w) == "alpha", f"{label}: the SKILL.md tab has its own address", p.url)
+        r.check(p.get_by_role("tab", name="SKILL.md").get_attribute("aria-selected") == "true",
+                f"{label}: the chosen tab is marked selected")
+        headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
+        r.check("Front matter" in headings and "SKILL.md" in headings, f"{label}: the SKILL.md tab", str(headings))
+        r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
+        focused = p.evaluate("() => document.activeElement && document.activeElement.getAttribute('role')")
+        r.check(focused == "tab", f"{label}: moving between tabs keeps focus on the tabs", str(focused))
+        p.keyboard.press("ArrowRight")
+        r.check(p.evaluate("() => document.activeElement.textContent") == "Evals", f"{label}: the arrow key moves along the tabs")
+        p.keyboard.press("End")
+        r.check(p.evaluate("() => document.activeElement.textContent") == "Files", f"{label}: End goes to the last tab")
+        p.keyboard.press("Enter")
+        p.wait_for_selector("#skill-panel[data-tab=files]", timeout=5000)
+        r.check(any(h.startswith("Files (") for h in p.locator("main h3").all_text_contents()), f"{label}: the Files tab")
+        p.go_back()
+        p.wait_for_selector("#skill-panel[data-tab=text]", timeout=5000)
+        r.check(p.url.endswith("/text"), f"{label}: back returns to the tab before", p.url)
+
+        p.get_by_role("tab", name="Copies").click()
+        p.wait_for_selector("#skill-panel[data-tab=copies]", timeout=5000)
+        headings = [t.strip() for t in p.locator("main h2").all_text_contents()]
+        r.check(any(h.startswith("Copies (") for h in headings), f"{label}: the Copies tab", str(headings))
+        r.check(p.locator("table.copies-table tbody tr").count() == 2 and p.locator("span.badge.reference").count() == 1
+                and p.locator("span.badge.differs").count() == 1, f"{label}: the copies table marks the reference and the copy that differs")
+        p.locator("table.copies-table").get_by_role("link", name="Compare").first.click()
         p.wait_for_selector("pre.diff > span", timeout=10000)
         r.check(h1(w) == "Differences in alpha" and "#/skill/alpha/diff/" in p.url, f"{label}: the diff opens by its hash route")
         r.check(p.locator("pre.diff span.add").count() > 0 and p.locator("pre.diff span.del").count() > 0,
                 f"{label}: the diff shows added and removed lines")
         p.go_back()
-        p.wait_for_selector("pre.lines > span", timeout=10000)
-        r.check(h1(w) == "alpha", f"{label}: back returns to the skill page")
+        p.wait_for_selector("#skill-panel[data-tab=copies]", timeout=10000)
+        r.check(h1(w) == "alpha", f"{label}: back returns to the skill page's tab")
 
         w.go(base + "#/skills")
         total = s["skills"]
@@ -289,6 +328,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.go(base + "#/skills")
         p.fill("#f-q", "script")
         p.get_by_role("link", name=names["hostile"], exact=True).click()
+        p.wait_for_selector("#skill-panel", timeout=10000)
+        p.get_by_role("tab", name="SKILL.md").click()
         p.wait_for_selector("pre.lines > span", timeout=10000)
         r.check(h1(w) == names["hostile"], f"{label}: the hostile name shows as text")
         lede = (p.locator("main p.lede").first.text_content() or "").strip()
@@ -326,7 +367,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check(count(w, "skills-list") == f"{len(claude)} of {len(claude)} skills shown", f"{label}: the switch narrows the skills")
         w.go(base + "#/skill/alpha")
         r.check(p.get_by_text("Claude Code loads 1 of 2 copies").count() == 1, f"{label}: the switch narrows the skill page")
-        p.get_by_role("link", name="Compare with the reference").first.click()
+        w.go(base + "#/skill/alpha/copies")
+        p.locator("table.copies-table").get_by_role("link", name="Compare").first.click()
         p.wait_for_selector("pre.diff > span", timeout=10000)
         r.check(p.locator('[data-shown="claude-code"]').count() == 1, f"{label}: the switch narrows the diff")
         w.go(base + "#/tools")
@@ -511,7 +553,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:

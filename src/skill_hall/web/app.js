@@ -22,7 +22,7 @@ const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab ba
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
   sources: "sources", evals: "evals", result: "evals", setup: "evals" };
 
-const state = { idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [], focusSearch: false };
+const state = { route: null, idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [], focusSearch: false };
 const main = document.getElementById("main");
 const top = document.getElementById("top");
 
@@ -239,11 +239,13 @@ async function buildTop(catalog) {
 function draw(focus) {
   const id = ++state.renderId;
   const route = parseRoute(window.location.hash);
+  const previous = state.route;
   const ctx = {
     idx: state.idx,
     bundle: state.bundle,
     tool: state.tool,
     route,
+    previous,
     getText,
     getJSON,
     current: () => id === state.renderId,
@@ -261,18 +263,24 @@ function draw(focus) {
   fill(pageTitle, view.title);
   const section = NAV_OF[route.view] || "";
   for (const link of state.navLinks) setAttr(link, "aria-current", link.dataset.view === section ? "page" : null);
+  state.route = route;
   const more = document.getElementById("more");
   if (more) more.classList.toggle("current", section === "tools" || section === "sources");
   for (const pop of top.querySelectorAll(".pop")) if (pop.matches(":popover-open")) pop.hidePopover();
   const search = state.focusSearch && route.view === "skills" ? document.getElementById("f-q") : null;
   state.focusSearch = false;
   const at = route.at === "attention" ? document.getElementById("attention") : null;
+  // A view may ask to keep the place (a skill page moving between its tabs): focus goes to the element it names and
+  // the page does not scroll. Otherwise a new view starts at the top with focus on its heading.
+  const kept = focus && view.keep ? main.querySelector(view.keep) : null;
   if (search) {
     window.scrollTo(0, 0);
     search.focus();
   } else if (at) {
     at.scrollIntoView({ block: "start" });
     at.focus({ preventScroll: true });
+  } else if (kept) {
+    kept.focus({ preventScroll: true });
   } else if (focus) {
     window.scrollTo(0, 0);
     const h1 = main.querySelector("h1");

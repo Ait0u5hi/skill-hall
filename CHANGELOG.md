@@ -5,6 +5,14 @@ change commands or file formats.
 
 ## Unreleased
 
+- The skill page leads with four tiles (does it help, with its win rate, interval and prompts;
+  runs over the last 30 days; cost; size), then one callout with what to do about the worst
+  finding: a skill that hurts says in how many prompts and links to the result, a duplicate names
+  the copy to keep, a fork links to the comparison and shows the `known_forks` lines to copy. The
+  rest sits under tabs (Overview, Copies, SKILL.md, Evals, Files), each at its own address
+  (`#/skill/<name>/copies`), so links and the back button land on the same tab; the arrow keys
+  move along the tabs. Copies is one table: path, loaded by, source, a "differs" badge and a
+  Compare link. A published page, which has no measures, shows Size and says so once.
 - The web view's top bar is one row: the brand, the views, "Scanned 2 h ago" (exact time on hover),
   the check (a failed check links to Needs attention), the agent-tool picker (each tool with its
   skill count, and "usage recorded" when the scorecard counted its use events; a styled list with a

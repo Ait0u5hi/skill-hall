@@ -4,11 +4,11 @@
 import { append, el, fill, hashLink, setAttr } from "./dom.js";
 import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip, when as whenEl } from "./evals.js";
 import {
-  KIND_ORDER, SCORE_FILTERS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
+  KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
   estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
   searchedFolders, sharedBy, skillRows, sortRows, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
-  verdictCounts, verdictKind,
+  verdictCounts, verdictKind, hurtSentence, knownForkSnippet, skillActions, skillTiles,
 } from "./model.js";
 
 const MEASURES = [
@@ -366,6 +366,9 @@ function pager(query, page) {
 
 // ---------- One skill ----------
 
+// The copy shown on the SKILL.md and Files tabs, per skill, kept while the tabs change (each tab is its own address).
+const chosenCopy = new Map();
+
 function skillView(ctx) {
   const { idx } = ctx;
   const skill = idx.skills.get(ctx.route.name);
@@ -377,67 +380,136 @@ function skillView(ctx) {
         el("p", {}, hashLink({ view: "skills" }, "Go to the skills"))),
     };
   }
+  const tab = SKILL_TABS.includes(ctx.route.tab) ? ctx.route.tab : "overview";
   const insts = skill.instances.map((id) => idx.instances.get(id)).filter(Boolean);
   const reference = insts.find((i) => i.variant === skill.reference_variant) || insts[0];
-  const skillFindings = rankFindings(findingsFor(idx, ctx.tool).filter((f) => f.name === skill.name));
+  const actions = skillActions(idx, ctx.tool, ctx.bundle.measures, skill.name);
   const shared = sharedBy(idx, skill);
-  const preferred = (ctx.tool && insts.find((i) => loadedBy(i, ctx.tool))) || reference;
+  const kinds = [...new Set(actions.map((f) => f.kind))];
 
-  const copyArea = el("div", {});
-  const showCopy = (inst) => {
-    fill(copyArea, ...copySections(ctx, skill, inst));
-  };
-  const picker = insts.length > 1
-    ? el("p", {}, el("label", { class: "field", for: "copy-pick" }, el("span", {}, "Copy shown below"),
-      el("select", { id: "copy-pick", on: { change: (e) => showCopy(idx.instances.get(e.target.value) || reference) } },
-        insts.map((i) => el("option", { value: i.id, selected: i === preferred }, i.path)))))
-    : null;
-  showCopy(preferred);
+  const panel = el("div", { id: "skill-panel", role: "tabpanel", "aria-labelledby": `tab-${tab}`, tabindex: "0", data: { tab } });
+  let part;
+  if (tab === "copies") part = copiesTab(ctx, skill, insts);
+  else if (tab === "text") part = copyTab(ctx, skill, insts, reference, textSection);
+  else if (tab === "evals") part = [el("h2", {}, "Evals"), skillEvals(ctx, skill.name)];
+  else if (tab === "files") part = copyTab(ctx, skill, insts, reference, filesSection);
+  else part = overviewTab(ctx, skill, insts, reference, actions.slice(1));
+  append(panel, [part]);
 
-  const node = el("div", {},
+  const node = el("div", { class: "skill-page" },
     el("p", { class: "crumb" }, hashLink({ view: "skills" }, "All skills")),
     heading(skill.name),
     el("p", { class: "lede" }, reference && reference.withheld ? `No description shown: ${reference.withheld}.`
       : reference && reference.description ? reference.description : "No description."),
-    verdictStrip(ctx, skill.name),
-    skillFindings.length || shared
-      ? el("div", { class: "tags" }, skillFindings.map((f) => badge(f.kind)), shared ? sharedTag(shared) : null)
+    kinds.length || shared
+      ? el("div", { class: "tags" }, kinds.map((k) => badge(k)), shared ? sharedTag(shared) : null)
       : null,
-    el("p", { data: { shown: ctx.tool || "all" } }, loadLine(ctx, skill, insts)),
-    skillFindings.length ? el("ul", {}, skillFindings.map((f) => el("li", {}, f.message))) : null,
-    el("h2", {}, `Copies (${insts.length}) and variants (${skill.variants.length})`),
-    skill.variants.map((v, n) => variantCard(ctx, skill, v, n)),
-    el("h2", {}, "Size"),
-    sizeFacts(ctx, reference),
-    el("h2", {}, "Measures"),
-    measures(ctx, skill.name),
-    el("h2", {}, "Evals"),
-    skillEvals(ctx, skill.name),
-    el("h2", {}, "One copy in full"),
-    picker,
-    copyArea);
-  return { title: skill.name, node };
+    tiles(ctx, skill.name, reference),
+    actions.length ? actionCallout(ctx, skill, actions[0], insts) : null,
+    tabList(skill.name, tab),
+    panel);
+  return { title: tab === "overview" ? skill.name : `${skill.name}: ${SKILL_TAB_LABELS[tab]}`, node,
+    keep: ctx.previous && ctx.previous.view === "skill" && ctx.previous.name === skill.name ? '[role="tab"][aria-selected="true"]' : null };
 }
 
-// Does it help, at the top of a skill's page: the chip and its numbers, and when the skill hurts, a callout that says
-// so and links to the result. Nothing on a published site, which carries no measures.
-function verdictStrip(ctx, name) {
-  const m = ctx.bundle.measures;
-  if (!m) return null;
-  const cell = (own(m.skills, name) || {}).with_without;
-  const st = helpState(cell);
-  const strip = el("p", { class: ["verdict-strip", `vs-${st.kind}`], data: { help: st.kind } },
-    el("span", { class: "k" }, "Does it help?"), " ", verdictChip(st.kind, st.word), " ",
-    cell ? el("span", { class: "note" }, helpNumbers(cell))
-      : hashLink({ view: "setup", skill: name }, "Set up its with/without test"));
-  if (st.kind !== "hurts") return strip;
-  const rec = latestHelpRecord(ctx.bundle, name);
-  const placebo = verdictKind(cell.vs_placebo) === "hurts" ? ", and against the placebo too" : "";
-  return [strip, el("div", { class: "callout bad", data: { callout: "hurts" } },
-    el("p", {}, el("strong", {}, "Answers were worse with this skill. "),
-      `In its with/without test the blind judge preferred the answer without it (${helpNumbers(cell)}; `
-      + `the 95% interval is below 50%)${placebo}.`),
-    rec ? el("p", {}, hashLink({ view: "result", name, id: rec.id }, "Open the result")) : null)];
+// Five tabs, each a link to its own address, so a link or the back button lands on the same tab. The arrow keys,
+// Home and End move focus along the tabs (one tab stop for the list); Enter opens the one in focus.
+function tabList(name, current) {
+  const tabs = SKILL_TABS.map((t) => {
+    const link = hashLink({ view: "skill", name, tab: t }, SKILL_TAB_LABELS[t]);
+    for (const [k, v] of Object.entries({ id: `tab-${t}`, role: "tab", "aria-selected": t === current ? "true" : "false",
+      "aria-controls": "skill-panel", tabindex: t === current ? "0" : "-1" })) setAttr(link, k, v);
+    return link;
+  });
+  return el("div", { class: "tabs", role: "tablist", "aria-label": "Parts of this skill's page", on: { keydown: (e) => {
+    const at = tabs.indexOf(document.activeElement);
+    if (at < 0) return;
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    tabs[(to + tabs.length) % tabs.length].focus();
+  } } }, tabs);
+}
+
+// Does it help, runs, cost and size, each with its own words under the number. On a published site only Size shows,
+// with one note instead of three dashes.
+function tiles(ctx, name, reference) {
+  const { tiles: list, measured } = skillTiles(ctx.bundle.measures, name, reference);
+  const tile = (t) => el("div", { class: ["tile", t.kind ? `tile-${t.kind}` : null], data: { tile: t.key } },
+    el("dt", {}, t.label),
+    el("dd", {}, t.kind ? [verdictChip(t.kind, t.word), " "] : null, el("span", { class: "big" }, t.value)),
+    el("dd", { class: "sub" }, t.key === "help" && t.kind === "untested"
+      ? hashLink({ view: "setup", skill: name }, "Set up its with/without test") : t.sub));
+  return el("div", { class: "tiles-wrap" },
+    el("dl", { class: "tiles" }, list.map(tile)),
+    measured ? null : el("p", { class: "note", data: { state: "no-measures" } },
+      "Use, cost and test results are measured on the machine that runs skill-hall ui; a published page leaves them out."));
+}
+
+// The one thing to do about this skill, as a callout with its action link.
+function actionCallout(ctx, skill, f, insts) {
+  return el("div", { class: ["callout", f.kind === "HURTS" ? "bad" : "act"], data: { callout: f.kind.toLowerCase() } },
+    findingBody(ctx, skill, f, insts));
+}
+
+function findingBody(ctx, skill, f, insts) {
+  const name = skill.name;
+  if (f.kind === "HURTS") {
+    const rec = latestHelpRecord(ctx.bundle, name);
+    const placebo = verdictKind(f.cell.vs_placebo) === "hurts" ? " It lost against the placebo too." : "";
+    return [el("p", {}, el("strong", {}, hurtSentence(f.cell, rec)), placebo),
+      el("p", {}, "Take it out of the folders that load it, or improve it and test the new version."),
+      el("p", { class: "links" }, rec ? hashLink({ view: "result", name, id: rec.id }, "Open the result") : null,
+        rec ? " · " : null, hashLink({ view: "setup", skill: name, candidate: true }, "Test a new version"))];
+  }
+  if (f.kind === "DUPLICATE") {
+    const tool = toolName(ctx.idx, f.agent_tool);
+    const ref = insts.find((i) => i.variant === skill.reference_variant);
+    const keep = ref && (f.paths || []).includes(ref.path) ? ref.path : null;
+    return [el("p", {}, el("strong", {}, `${tool} lists ${name} ${countOf((f.listed_as || f.paths || []).length, "time")}. `),
+      keep ? ["Keep the reference copy at ", el("code", {}, keep), " and remove or rename the others, or turn off the plugin that brings one in."]
+        : "Decide which copy it should load, then remove or rename the others, or turn off the plugin that brings one in."),
+      codeList(f.paths),
+      el("p", { class: "links" }, hashLink({ view: "skill", name, tab: "copies" }, "See the copies"))];
+  }
+  if (f.kind === "FORK") {
+    const forks = (f.instances || []).map((id) => ctx.idx.instances.get(id)).filter(Boolean);
+    const first = forks[0];
+    const diff = first && own(own(ctx.bundle.diffs, name), first.variant);
+    return [el("p", {}, el("strong", {}, `${countOf(forks.length || 1, "copy", "copies")} ${forks.length === 1 ? "differs" : "differ"} from the reference. `),
+      "Make it match the reference, or register it as a known fork with the reason it differs."),
+      el("p", { class: "links" }, diff ? hashLink({ view: "diff", name, variant: first.variant }, "Compare the copies") : null),
+      forks.map((inst) => registerFork(inst.path))];
+  }
+  if (f.kind === "PARSE") {
+    return [el("p", {}, el("strong", {}, "The front matter cannot be read. "), f.message),
+      codeList(f.paths),
+      el("p", { class: "links" }, hashLink({ view: "skill", name, tab: "text" }, "Open SKILL.md"))];
+  }
+  return [el("p", {}, f.message)];
+}
+
+// The page cannot write the configuration: the lines to add are shown with Copy.
+function registerFork(path) {
+  const snippet = el("pre", { class: "command", "aria-label": "The lines to add to the configuration", data: { snippet: "known-fork" } },
+    knownForkSnippet(path));
+  return el("details", { class: "register" },
+    el("summary", {}, "Register as a known fork"),
+    el("p", { class: "note" }, "Add these lines to the configuration file (sources view names it), with the real reason. "
+      + "skill-hall picks them up at the next scan."),
+    snippet, copyButton(snippet, "Copy"));
+}
+
+function overviewTab(ctx, skill, insts, reference, more) {
+  return [
+    el("p", { data: { shown: ctx.tool || "all" } }, loadLine(ctx, skill, insts)),
+    more.length ? [el("h2", {}, "Also to fix"), more.map((f) => el("div", { class: "callout act", data: { callout: f.kind.toLowerCase() } },
+      findingBody(ctx, skill, f, insts)))] : null,
+    el("h2", {}, "Measures"),
+    measures(ctx, skill.name),
+    el("h2", {}, "Size"),
+    sizeFacts(ctx, reference),
+  ];
 }
 
 function loadLine(ctx, skill, insts) {
@@ -452,43 +524,65 @@ function loadLine(ctx, skill, insts) {
   return `Loaded by ${skill.agent_tools.map((id) => toolName(ctx.idx, id)).join(", ")}.`;
 }
 
-function variantCard(ctx, skill, variant, n) {
-  const { idx, bundle } = ctx;
-  const diff = own(own(bundle.diffs, skill.name), variant.variant);
-  const short = `${variant.variant.slice(0, 19)}...`;
-  return el("section", { class: "card variant" },
-    el("h3", {}, `Variant ${n + 1}`, variant.reference ? el("span", { class: "badge reference" }, "reference") : null,
-      variant.registered_forks.length ? el("span", { class: "badge registered" }, "registered fork") : null),
-    el("p", { class: "note" }, el("code", { title: variant.variant }, short),
-      variant.reference ? " The copies below are compared with this one." : null),
-    !variant.reference && diff ? el("p", {},
-      hashLink({ view: "diff", name: skill.name, variant: variant.variant }, "Compare with the reference"),
-      ` (${diff.files_changed} ${diff.files_changed === 1 ? "file differs" : "files differ"}${diff.truncated ? ", diff cut short" : ""})`) : null,
-    variant.registered_forks.length ? el("ul", {}, variant.registered_forks.map((r) => el("li", {}, `Registered in known_forks: ${r.reason}`))) : null,
-    el("ul", { class: "copies" }, variant.instances.map((id) => copyItem(ctx, idx.instances.get(id)))));
+// Every copy in one table: where it is, who loads it, which source holds it, and whether it differs.
+function copiesTab(ctx, skill, insts) {
+  const variantOf = new Map(skill.variants.map((v) => [v.variant, v]));
+  const registered = new Map(skill.variants.flatMap((v) => v.registered_forks.map((r) => [r.instance, r.reason])));
+  const rows = insts.map((inst) => ({ inst, variant: variantOf.get(inst.variant) }));
+  return [
+    el("h2", {}, `Copies (${insts.length}) and variants (${skill.variants.length})`),
+    el("p", { class: "note" }, "The reference is the copy in the first source; the others are compared with it."),
+    table({
+      caption: "Copies",
+      tableClass: "copies-table",
+      columns: [
+        { label: "Path", cell: ({ inst }) => [el("code", {}, inst.path),
+          inst.seen_at.filter((p) => p !== inst.path).length ? el("span", { class: "sub" }, "Also reached at: ", inst.seen_at.filter((p) => p !== inst.path).join(", ")) : null,
+          inst.parse_error ? el("span", { class: "sub" }, badge("PARSE"), ` ${inst.parse_error}`) : null] },
+        { label: "Loaded by", cell: ({ inst }) => (inst.reached_by.length
+          ? inst.reached_by.map((r) => el("span", { class: "sub" }, `${toolName(ctx.idx, r.agent_tool)} as ${r.listed_as}`,
+            r.loaded ? "" : " (not loaded: another copy of this name wins)", ctx.tool && r.agent_tool === ctx.tool ? " · shown" : ""))
+          : "no agent tool") },
+        { label: "Source", cell: ({ inst }) => (inst.sources.length ? inst.sources.map((s) => {
+          const source = ctx.idx.sources.get(s.source);
+          return el("span", { class: "sub" }, `${s.source}. ${source ? source.path : "source"}`, s.tier ? `, tier ${s.tier}` : "",
+            s.in_layout ? "" : ", below where the layout puts skills");
+        }) : "an agent tool's folder") },
+        { label: "Variant", cell: ({ inst, variant }) => (variant && variant.reference
+          ? el("span", { class: "badge reference" }, "reference")
+          : registered.has(inst.id) ? el("span", { class: "badge registered", title: registered.get(inst.id) }, "registered fork")
+            : el("span", { class: "badge differs" }, "differs")) },
+        { label: "Compare", cell: ({ inst, variant }) => {
+          if (!variant || variant.reference) return "-";
+          const diff = own(own(ctx.bundle.diffs, skill.name), inst.variant);
+          return diff ? [hashLink({ view: "diff", name: skill.name, variant: inst.variant }, "Compare"),
+            el("span", { class: "sub" }, `${diff.files_changed} ${diff.files_changed === 1 ? "file differs" : "files differ"}${diff.truncated ? ", cut short" : ""}`)] : "-";
+        } },
+      ],
+      rows,
+    }),
+    registered.size ? el("ul", { class: "note" }, [...registered.values()].map((r) => el("li", {}, `Registered in known_forks: ${r}`))) : null,
+  ];
 }
 
-function copyItem(ctx, inst) {
-  if (!inst) return null;
-  const aliases = inst.seen_at.filter((p) => p !== inst.path);
-  const reach = inst.reached_by.map((r) => {
-    const mark = ctx.tool && r.agent_tool === ctx.tool ? " (the agent tool shown)" : "";
-    const kept = r.loaded ? "" : ", not loaded: the tool keeps another copy of this name";
-    return `${toolName(ctx.idx, r.agent_tool)} as ${r.listed_as}${kept}${mark}`;
-  });
-  const placed = inst.sources.map((s) => {
-    const source = ctx.idx.sources.get(s.source);
-    return `source ${s.source}${source ? ` (${source.path})` : ""}${s.tier ? `, tier ${s.tier}` : ""}`
-      + `${s.in_layout ? "" : ", below where the layout puts skills"}`;
-  });
-  return el("li", {},
-    el("code", {}, inst.path),
-    aliases.length ? el("span", { class: "sub" }, "Also reached at: ", aliases.join(", ")) : null,
-    el("span", { class: "sub" }, reach.length ? `Loaded by ${reach.join("; ")}.` : "No agent tool reaches this copy."),
-    placed.length ? el("span", { class: "sub" }, `In ${placed.join("; ")}.`) : null,
-    el("span", { class: "sub" }, `${countOf(inst.files, "file")}, ${countOf(inst.bytes, "byte")}, hashed from ${inst.hash_basis === "git" ? "git's file list" : "a walk of the folder"}.`),
-    inst.parse_error ? el("span", { class: "sub" }, badge("PARSE"), ` ${inst.parse_error}`) : null);
+// The SKILL.md and Files tabs show one copy, the reference unless another is picked.
+function copyTab(ctx, skill, insts, reference, section) {
+  const preferred = insts.find((i) => i.id === chosenCopy.get(skill.name))
+    || (ctx.tool && insts.find((i) => loadedBy(i, ctx.tool))) || reference;
+  const area = el("div", {});
+  const show = (inst) => fill(area, ...section(ctx, inst));
+  const picker = insts.length > 1
+    ? el("p", {}, el("label", { class: "field", for: "copy-pick" }, el("span", {}, "Copy shown"),
+      el("select", { id: "copy-pick", on: { change: (e) => {
+        const inst = ctx.idx.instances.get(e.target.value) || reference;
+        chosenCopy.set(skill.name, inst.id);
+        show(inst);
+      } } }, insts.map((i) => el("option", { value: i.id, selected: i === preferred }, i.path)))))
+    : null;
+  show(preferred);
+  return [picker, area];
 }
+
 
 function sizeFacts(ctx, inst) {
   if (!inst) return null;
@@ -502,10 +596,6 @@ function sizeFacts(ctx, inst) {
       ["Whole folder", `${countOf(inst.files, "file")}, ${countOf(inst.bytes, "byte")}, about ${estimateTokens(inst.bytes)} tokens, an estimate`],
     ]),
     el("p", { class: "note" }, `For the reference copy. ${ctx.idx.catalog.estimates}`));
-}
-
-function pct(x) {
-  return x === null || x === undefined ? "-" : `${Math.round(x * 100)}%`;
 }
 
 function money(x) {
@@ -635,10 +725,9 @@ function scorecardView(ctx) {
       + "new-version tests.")) };
 }
 
-function copySections(ctx, skill, inst) {
+function textSection(ctx, inst) {
   const textBox = el("div", {}, loading("Loading the text..."));
   fillText(ctx, inst, textBox);
-  const files = own(ctx.bundle.files, inst.id) || { items: [], total: 0, truncated: false, basis: null };
   const front = Object.entries(inst.frontmatter || {});
   return [
     el("p", { class: "note" }, "Copy at ", el("code", {}, inst.path)),
@@ -652,6 +741,13 @@ function copySections(ctx, skill, inst) {
       : el("p", { class: "note" }, "No front matter could be read."),
     el("h3", {}, "SKILL.md"),
     textBox,
+  ];
+}
+
+function filesSection(ctx, inst) {
+  const files = own(ctx.bundle.files, inst.id) || { items: [], total: 0, truncated: false, basis: null };
+  return [
+    el("p", { class: "note" }, "Copy at ", el("code", {}, inst.path)),
     el("h3", {}, `Files (${files.total})`),
     el("p", { class: "note" }, files.basis === "git"
       ? "The files git lists for this folder, which the variant hash covers."
