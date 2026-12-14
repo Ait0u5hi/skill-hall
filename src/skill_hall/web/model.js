@@ -92,6 +92,10 @@ export function parseRoute(hash) {
   if (head === "tools" && rest.length === 0) return { view: "tools" };
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
+  if (head === "trends" && rest.length === 0) {
+    const weeks = Number.parseInt(new URLSearchParams(query).get("weeks") || "", 10);
+    return { view: "trends", weeks: TREND_RANGES.some(([n]) => n === weeks) ? weeks : TREND_DEFAULT };
+  }
   if (head === "evals" && rest.length === 0) {
     const show = new URLSearchParams(query).get("show") || "all";
     return { view: "evals", show: EVAL_FILTER_KEYS.has(show) ? show : "all" };
@@ -128,6 +132,9 @@ export function formatRoute(route) {
       return "#/sources";
     case "scorecard":
       return "#/scorecard";
+    case "trends":
+      return route.weeks && route.weeks !== TREND_DEFAULT && TREND_RANGES.some(([n]) => n === route.weeks)
+        ? `#/trends?weeks=${route.weeks}` : "#/trends";
     case "evals":
       return route.show && route.show !== "all" && EVAL_FILTER_KEYS.has(route.show)
         ? `#/evals?show=${route.show}` : "#/evals";
@@ -1051,4 +1058,136 @@ export function skillActions(idx, toolId, measures, name) {
 export function knownForkSnippet(path) {
   const p = /^[~/A-Za-z0-9._@+-][A-Za-z0-9._@+/~-]*$/.test(String(path)) ? String(path) : JSON.stringify(String(path));
   return `known_forks:\n  - path: ${p}\n    reason: why this copy is meant to differ`;
+}
+
+// ---------- Trends: weekly series from bundle.measures.trends (scorecard.build_trends) ----------
+
+// The ranges the Trends page offers, in weeks; the data holds the longest. Rising and fading always compare the last
+// four weeks with the four before.
+export const TREND_RANGES = [[4, "4 weeks"], [12, "12 weeks"], [26, "26 weeks"]];
+export const TREND_DEFAULT = 12;
+export const TREND_KINDS = [["helps", "helps"], ["none", "no detectable effect"], ["hurts", "hurts"],
+  ["noverdict", "no verdict"], ["untested", "not tested"]];
+
+function lastN(values, n) {
+  return Array.isArray(values) ? values.slice(-n) : [];
+}
+
+// "2026-W07" as "W07"; the week still under way gets " so far".
+export function weekLabel(week, partial) {
+  const short = String(week || "").replace(/^\d{4}-/, "");
+  return week === partial ? `${short} so far` : short;
+}
+
+// The skills a trend chart counts: every catalogued skill, or those the chosen agent tool loads.
+export function trendNames(idx, toolId) {
+  return new Set([...idx.skills.values()].filter((s) => toolLoadsSkill(s, toolId)).map((s) => s.name));
+}
+
+// Each week's runs, split by the latest with/without verdict of the skill that ran (helpState's kinds). The verdict is
+// the one the skill has now, applied to every week: a skill tested last week counts as tested in March too.
+export function runsByVerdict(trends, measures, names, n) {
+  const keys = ["helps", "none", "hurts", "noverdict", "untested", "total"];
+  let rows = lastN(trends.weeks, n).map((w) => ({ week: w.week, start: w.start, helps: 0, none: 0, hurts: 0, noverdict: 0, untested: 0, total: 0 }));
+  for (const [name, runs] of Object.entries(trends.runs || {})) {
+    if (!names.has(name)) continue;
+    const cell = measures ? own(measures.skills, name) : null;
+    const kind = helpState(cell ? cell.with_without : null).kind;
+    const counts = lastN(runs, n);
+    rows = rows.map((row, i) => {
+      const count = typeof counts[i] === "number" ? counts[i] : 0;
+      return { ...row, [kind]: row[kind] + count, total: row.total + count };
+    });
+  }
+  const totals = Object.fromEntries(keys.map((k) => [k, rows.reduce((a, r) => a + r[k], 0)]));
+  return { rows, totals };
+}
+
+// Runs of the same skills in the n weeks before the range, or null when the data does not reach back that far.
+export function runsBefore(trends, names, n) {
+  const all = (trends.weeks || []).length;
+  if (all < 2 * n) return null;
+  let total = 0;
+  for (const [name, runs] of Object.entries(trends.runs || {})) {
+    if (!names.has(name)) continue;
+    for (const count of runs.slice(all - 2 * n, all - n)) total += typeof count === "number" ? count : 0;
+  }
+  return total;
+}
+
+// How many of `units` steps of a column each value takes, the column's whole height standing for max: the total is
+// rounded once and shared out by largest remainder, so the parts add up to the drawn total, and a value above zero
+// gets a step when the column has one to give.
+export function columnUnits(values, max, units = 40) {
+  const total = values.reduce((a, v) => a + (v > 0 ? v : 0), 0);
+  if (!(max > 0) || total === 0) return values.map(() => 0);
+  const height = Math.max(1, Math.min(units, Math.round((total / max) * units)));
+  const exact = values.map((v) => (v > 0 ? (v / total) * height : 0));
+  let out = exact.map(Math.floor);
+  let left = height - out.reduce((a, v) => a + v, 0);
+  const order = exact.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]);
+  const bump = (at, by) => { out = out.map((v, j) => (j === at ? v + by : v)); };
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    if (values[i] > 0) { bump(i, 1); left -= 1; }
+  }
+  // A part above zero with no step takes one from the largest, while that one keeps at least one.
+  values.forEach((v, i) => {
+    if (v > 0 && out[i] === 0) {
+      const big = out.indexOf(Math.max(...out));
+      if (out[big] > 1) { bump(big, -1); bump(i, 1); }
+    }
+  });
+  return out;
+}
+
+// A heat-map cell's shade: 0 none, then 1, 2 to 4, 5 to 9, 10 to 19 and 20 or more runs a week.
+export const HEAT_STEPS = [[0, "none"], [1, "1"], [2, "2 to 4"], [5, "5 to 9"], [10, "10 to 19"], [20, "20 or more"]];
+export function heatLevel(count) {
+  let level = 0;
+  HEAT_STEPS.forEach(([from], i) => { if (count >= from) level = i; });
+  return count > 0 ? level : 0;
+}
+
+// One row per skill that ran in the range, most runs first: its weekly runs in the range, its total, and the last four
+// weeks against the four before (over the whole data, whatever the range).
+export function skillTrendRows(trends, names, n) {
+  const rows = [];
+  for (const [name, runs] of Object.entries(trends.runs || {})) {
+    if (!names.has(name)) continue;
+    const shown = lastN(runs, n);
+    const total = shown.reduce((a, v) => a + v, 0);
+    const recent = lastN(runs, 4).reduce((a, v) => a + v, 0);
+    const before = runs.length >= 8 ? runs.slice(-8, -4).reduce((a, v) => a + v, 0) : null;
+    let quiet = 0;
+    for (let i = runs.length - 1; i >= 0 && runs[i] === 0; i -= 1) quiet += 1;
+    rows.push({ name, runs: shown, total, recent, before, quiet: quiet === runs.length ? null : quiet });
+  }
+  return rows.filter((r) => r.total > 0 || r.recent > 0 || r.before > 0)
+    .sort((a, b) => b.total - a.total || cmp(a.name, b.name));
+}
+
+// The change of the last four weeks against the four before, as a whole percentage; null with nothing to compare.
+export function changePct(row) {
+  if (row.before === null || row.before === 0) return null;
+  return Math.round(((row.recent - row.before) / row.before) * 100);
+}
+
+// Rising: the most growth first, among skills that ran in both spans or are new; fading: the most decline first,
+// with skills that stopped (no run in the last four weeks) said as such.
+export function risingFading(rows, limit = 4) {
+  const rising = rows.filter((r) => r.recent > 0 && (r.before === 0 || (changePct(r) ?? 0) > 0))
+    .sort((a, b) => (b.before === 0 ? Infinity : changePct(b)) - (a.before === 0 ? Infinity : changePct(a)) || b.recent - a.recent)
+    .slice(0, limit);
+  const fading = rows.filter((r) => r.before > 0 && r.recent < r.before)
+    .sort((a, b) => changePct(a) - changePct(b) || b.before - a.before)
+    .slice(0, limit);
+  return { rising, fading };
+}
+
+export function durationText(ms) {
+  if (typeof ms !== "number") return "-";
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
+  if (ms < 120_000) return `${Math.round(ms / 1000)} s`;
+  return `${Math.round(ms / 60_000)} min`;
 }

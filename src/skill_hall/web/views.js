@@ -4,6 +4,7 @@
 import { append, el, fill, hashLink, setAttr } from "./dom.js";
 import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip, when as whenEl } from "./evals.js";
 import { settingsView } from "./settings.js";
+import { scoreTabs, trendsView } from "./trends.js";
 import {
   KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
   estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills,
@@ -46,6 +47,7 @@ export function render(ctx) {
     case "tools": return toolsView(ctx);
     case "sources": return sourcesView(ctx);
     case "scorecard": return scorecardView(ctx);
+    case "trends": return trendsView(ctx);
     case "evals": return evalsView(ctx);
     case "result": return evalView(ctx);
     case "setup": return setupView(ctx);
@@ -690,7 +692,7 @@ function skillEvals(ctx, name) {
 
 function scorecardView(ctx) {
   const m = ctx.bundle.measures;
-  if (!m) return { title: "Scorecard", node: el("div", {}, heading("Scorecard"), el("p", {}, NO_MEASURES)) };
+  if (!m) return { title: "Scorecard", node: el("div", {}, heading("Scorecard"), scoreTabs("scorecard"), el("p", {}, NO_MEASURES)) };
   const all = [...ctx.idx.skills.values()].map((s) => ({ ...(own(m.skills, s.name) || {}), name: s.name }));
   const evaluated = all.filter((r) => r.with_without).length;
   const tested = all.filter((r) => r.new_version).length;
@@ -723,6 +725,7 @@ function scorecardView(ctx) {
   draw();
   return { title: "Scorecard", node: el("div", {},
     heading("Scorecard"),
+    scoreTabs("scorecard"),
     el("p", { class: "lede" }, `Use and cost over the last ${m.days} days, and the latest test results, for `
       + `${countOf(all.length, "skill")}: ${evaluated} evaluated against no skill`
       + `${hurting ? ` (${hurting} ${hurting === 1 ? "hurts" : "hurt"})` : ""}, ${tested} with a new version tested. `

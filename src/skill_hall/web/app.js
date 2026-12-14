@@ -19,7 +19,7 @@ const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
 const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], ["scorecard", "Scorecard"],
   ["tools", "Agent tools"], ["sources", "Sources"]];
 const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab bar; the rest sit under More
-const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
+const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", trends: "scorecard", tools: "tools",
   sources: "sources", evals: "evals", result: "evals", setup: "evals", settings: "settings" };
 
 const state = { route: null, idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [], focusSearch: false };

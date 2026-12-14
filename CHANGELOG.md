@@ -5,6 +5,19 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall ui` has a Trends page (`#/trends`, with `?weeks=4` or `?weeks=26`; 12 weeks by
+  default) that graphs only what skill-hall records on the machine: runs per week split by each
+  skill's latest with/without verdict, the latest blind win rates with their 95% intervals, which
+  skills rose or faded over the last four weeks, runs per week per skill, and how runs ended (median
+  wall time per week, runs with a failed tool call, and per skill the 90th percentile, interruptions
+  and API errors) from the skill-end events. Each chart has its numbers in a table beside it. With
+  no recorded run it says so and shows the command that prints the hooks; with no end events it
+  says how to add the end hooks. The scorecard measures in `bundle.json` gain `trends`, the weekly
+  series behind the page (`scorecard.build_trends`).
+- Styles after the Settings page's phone rules applied only on narrow screens, as that block was
+  never closed: the Evals list's chips and tracks, the setup form's cards and a skill page's tiles
+  and tabs now look the same on a wide screen as they were meant to.
+
 - `skill-hall ui` has a read-only Settings page (`#/settings`) that shows the configuration file
   section by section: sources (order, folder, layout, git state, skills, "not found"), the ignore
   list, known forks, agent tool folders, page access (address, port, whether a page password is

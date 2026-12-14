@@ -745,3 +745,54 @@ test("the tool picker's sub-line counts skills and says usage only when events c
 test("dom.js takes the popover attributes and still refuses the rest", () => {
   for (const name of ["popover", "popovertarget", "popovertargetaction"]) assert.equal(allowedAttribute(name), true, name);
 });
+
+// ---------- Trends ----------
+
+function trendData() {
+  const weeks = Array.from({ length: 26 }, (_, i) => ({ week: `2026-W${String(i + 26).padStart(2, "0")}`, start: "" }));
+  return {
+    weeks, partial: "2026-W51",
+    runs: { a: weeks.map((_, i) => (i > 21 ? 3 : 1)), b: weeks.map((_, i) => (i < 20 ? 2 : 0)), c: weeks.map(() => 0) },
+  };
+}
+
+test("the trends route keeps only an offered range", () => {
+  assert.deepEqual(m.parseRoute("#/trends"), { view: "trends", weeks: 12 });
+  assert.deepEqual(m.parseRoute("#/trends?weeks=4"), { view: "trends", weeks: 4 });
+  assert.deepEqual(m.parseRoute("#/trends?weeks=9"), { view: "trends", weeks: 12 });
+  assert.equal(m.formatRoute({ view: "trends", weeks: 12 }), "#/trends");
+  assert.equal(m.formatRoute({ view: "trends", weeks: 26 }), "#/trends?weeks=26");
+});
+
+test("weekly runs split by each skill's latest verdict, counting only the skills shown", () => {
+  const measures = { skills: { a: { with_without: { verdict: "hurts", reportable: true } } } };
+  const { rows, totals } = m.runsByVerdict(trendData(), measures, new Set(["a", "b"]), 4);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map((r) => r.hurts), [3, 3, 3, 3]);
+  assert.equal(totals.hurts, 12);
+  assert.equal(totals.untested, 0);
+  assert.equal(m.runsByVerdict(trendData(), measures, new Set(["b"]), 26).totals.untested, 40);
+  assert.equal(m.runsBefore(trendData(), new Set(["a", "b"]), 4), 4 + 4);
+  assert.equal(m.runsBefore(trendData(), new Set(["a"]), 26), null, "no 26 weeks before the data");
+});
+
+test("a column's parts add up to its scaled height, and no part above zero vanishes", () => {
+  assert.deepEqual(m.columnUnits([1, 1, 1], 3, 40), [14, 13, 13]);
+  assert.deepEqual(m.columnUnits([5, 0, 1, 30], 100, 40), [2, 0, 1, 11]);
+  assert.deepEqual(m.columnUnits([0, 0], 10, 40), [0, 0]);
+  const tiny = m.columnUnits([1, 400], 401, 40);
+  assert.equal(tiny[0], 1);
+  assert.equal(tiny[0] + tiny[1], 40);
+});
+
+test("heat levels and rising and fading", () => {
+  assert.deepEqual([0, 1, 3, 7, 12, 40].map(m.heatLevel), [0, 1, 2, 3, 4, 5]);
+  const rows = m.skillTrendRows(trendData(), new Set(["a", "b", "c"]), 12);
+  assert.deepEqual(rows.map((r) => r.name), ["a", "b"], "a skill with no run is left out");
+  const { rising, fading } = m.risingFading(rows);
+  assert.deepEqual(rising.map((r) => r.name), ["a"]);
+  assert.deepEqual(fading.map((r) => [r.name, r.recent, r.before]), [["b", 0, 4]]);
+  assert.equal(m.weekLabel("2026-W51", "2026-W51"), "W51 so far");
+  assert.equal(m.durationText(null), "-");
+  assert.equal(m.durationText(1500), "1.5 s");
+});
