@@ -52,7 +52,9 @@ change commands or file formats.
 
 ## 0.1.0
 
-The first release, installable with `pipx install skill-hall` or `uv tool install skill-hall`.
+Not released yet. The first release, to be installable with `pipx install skill-hall` or
+`uv tool install skill-hall`; until then, install from a clone (see the README). When it is tagged,
+the entries under Unreleased move into this section.
 
 - `skill-hall catalog`: every skill on one machine, from the folders named in the configuration
   and the folders Claude Code, Codex, Pi, Zed, OpenCode and Antigravity load skills from, written
@@ -62,4 +64,4 @@ The first release, installable with `pipx install skill-hall` or `uv tool instal
 - `skill-hall site --out DIR`: the same page as static files, with paths home-relative and folders
   outside the home folder replaced by labels.
 
-Planned and not in this release: `usage`, `scorecard`, `eval`, `init` and `check`.
+Planned: `init`, `check` (lint) and a security scan.
