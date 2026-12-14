@@ -5,19 +5,25 @@
 
 import { el, fill, hashLink, setAttr } from "./dom.js";
 import {
-  EVAL_FILTERS, JUDGE_CHOICES, copyText, countOf, evalCommand, evalRecords, filterRecords, findRecord, formatTime,
+  EVAL_FILTERS, JUDGE_CHOICES, copyText, countOf, evalCommand, evalRecords, filterRecords, findRecord,
   gateChecks, intervalRows, own, pctText, promptRows, rangeText, recordState, setupWarnings, trackCells, trustChecks,
-  verdictKind,
+  verdictKind, whenText,
 } from "./model.js";
 
 const PLOT_CELLS = 50; // the plot's track, in steps of 2 points
 const NO_RECORDS = "This page was made without the local evaluation records (a published site leaves them out). "
   + "Run skill-hall ui on this machine to see them.";
-const MARKS = { ok: "✓", fail: "✗", info: "·", unchecked: "?" };
+const MARKS = { ok: "✓", fail: "✗", info: "i", unchecked: "?" };
 const STATE_WORDS = { ok: "passed", fail: "failed", info: "for information", unchecked: "unchecked" };
 
 function heading(text) {
   return el("h1", { tabindex: "-1" }, text);
+}
+
+// A moment in the reader's time zone, relative when recent, with the full UTC time in its title.
+export function when(iso) {
+  const { text, exact } = whenText(iso, new Date());
+  return el("time", { class: "when", datetime: iso || null, title: exact || null }, text);
 }
 
 export function verdictChip(kind, word) {
@@ -135,10 +141,11 @@ function recordsTable(rows) {
     } },
     { label: "Win rate", cell: (r) => el("span", { class: "rate" },
       intervalTrack(r.result.interval, r.result.win_rate, recordState(r).kind),
-      el("span", { class: "rate-text" }, `${pctText(r.result.win_rate)} · ${rangeText(r.result.interval)}`)) },
+      el("span", { class: "rate-text" }, (typeof r.result.win_rate === "number"
+        ? `${pctText(r.result.win_rate)}${r.result.interval ? ` · ${rangeText(r.result.interval)}` : ""}` : "-"))) },
     { label: "Prompts", num: true, cell: (r) => (r.result.prompts === null || r.result.prompts === undefined ? "-" : String(r.result.prompts)) },
     { label: "Agent", cell: (r) => r.runner.model || r.runner.backend || "-" },
-    { label: "Finished", cell: (r) => formatTime(r.generated_at) },
+    { label: "Finished", cell: (r) => when(r.generated_at) },
   ], rows);
 }
 
@@ -148,8 +155,8 @@ export function latestRecords(ctx, n) {
   return records.slice(0, n).map((r) => {
     const st = recordState(r);
     return el("li", {},
-      el("div", {}, verdictChip(st.kind, st.word), " ", hashLink({ view: "result", name: r.skill, id: r.id }, r.skill),
-        el("span", { class: "note" }, ` ${kindWord(r)} · ${formatTime(r.generated_at)}`)),
+      el("div", {}, verdictChip(st.kind, st.word), " ", hashLink({ view: "result", name: r.skill, id: r.id }, r.skill)),
+      el("span", { class: "sub" }, `${kindWord(r)} · `, when(r.generated_at)),
       st.why ? el("span", { class: "sub" }, st.why) : null);
   });
 }
@@ -172,13 +179,13 @@ function crumb(rec) {
 }
 
 function runLine(rec) {
-  const parts = [`Finished ${formatTime(rec.generated_at)}`];
+  const parts = [];
   if (rec.runner.model || rec.runner.backend) parts.push(`agent ${rec.runner.model || rec.runner.backend}`);
   parts.push(`k = ${rec.method.k ?? "-"}`);
   parts.push(`judge ${rec.method.judge_model || "the default model"}`);
   if (rec.runner.version) parts.push(`caliper ${rec.runner.version}`);
   parts.push(rec.method.sandbox || "sandbox not recorded");
-  return el("p", { class: "note" }, parts.join(" · "));
+  return el("p", { class: "note" }, "Finished ", when(rec.generated_at), ` · ${parts.join(" · ")}`);
 }
 
 function verdictCard(rec, sentence) {
@@ -279,17 +286,25 @@ function armsCard(rec, title, order) {
 }
 
 function promptsCard(comparison, title) {
-  const { rows, tally } = promptRows(comparison);
+  const { rows, byScore, tally } = promptRows(comparison);
   if (rows.length === 0) return null;
+  const unscored = rows.length - tally.won - tally.lost - tally.tied;
+  const summary = `${countOf(rows.length, "prompt")}, highest score first: ${tally.won} won, ${tally.tied} tied, `
+    + `${tally.lost} lost${unscored ? `, ${unscored} not scored` : ""}`;
+  const word = (r) => (r.result === "-" ? "not scored" : r.result);
   return el("section", { class: "card", "aria-labelledby": "prompts" },
     el("h2", { id: "prompts" }, title),
-    el("p", { class: "tags" }, verdictChip("helps", `${tally.won} won`), verdictChip("hurts", `${tally.lost} lost`),
-      verdictChip("none", `${tally.tied} tied`)),
-    table("Per prompt", [
-      { label: "Prompt", cell: (r) => r.label },
-      { label: "Blind score", num: true, cell: (r) => pctText(r.score) },
-      { label: "Result", cell: (r) => r.result },
-    ], rows),
+    el("p", { class: "tags" }, verdictChip("helps", `${tally.won} won`), verdictChip("none", `${tally.tied} tied`),
+      verdictChip("hurts", `${tally.lost} lost`)),
+    el("div", { class: "dots", role: "img", "aria-label": summary, data: { strip: "prompts" } },
+      byScore.map((r) => el("span", { class: ["dot", `d-${r.result === "-" ? "none" : r.result}`],
+        title: `${r.label}: ${pctText(r.score)}, ${word(r)}` }))),
+    el("details", { class: "numbers" }, el("summary", {}, "Show the numbers"),
+      table("Per prompt", [
+        { label: "Prompt", cell: (r) => r.label },
+        { label: "Blind score", num: true, cell: (r) => pctText(r.score) },
+        { label: "Result", cell: (r) => r.result },
+      ], rows)),
     el("p", { class: "note" }, "Prompts are numbered in the order of their task names; the record keeps no prompt "
       + "text or answer, so pairs cannot be shown side by side here."));
 }
