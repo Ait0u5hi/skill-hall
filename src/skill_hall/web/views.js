@@ -31,6 +31,7 @@ const ROLE_WORDS = {
   plugin: "plugin",
   shared: "shared skills folder",
   global: "global skills",
+  builtin: "built in, comes with the app",
 };
 const DEPTH_WORDS = {
   children: "in its own folders",

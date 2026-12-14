@@ -23,7 +23,7 @@ DEPTHS = ("children", "grandchildren", "nested")
 @dataclass(frozen=True)
 class FolderSpec:
     path: Path
-    role: str  # user | synced | plugin | shared | global
+    role: str  # user | synced | plugin | shared | global | builtin
     depth: str
     prefix: str | None = None  # the namespace the tool shows before the skill name, if any
     plugin: str | None = None  # the plugin's install key, for plugin folders
@@ -236,12 +236,17 @@ def _antigravity(home: Path) -> AgentTool:
         name="Antigravity",
         docs=[_doc("https://antigravity.google/docs/skills",
                    "Global skills: ~/.gemini/config/skills/<skill-folder>/ (all workspaces, shared with the Antigravity "
-                   "app).")],
-        folders=[FolderSpec(home / ".gemini" / "config" / "skills", "global", "children")],
-        winner="all",
-        duplicate_rule="The page does not say what Antigravity does with two skills of one name.",
+                   "app)."),
+              _doc("https://antigravity.google/docs/skills",
+                   "The customization guide the app installs with its built-in skills: built-in customizations are "
+                   "default skills bundled with the application; on a name conflict ~/.gemini/config/ wins over them.")],
+        folders=[FolderSpec(home / ".gemini" / "config" / "skills", "global", "children"),
+                 FolderSpec(home / ".gemini" / "antigravity" / "builtin" / "skills", "builtin", "children")],
+        winner="first",
+        duplicate_rule="Antigravity loads one copy: a skill in ~/.gemini/config/skills overrides a built-in skill of the "
+                       "same name.",
         not_read=["Plugin-provided skills (~/.gemini/config/plugins/<plugin>/skills/) are not read in this version.",
-                  "The Antigravity CLI's own folders (~/.gemini/antigravity-cli/skills/, ~/.gemini/skills/) are not read in "
-                  "this version.",
+                  "The Antigravity CLI's own folders (~/.gemini/antigravity-cli/builtin/skills/, "
+                  "~/.gemini/antigravity-cli/skills/, ~/.gemini/skills/) are not read in this version.",
                   "Workspace .agents/skills folders depend on the open workspace and are not read."],
     )
