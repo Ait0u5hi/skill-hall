@@ -326,6 +326,14 @@ An export holds the text of every skill it lists. Publishing it publishes them.
 
 - `make ci` runs the Python tests (server, bundle, sinks, contrast) and `node --test` over the
   page's pure logic (`tests/js/`).
+- The React view (`ui/`): React 19 and Vite, pinned in `ui/package-lock.json` and installed with
+  `npm ci --ignore-scripts`. `make ui` builds it into `src/skill_hall/web/next.js` and `next.css`,
+  which are committed so that the package and an install from git need no Node; `make ui-check`
+  (in CI) fails when they differ from a fresh build. The page is `next.html`, under the same policy
+  as `index.html`. Styles are plain CSS files: `style-src 'self'` blocks style elements written by
+  script. The sink search covers `ui/src/` (not the built file, whose React code holds paths used
+  only for `dangerouslySetInnerHTML`) and also refuses `dangerouslySetInnerHTML`, a ref used to set
+  markup, a URL or style, and `createPortal`; Trusted Types guards the built file at run time.
 - `make e2e` drives Chromium with Playwright against `skill-hall ui`, and against the export served
   with no headers. Its fixture home holds every kind of finding, a skill whose name, description
   and body are hostile markup, a skill named `__proto__`, a skill whose SKILL.md links outside its

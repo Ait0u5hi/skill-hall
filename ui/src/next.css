@@ -1,0 +1,5 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; }
+.top { display: flex; gap: 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid light-dark(#e5e5e5, #262626); }
+.brand { font-weight: 700; }
+main { padding: 16px; }

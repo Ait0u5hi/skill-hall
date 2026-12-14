@@ -8,7 +8,7 @@ PYTHON ?= $(firstword $(foreach p,python3.13 python3.12 python3.11,$(shell comma
 VENV := .venv
 VPY := $(VENV)/bin/python
 
-.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff clean
+.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff ui ui-check clean
 
 ci: public test test-js smoke
 	@echo "ci: every check passed"
@@ -40,6 +40,17 @@ selftest: test
 # The web view's own logic, under Node's built-in test runner (tested with Node 22). Nothing is installed.
 test-js:
 	node --test tests/js/*.test.mjs
+
+# The React web view (ui/): React and Vite, pinned in ui/package-lock.json, installed with scripts off, built into
+# src/skill_hall/web/ as next.js and next.css. The built files are committed so that the package, an sdist and an
+# install from git need no Node; ui-check (in CI) builds again and fails when they differ from the commit.
+UI_BUILT := src/skill_hall/web/next.js src/skill_hall/web/next.css
+
+ui:
+	cd ui && npm ci --ignore-scripts --no-audit --no-fund && npm run build
+
+ui-check: ui
+	test -z "$$(git status --porcelain -- $(UI_BUILT))" || { echo "ui-check: the built files differ from ui/src; run make ui and commit them" >&2; exit 1; }
 
 # The installed command answers.
 smoke: venv
@@ -124,4 +135,4 @@ $(AXE_JS):
 	tar -xzf $(AXE_TGZ) -C $(E2E_CACHE)/axe-core-$(AXE_VERSION) --strip-components=1 package/axe.min.js package/LICENSE
 
 clean:
-	rm -rf $(VENV) $(E2E_VENV) $(E2E_CACHE) build dist
+	rm -rf $(VENV) $(E2E_VENV) $(E2E_CACHE) build dist ui/node_modules

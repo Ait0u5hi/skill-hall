@@ -31,6 +31,12 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - name: make ui-check
+        # The committed React build matches ui/src, built from the locked packages with install scripts off.
+        run: make ui-check
       - name: make ci
         run: make ci PYTHON="$(command -v python3)"
       - name: make dist-check

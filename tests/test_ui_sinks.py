@@ -22,6 +22,11 @@ import unittest
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "src" / "skill_hall" / "web"
+UI_SRC = Path(__file__).resolve().parents[1] / "ui" / "src"
+# Built by Vite from ui/src (make ui): React's own code holds sinks it uses only for dangerouslySetInnerHTML, so the
+# search covers the source in ui/src instead, with the React rules below, and Trusted Types guards the built file at
+# run time (the end-to-end run checks it).
+BUILT = {"next.js"}
 ALLOW_START = "// sink-allow-start"
 ALLOW_END = "// sink-allow-end"
 
@@ -74,13 +79,36 @@ BANNED = [
     (r"\bel\s*\(\s*[\"'`](script|style|iframe|object|embed|base|meta|link|form|frame|img|svg|math|template)\b",
      "an el() call for an element that runs, loads or styles content"),
 ]
+# Our React source sets no markup and no URL from a string: no dangerouslySetInnerHTML, and no ref used to reach a
+# DOM node's markup, URL or style.
+REACT_BANNED = [
+    (r"\bdangerouslySetInnerHTML\b", "dangerouslySetInnerHTML"),
+    (r"\.\s*current\s*\.\s*(innerHTML|outerHTML|" + URL_PROPERTIES + r"|style)\b", "a ref used to set markup, a URL or style"),
+    (r"\bcreatePortal\b", "createPortal"),
+]
 COMPUTED = re.compile(r"[\w$)\]]\[[^\]]*\]\s*[-+*/%&|^?]{0,3}=(?![=>])")  # node[k] = v, node[k] += v
 
 
 def find_sinks(folder: Path) -> list[str]:
-    """Every banned use in the .js files of folder, as 'file:line: what'."""
+    """Every banned use in the .js files of folder (not the built ones), as 'file:line: what'."""
+    return find_sinks_in(sorted(p for p in folder.glob("*.js") if p.name not in BUILT))
+
+
+def find_react_sinks(folder: Path) -> list[str]:
+    """Every banned use in the .ts and .tsx files under folder: the rules above, and the React ones."""
+    files = sorted(p for p in folder.rglob("*") if p.suffix in (".ts", ".tsx"))
+    found = find_sinks_in(files)
+    for path in files:
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
+            for pattern, what in REACT_BANNED:
+                if re.search(pattern, line):
+                    found.append(f"{path.name}:{i + 1}: {what}")
+    return found
+
+
+def find_sinks_in(paths: list[Path]) -> list[str]:
     found: list[str] = []
-    for path in sorted(folder.glob("*.js")):
+    for path in paths:
         lines = path.read_text(encoding="utf-8").splitlines()
         starts = [i for i, line in enumerate(lines) if line.strip().startswith(ALLOW_START)]
         ends = [i for i, line in enumerate(lines) if line.strip().startswith(ALLOW_END)]
@@ -115,6 +143,22 @@ class Sinks(unittest.TestCase):
     def test_the_shipped_scripts_hold_no_sink(self):
         self.assertTrue(list(WEB.glob("*.js")), "no scripts found")
         self.assertEqual(find_sinks(WEB), [])
+
+    def test_the_react_source_holds_no_sink(self):
+        self.assertTrue(list(UI_SRC.rglob("*.tsx")), "no React source found")
+        self.assertEqual(find_react_sinks(UI_SRC), [])
+
+    def test_a_react_component_planted_with_a_sink_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            planted = Path(tmp) / "src"
+            shutil.copytree(UI_SRC, planted)
+            (planted / "planted.tsx").write_text(
+                "export const A = (p: {t: string}) => <p dangerouslySetInnerHTML={{ __html: p.t }} />;\n"
+                "export function B(r: {current: HTMLAnchorElement}, t: string) { r.current.href = t; }\n",
+                encoding="utf-8")
+            found = " ".join(find_react_sinks(planted))
+            self.assertIn("dangerouslySetInnerHTML", found)
+            self.assertIn("a ref used to set markup", found)
 
     def test_a_renderer_planted_to_use_innerhtml_is_caught(self):
         with tempfile.TemporaryDirectory() as tmp:
