@@ -1,0 +1,368 @@
+"""The team view: one machine runs `skill-hall ui --host` as the hub, and the others send it their usage events.
+
+Each machine gets its own key on the hub (`skill-hall hub keys add NAME`), shown once and kept on the hub only as a
+SHA-256 hash, in hub-keys.json beside the configuration file (readable by this user only). A machine sends its events
+with `skill-hall hub push`: POST /api/events with `Authorization: Bearer <key>` and a JSON body
+{"events": [...]}. The hub takes the machine's name from the key, never from the body, so one machine cannot write
+under another's name, and it writes each event again from the allowed values of its schema (skill-use/0, skill-end/0,
+skill-cost/0) with "machine" added: a field the sender adds, prompt text included, never reaches the disk. The events
+land in the hub's own usage and cost files, so the scorecard and the page count them with the hub's own.
+
+A request carrying an Origin header comes from a browser page and is refused: keys are for machines, and a page on
+another site must not be able to post with one. Revoking a key (`hub keys revoke NAME`) stops that machine at once;
+what it sent stays.
+
+On the sending machine, `skill-hall hub join URL` keeps the hub's address and the key (read from the terminal or
+standard input) in hub.json and hub-key beside the configuration file, readable by this user only. `hub push` then
+sends every event written since the last push, and remembers how far it got in the state folder.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+from .collect import PLACEHOLDERS, _MODEL_CHARS
+from .usage import (COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, _API_ERRORS, _NAME, _SOURCES, append_event, cost_dir,
+                    usage_dir)
+
+KEYS_FILE = "hub-keys.json"
+JOIN_FILE = "hub.json"
+KEY_FILE = "hub-key"
+CURSOR_FILE = "hub-push.json"
+MACHINE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,62}$")
+KEY_PREFIX = "shk_"
+KEY = re.compile(r"^shk_[0-9a-f]{64}$")
+EVENTS_BODY_LIMIT = 1024 * 1024  # bytes in one POST /api/events
+EVENTS_PER_POST = 2000
+_TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+_HEX = re.compile(r"^[0-9a-f]{1,64}$")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+_TOOL_CLASS = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+
+class HubError(Exception):
+    pass
+
+
+def _digest(key: str) -> str:
+    return hashlib.sha256(key.encode("ascii", "replace")).hexdigest()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+# ---------- Keys, on the hub ----------
+
+class Keys:
+    """The machines' keys, as SHA-256 hashes, with when each was made and last used."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.lock = threading.Lock()
+
+    def read(self) -> dict[str, dict]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        machines = data.get("machines") if isinstance(data, dict) else None
+        if not isinstance(machines, dict):
+            return {}
+        return {name: entry for name, entry in machines.items()
+                if MACHINE.match(name) and isinstance(entry, dict) and _SHA.match(str(entry.get("sha256", "")))}
+
+    def _write(self, machines: dict[str, dict]) -> None:
+        _write_private(self.path, json.dumps({"schema": "hub-keys/0", "machines": machines}, indent=2) + "\n")
+
+    def add(self, name: str) -> str:
+        """A new key for the machine (replacing any earlier one), returned once; only its hash is kept."""
+        if not MACHINE.match(name):
+            raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
+                           "with a letter or digit")
+        key = KEY_PREFIX + secrets.token_hex(32)
+        with self.lock:
+            machines = self.read()
+            machines[name] = {"sha256": _digest(key), "created": _now(), "last_push": None, "events": 0}
+            self._write(machines)
+        return key
+
+    def revoke(self, name: str) -> bool:
+        with self.lock:
+            machines = self.read()
+            if name not in machines:
+                return False
+            del machines[name]
+            self._write(machines)
+        return True
+
+    def machine_of(self, authorization: str | None) -> str | None:
+        """The machine whose key the Authorization header carries, or None."""
+        if not authorization or not authorization.startswith("Bearer "):
+            return None
+        key = authorization[len("Bearer "):].strip()
+        if not KEY.match(key):
+            return None
+        given = _digest(key)
+        found = None
+        for name, entry in self.read().items():
+            if hmac.compare_digest(given, entry["sha256"]):
+                found = name
+        return found
+
+    def note_push(self, name: str, count: int) -> None:
+        with self.lock:
+            machines = self.read()
+            if name in machines:
+                entry = machines[name]
+                entry["last_push"] = _now()
+                entry["events"] = int(entry.get("events") or 0) + count
+                self._write(machines)
+
+    def listing(self) -> list[dict]:
+        return [{"name": name, "created": e.get("created"), "last_push": e.get("last_push"),
+                 "events": e.get("events") or 0} for name, e in sorted(self.read().items())]
+
+
+def keys_file(config_file: Path) -> Path:
+    return config_file.parent / KEYS_FILE
+
+
+# ---------- Events, on the hub ----------
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10 ** 15 else None
+
+
+def _name_or_none(value: Any, placeholders: bool = False) -> str | None:
+    if isinstance(value, str) and (_NAME.match(value) or (placeholders and value in PLACEHOLDERS)):
+        return value
+    return None
+
+
+def _hex_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) and _HEX.match(value) else None
+
+
+def clean_event(given: Any, machine: str) -> dict | None:
+    """The event written again from its schema's allowed values, with the machine added; None when it is not one of
+    the three schemas or lacks a timestamp or a skill name where one is needed."""
+    if not isinstance(given, dict) or not isinstance(given.get("ts"), str) or not _TS.match(given["ts"]):
+        return None
+    schema = given.get("schema")
+    tool = _name_or_none(given.get("tool"))
+    base: dict[str, Any] = {"schema": schema, "ts": given["ts"]}
+    if schema == SCHEMA:
+        skill = _name_or_none(given.get("skill"))
+        if skill is None:
+            return None
+        event = {**base, "skill": skill,
+                 "skill_sha256": given["skill_sha256"] if isinstance(given.get("skill_sha256"), str)
+                 and _SHA.match(given["skill_sha256"]) else None,
+                 "invoked_by": given.get("invoked_by") if given.get("invoked_by") in ("model", "user") else None,
+                 "tool": tool, "session": _hex_or_none(given.get("session"))}
+        if _hex_or_none(given.get("project")):
+            event["project"] = given["project"]
+        if given.get("command_source") in _SOURCES:
+            event["command_source"] = given["command_source"]
+    elif schema == END_SCHEMA:
+        skill = _name_or_none(given.get("skill"))
+        if skill is None:
+            return None
+        failed = given.get("failed_tools")
+        failed_tools = {k: v for k, v in failed.items() if isinstance(k, str) and _TOOL_CLASS.match(k)
+                        and _int(v) is not None} if isinstance(failed, dict) else {}
+        event = {**base, "skill": skill,
+                 "started": given["started"] if isinstance(given.get("started"), str)
+                 and _TS.match(given["started"]) else None,
+                 "invoked_by": given.get("invoked_by") if given.get("invoked_by") in ("model", "user") else None,
+                 "tool": tool, "session": _hex_or_none(given.get("session")),
+                 "outcome": given.get("outcome") if given.get("outcome") in OUTCOMES else "unknown",
+                 "duration_ms": _int(given.get("duration_ms")),
+                 "tool_failures": _int(given.get("tool_failures")) or 0,
+                 "failed_tools": dict(sorted(failed_tools.items()))}
+        if _hex_or_none(given.get("project")):
+            event["project"] = given["project"]
+        if given.get("api_error") in _API_ERRORS or given.get("api_error") == "unknown":
+            event["api_error"] = given["api_error"]
+    elif schema == COST_SCHEMA:
+        model = given.get("model")
+        cost = given.get("cost_usd")
+        event = {**base, "skill": _name_or_none(given.get("skill"), placeholders=True),
+                 "plugin": _name_or_none(given.get("plugin"), placeholders=True), "tool": tool,
+                 "model": model if isinstance(model, str) and len(model) <= 100 and set(model) <= _MODEL_CHARS
+                 else None,
+                 "outcome": given.get("outcome") if given.get("outcome") in ("ok", "error") else None,
+                 "status_code": _int(given.get("status_code")), "duration_ms": _int(given.get("duration_ms")),
+                 "cost_usd": round(float(cost), 6) if isinstance(cost, (int, float)) and not isinstance(cost, bool)
+                 and 0 <= cost < 10 ** 6 else None}
+        for field in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"):
+            event[field] = _int(given.get(field))
+        event["session"] = _hex_or_none(given.get("session"))
+    else:
+        return None
+    event["machine"] = machine
+    return event
+
+
+class Hub:
+    """The hub's side of the server: who may send events, and where they go."""
+
+    def __init__(self, keys: Keys, state: Path) -> None:
+        self.keys = keys
+        self.state = state
+        self.lock = threading.Lock()
+
+    def take(self, machine: str, events: list) -> tuple[int, int]:
+        """Write the events that are well formed; (taken, dropped)."""
+        taken = dropped = 0
+        with self.lock:
+            for given in events:
+                event = clean_event(given, machine)
+                if event is None:
+                    dropped += 1
+                    continue
+                when = datetime.strptime(event["ts"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                folder = cost_dir(self.state) if event["schema"] == COST_SCHEMA else usage_dir(self.state)
+                append_event(folder, event, when)
+                taken += 1
+        self.keys.note_push(machine, taken)
+        return taken, dropped
+
+
+# ---------- Pushing, on each machine ----------
+
+def join_files(config_file: Path) -> tuple[Path, Path]:
+    return config_file.parent / JOIN_FILE, config_file.parent / KEY_FILE
+
+
+def join(config_file: Path, url: str, key: str) -> None:
+    if not re.match(r"^https?://[^\s/]+(/[^\s]*)?$", url):
+        raise HubError("the hub's address starts with http:// or https://, as `skill-hall ui --host` prints it")
+    if not KEY.match(key.strip()):
+        raise HubError("that is not a hub key: it starts with shk_ and is followed by 64 hex digits")
+    joined, key_path = join_files(config_file)
+    _write_private(key_path, key.strip() + "\n")
+    _write_private(joined, json.dumps({"schema": "hub/0", "url": url.rstrip("/") + "/"}, indent=2) + "\n")
+
+
+def joined(config_file: Path, env: dict) -> tuple[str, str]:
+    """The hub's address and this machine's key: SKILL_HALL_HUB_URL and SKILL_HALL_HUB_KEY, else the files `hub join`
+    wrote. HubError when either is missing."""
+    joined_path, key_path = join_files(config_file)
+    url = env.get("SKILL_HALL_HUB_URL", "").strip()
+    key = env.get("SKILL_HALL_HUB_KEY", "").strip()
+    if not url:
+        try:
+            url = json.loads(joined_path.read_text(encoding="utf-8")).get("url", "")
+        except (OSError, ValueError, AttributeError):
+            url = ""
+    if not key:
+        try:
+            key = key_path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            key = ""
+    if not url or not key:
+        raise HubError("this machine has not joined a hub: run `skill-hall hub join URL` with the key "
+                       "`skill-hall hub keys add NAME` printed on the hub")
+    return url.rstrip("/") + "/", key
+
+
+def _new_lines(state: Path, cursor: dict) -> Iterator[tuple[str, int, list[tuple[int, dict]]]]:
+    """For each monthly file, (its name in the cursor, the offset after its last whole line, and each new event with
+    the offset just after its line)."""
+    for folder in (usage_dir(state), cost_dir(state)):
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.jsonl")):
+            name = f"{folder.name}/{path.name}"
+            start = cursor.get(name, 0)
+            start = start if isinstance(start, int) and start >= 0 else 0
+            try:
+                with path.open("rb") as f:
+                    f.seek(start)
+                    data = f.read()
+            except OSError:
+                continue
+            end = data.rfind(b"\n") + 1
+            if end == 0:
+                continue
+            events, at = [], start
+            for line in data[:end].splitlines(keepends=True):
+                at += len(line)
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and "machine" not in event:  # never send on what another machine sent
+                    events.append((at, event))
+            yield name, start + end, events
+
+
+Sender = Callable[[str, str, bytes], tuple[int, dict]]
+
+
+def send(url: str, key: str, body: bytes) -> tuple[int, dict]:
+    request = urllib.request.Request(url + "api/events", data=body, method="POST", headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "skill-hall"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:  # noqa: S310 - an http(s) address checked at join
+            return answer.status, json.loads(answer.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read() or b"{}")
+        except ValueError:
+            return exc.code, {}
+
+
+def push(state: Path, url: str, key: str, sender: Sender = send) -> tuple[int, int]:
+    """Send every event written since the last push; (taken, dropped) as the hub counted them. The cursor moves past a
+    file's lines only once the hub took them, so a failed push is sent again next time."""
+    cursor_path = state / CURSOR_FILE
+    try:
+        cursor = json.loads(cursor_path.read_text(encoding="utf-8"))
+        cursor = cursor if isinstance(cursor, dict) else {}
+    except (OSError, ValueError):
+        cursor = {}
+    taken = dropped = 0
+
+    def keep(name: str, offset: int) -> None:
+        cursor[name] = offset
+        _write_private(cursor_path, json.dumps(cursor, indent=2) + "\n")
+
+    for name, end, events in _new_lines(state, cursor):
+        for i in range(0, len(events), EVENTS_PER_POST):
+            chunk = events[i:i + EVENTS_PER_POST]
+            status, answer = sender(url, key, json.dumps({"events": [e for _, e in chunk]}).encode("utf-8"))
+            if status != 200:
+                raise HubError(f"the hub answered {status}: {answer.get('error', 'no reason given')}")
+            taken += int(answer.get("taken") or 0)
+            dropped += int(answer.get("dropped") or 0)
+            keep(name, chunk[-1][0])
+        if cursor.get(name) != end:
+            keep(name, end)
+    return taken, dropped

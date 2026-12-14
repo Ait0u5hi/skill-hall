@@ -55,6 +55,7 @@ smoke: venv
 	$(VENV)/bin/skill-hall check --help > /dev/null
 	$(VENV)/bin/skill-hall improve propose --help > /dev/null
 	$(VENV)/bin/skill-hall improve apply --help > /dev/null
+	$(VENV)/bin/skill-hall hub --help > /dev/null
 	echo '{}' | $(VENV)/bin/skill-hall usage hook claude-code
 
 # The release files: a wheel and an sdist in dist/, built by the hash-pinned flit_core in .venv, with nothing

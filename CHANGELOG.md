@@ -24,6 +24,11 @@ change commands or file formats.
   `print` and `uninstall` go with it. It says when lingering is off, since a user service then
   waits for a sign-in. A unit of the same name started by hand with `systemd-run` is stopped
   first, so the installed one is what runs.
+- A team view: `skill-hall hub keys add NAME` gives a machine a key on the hub (a
+  `skill-hall ui --host`). There `skill-hall hub join URL` and `skill-hall hub push` (optionally
+  `--every SECONDS`) send its usage events to `POST /api/events`. The hub names each event by
+  the key's machine, keeps only the fields each event's schema allows, refuses requests from
+  browsers, and lists the machines at `GET /api/machines`.
 - `skill-hall ui` takes two actions: `POST /api/rescan` reads the skills again and serves the new
   page files, and `POST /api/evals` runs `skill-hall eval` on an existing `.eval.yaml` file under
   the home folder, with only the skill, k and model names set by the request. `GET /api/jobs`

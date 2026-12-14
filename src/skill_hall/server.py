@@ -43,6 +43,7 @@ from argon2 import PasswordHasher, Type
 from argon2.exceptions import Argon2Error, InvalidHashError
 
 from .bundle import header_policy, is_marked_folder, marked_folder, remove_marked_folder
+from .hub import EVENTS_BODY_LIMIT, EVENTS_PER_POST
 from .jobs import JobRefused
 
 LOOPBACK = "127.0.0.1"
@@ -59,7 +60,8 @@ BODY_LIMIT = 4096  # bytes in a POST body
 FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
 SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup")
 WRITE_PATHS = ("/api/rescan", "/api/evals")  # the changes the page can ask for: jobs.py
-POST_PATHS = SIGNIN_POSTS + WRITE_PATHS
+EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + (EVENTS_PATH,)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
@@ -286,6 +288,7 @@ class UiServer(ThreadingHTTPServer):
         self.setup_code = self.gate.open_setup() if self.network and self.gate.stored() is None else None
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
+        self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__((host, port), Handler)
@@ -388,6 +391,9 @@ class Handler(BaseHTTPRequestHandler):
     def _gated(self, body: bool) -> None:
         gate = self.server.gate
         path = self._path()
+        if path == EVENTS_PATH:
+            self._events(body)  # a machine's key, never a browser's cookie
+            return
         peer = self.server.peer_kind(self.client_address, self.connection.getsockname())
         own = peer == "me" and self._addressed_here() and not self._forwarded()
         stored = gate.stored()
@@ -406,7 +412,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._post(path, stored)
             return
-        if path == "/api/jobs" or JOB_PATH.match(path):
+        if path == "/api/machines":
+            self._json(200, {"machines": self.server.hub.keys.listing() if self.server.hub else []}, body=body)
+        elif path == "/api/jobs" or JOB_PATH.match(path):
             self._job_view(path, body)
         elif path == "/api/signin":
             self._json(200, {"password_set": stored is not None, "signed_in": signed}, body=body)
@@ -454,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
             session = gate.set_up(code if isinstance(code, str) else "", typed)
         self._json(200, {"signed_in": True}, cookie=session_cookie(session, secure))
 
-    def _admit(self) -> dict:
+    def _admit(self, limit: int = BODY_LIMIT) -> dict:
         """A POST is taken only as a small JSON object from the page's own origin (a page on another site cannot post
         here); its body is read whole, so the connection stays in step."""
         if self.headers.get("Transfer-Encoding"):
@@ -463,8 +471,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
             raise Refused(411, "send the body with a Content-Length") from None
-        if not 0 <= length <= BODY_LIMIT:
-            raise Refused(413, f"a body here is at most {BODY_LIMIT} bytes")
+        if not 0 <= length <= limit:
+            raise Refused(413, f"a body here is at most {limit} bytes")
         data = self.rfile.read(length)
         if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
             raise Refused(415, "send JSON (content-type: application/json)")
@@ -495,6 +503,29 @@ class Handler(BaseHTTPRequestHandler):
         except JobRefused as no:
             raise Refused(no.status, no.reason, {"job": no.job} if no.job is not None else None) from None
         self._json(202, {"job": jobs.get(job.id)})
+
+    def _events(self, body: bool) -> None:
+        """Usage events from another machine (hub.py): POST, no browser Origin, the machine's key, JSON."""
+        hub = self.server.hub
+        if hub is None:
+            self._json(404, {"error": "this skill-hall ui is not a hub: start it with --host and add a key with "
+                                      "`skill-hall hub keys add NAME`"}, body=body, close=self.command == "POST")
+            return
+        if self.command != "POST":
+            self._reply(405, "Only POST is answered here.\n", extra=(("Allow", "POST"),), body=body, close=True)
+            return
+        if self.headers.get("Origin") is not None or self.headers.get("Cookie") is not None:
+            self._admit(EVENTS_BODY_LIMIT)  # read the body whole first
+            raise Refused(403, "events come from skill-hall on another machine, not from a browser")
+        given = self._admit(EVENTS_BODY_LIMIT)
+        machine = hub.keys.machine_of(self.headers.get("Authorization"))
+        if machine is None:
+            raise Refused(401, "send this machine's hub key as Authorization: Bearer <key>")
+        events = given.get("events")
+        if not isinstance(events, list) or len(events) > EVENTS_PER_POST:
+            raise Refused(400, f"send {{\"events\": [...]}} with at most {EVENTS_PER_POST} events")
+        taken, dropped = hub.take(machine, events)
+        self._json(200, {"machine": machine, "taken": taken, "dropped": dropped})
 
     def _job_view(self, path: str, body: bool) -> None:
         jobs = self.server.jobs
