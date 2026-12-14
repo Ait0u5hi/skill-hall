@@ -202,36 +202,97 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
         r.check(shown == {k: str(v) for k, v in want.items()}, f"{label}: overview counts equal catalog.json", str(shown))
         step = p.locator("section.next").first.text_content() or ""
-        r.check("Next step" in step and "Claude Code lists beta twice" in step, f"{label}: the next-step card names the top item", step[:200])
+        r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
         r.check(p.locator("ol.attention > li").count() == len(catalog["findings"]), f"{label}: every finding is listed")
-        r.check("Runs on this machine; nothing is uploaded." in (p.locator('[data-trust="line"]').text_content() or ""),
-                f"{label}: the trust line shows")
+        r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
+                f"{label}: the shield shows in the top bar")
+        p.click("#trust")
+        pop = p.locator("#trust-pop")
+        pop.wait_for(state="visible")
+        said = pop.text_content() or ""
+        r.check("Runs on this machine; nothing is uploaded." in said and "skill-hall ui" in said and "Scanned" in said,
+                f"{label}: the shield's popover says where the page runs and how to rescan", said[:200])
+        p.wait_for_function("() => !document.querySelector('[data-password=\"line\"]').textContent.includes('checking')")
+        line = p.locator('[data-password="line"]').text_content() or ""
+        r.check(line.startswith("off") if label == "ui" else line.startswith("none"),
+                f"{label}: the popover says whether a page password is on", line)
+        r.check(pop.locator('[data-copy="button"]').count() == 1, f"{label}: the rescan command has a Copy button")
+        p.keyboard.press("Escape")
+        r.check(not pop.is_visible(), f"{label}: Esc closes the shield's popover")
+        bar = p.locator("#top .bar").bounding_box()
+        r.check(bool(bar) and bar["height"] <= 48, f"{label}: the top bar is one row at 1280 px", str(bar))
+        r.check("ago" in (p.locator("#top .controls .scanned").text_content() or "") or "just now" in (p.locator("#top .controls .scanned").text_content() or ""),
+                f"{label}: the scan time reads relative", p.locator("#top .controls .scanned").text_content() or "")
+        r.check(bool(p.locator("#top .controls .scanned").get_attribute("title")), f"{label}: the exact scan time is in its title")
+        p.locator("#top .controls a.check").click()
+        p.wait_for_function("() => document.activeElement && document.activeElement.id === 'attention'")
+        r.check("at=attention" in p.url, f"{label}: a failed check links to Needs attention, which takes focus", p.url)
+        w.go(base + "#/")
 
         p.get_by_role("link", name="Open alpha").first.click()
-        p.wait_for_selector("pre.lines > span", timeout=10000)
+        p.wait_for_selector("#skill-panel", timeout=10000)
         r.check(h1(w) == "alpha", f"{label}: a skill page opens from the list")
         r.check(not stray_words(w), f"{label}: the skill page prints no empty part", str(stray_words(w)))
+        tiles = p.locator(".tiles .tile").all_text_contents()
+        r.check(len(tiles) == (1 if label == "export" else 4) and "Size" in tiles[-1],
+                f"{label}: the skill page leads with its tiles", str(tiles))
+        r.check((p.locator('[data-state="no-measures"]').count() == 1) == (label == "export"),
+                f"{label}: a page without measures says so once")
+        tabs = [t.strip() for t in p.get_by_role("tab").all_text_contents()]
+        r.check(tabs == ["Overview", "Copies", "SKILL.md", "Evals", "Files"]
+                and p.get_by_role("tab", name="Overview").get_attribute("aria-selected") == "true",
+                f"{label}: the skill page has its five tabs, Overview chosen", str(tabs))
         headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
-        for needed in ("Size", "Measures", "One copy in full", "Front matter", "SKILL.md"):
-            r.check(needed in headings, f"{label}: the skill page has {needed}", str(headings))
-        r.check(any(h.startswith("Copies (") for h in headings) and any(h.startswith("Files (") for h in headings),
-                f"{label}: the skill page has copies and files")
+        for needed in ("Size", "Measures"):
+            r.check(needed in headings, f"{label}: the overview has {needed}", str(headings))
         measures = p.locator(".measures tbody tr")
         cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
         r.check([c[0] for c in cells] == ["Usage", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
                 and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
-        r.check(p.locator("span.badge.reference").count() == 1, f"{label}: the reference variant is marked")
-        r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
+        callout = p.locator('[data-callout="fork"]').first
+        r.check(callout.count() == 1 and callout.get_by_role("link", name="Compare the copies").count() == 1,
+                f"{label}: the fork callout links to the comparison")
+        callout.locator("summary").first.click()
+        snippet = (callout.locator('[data-snippet="known-fork"]').first.text_content() or "")
+        r.check(snippet.startswith("known_forks:\n  - path: ") and callout.locator('[data-copy="button"]').count() == 1,
+                f"{label}: Register as a known fork shows the lines to copy", snippet)
 
-        p.get_by_role("link", name="Compare with the reference").first.click()
+        p.get_by_role("tab", name="SKILL.md").click()
+        p.wait_for_selector("pre.lines > span", timeout=10000)
+        r.check(p.url.endswith("#/skill/alpha/text") and h1(w) == "alpha", f"{label}: the SKILL.md tab has its own address", p.url)
+        r.check(p.get_by_role("tab", name="SKILL.md").get_attribute("aria-selected") == "true",
+                f"{label}: the chosen tab is marked selected")
+        headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
+        r.check("Front matter" in headings and "SKILL.md" in headings, f"{label}: the SKILL.md tab", str(headings))
+        r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
+        focused = p.evaluate("() => document.activeElement && document.activeElement.getAttribute('role')")
+        r.check(focused == "tab", f"{label}: moving between tabs keeps focus on the tabs", str(focused))
+        p.keyboard.press("ArrowRight")
+        r.check(p.evaluate("() => document.activeElement.textContent") == "Evals", f"{label}: the arrow key moves along the tabs")
+        p.keyboard.press("End")
+        r.check(p.evaluate("() => document.activeElement.textContent") == "Files", f"{label}: End goes to the last tab")
+        p.keyboard.press("Enter")
+        p.wait_for_selector("#skill-panel[data-tab=files]", timeout=5000)
+        r.check(any(h.startswith("Files (") for h in p.locator("main h3").all_text_contents()), f"{label}: the Files tab")
+        p.go_back()
+        p.wait_for_selector("#skill-panel[data-tab=text]", timeout=5000)
+        r.check(p.url.endswith("/text"), f"{label}: back returns to the tab before", p.url)
+
+        p.get_by_role("tab", name="Copies").click()
+        p.wait_for_selector("#skill-panel[data-tab=copies]", timeout=5000)
+        headings = [t.strip() for t in p.locator("main h2").all_text_contents()]
+        r.check(any(h.startswith("Copies (") for h in headings), f"{label}: the Copies tab", str(headings))
+        r.check(p.locator("table.copies-table tbody tr").count() == 2 and p.locator("span.badge.reference").count() == 1
+                and p.locator("span.badge.differs").count() == 1, f"{label}: the copies table marks the reference and the copy that differs")
+        p.locator("table.copies-table").get_by_role("link", name="Compare").first.click()
         p.wait_for_selector("pre.diff > span", timeout=10000)
         r.check(h1(w) == "Differences in alpha" and "#/skill/alpha/diff/" in p.url, f"{label}: the diff opens by its hash route")
         r.check(p.locator("pre.diff span.add").count() > 0 and p.locator("pre.diff span.del").count() > 0,
                 f"{label}: the diff shows added and removed lines")
         p.go_back()
-        p.wait_for_selector("pre.lines > span", timeout=10000)
-        r.check(h1(w) == "alpha", f"{label}: back returns to the skill page")
+        p.wait_for_selector("#skill-panel[data-tab=copies]", timeout=10000)
+        r.check(h1(w) == "alpha", f"{label}: back returns to the skill page's tab")
 
         w.go(base + "#/skills")
         total = s["skills"]
@@ -267,6 +328,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         w.go(base + "#/skills")
         p.fill("#f-q", "script")
         p.get_by_role("link", name=names["hostile"], exact=True).click()
+        p.wait_for_selector("#skill-panel", timeout=10000)
+        p.get_by_role("tab", name="SKILL.md").click()
         p.wait_for_selector("pre.lines > span", timeout=10000)
         r.check(h1(w) == names["hostile"], f"{label}: the hostile name shows as text")
         lede = (p.locator("main p.lede").first.text_content() or "").strip()
@@ -304,7 +367,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check(count(w, "skills-list") == f"{len(claude)} of {len(claude)} skills shown", f"{label}: the switch narrows the skills")
         w.go(base + "#/skill/alpha")
         r.check(p.get_by_text("Claude Code loads 1 of 2 copies").count() == 1, f"{label}: the switch narrows the skill page")
-        p.get_by_role("link", name="Compare with the reference").first.click()
+        w.go(base + "#/skill/alpha/copies")
+        p.locator("table.copies-table").get_by_role("link", name="Compare").first.click()
         p.wait_for_selector("pre.diff > span", timeout=10000)
         r.check(p.locator('[data-shown="claude-code"]').count() == 1, f"{label}: the switch narrows the diff")
         w.go(base + "#/tools")
@@ -317,18 +381,24 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check(p.locator("#agent-tool").input_value() == "claude-code", f"{label}: the switch is remembered")
         p.select_option("#agent-tool", "")
 
-        # The theme button: system, light, dark, remembered.
+        # The theme control: System, Light, Dark in a popover behind the theme icon, remembered.
         themes = []
-        for _ in range(3):
+        for choice in ("light", "dark", "system"):
             p.click("#theme")
+            p.click(f'[data-theme-choice="{choice}"]')
             themes.append(p.evaluate("() => document.documentElement.dataset.theme || ''"))
-        r.check(themes == ["light", "dark", ""], f"{label}: the theme button cycles", str(themes))
+            pressed = p.locator('[data-theme-choice][aria-pressed="true"]').get_attribute("data-theme-choice")
+            r.check(pressed == choice, f"{label}: the theme control marks {choice} as chosen", str(pressed))
+            p.keyboard.press("Escape")
+        r.check(themes == ["light", "dark", ""], f"{label}: the theme control sets each theme", str(themes))
         p.click("#theme")
+        p.click('[data-theme-choice="light"]')
         p.reload()
         p.wait_for_selector("main h1")
         r.check(p.evaluate("() => document.documentElement.dataset.theme") == "light", f"{label}: the theme is remembered")
         p.click("#theme")
-        p.click("#theme")
+        p.click('[data-theme-choice="system"]')
+        p.keyboard.press("Escape")
 
         w.go(base + "#/skills")
         p.mouse.wheel(0, 4000)
@@ -386,18 +456,18 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
         w.go(base + "#/")
         r.check(p.evaluate("() => navigator.clipboard === undefined"), f"{label}: the page has no clipboard API, as over a LAN address")
         snippet = (p.locator('[data-snippet="sources"]').text_content() or "")
-        button = p.locator('[data-copy="button"]').first
+        button = p.locator('main [data-copy="button"]').first
         button.click()
         p.wait_for_function("() => window.__copies.length === 1")
         copies = p.evaluate("() => window.__copies")
         r.check(copies == [["copy", snippet]], f"{label}: Copy selects the text and copies it the legacy way", str(copies))
         r.check(button.text_content() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
-        p.wait_for_function("() => document.querySelector('[data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
+        p.wait_for_function("() => document.querySelector('main [data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
         r.check(True, f"{label}: the button reads Copy again after 2 s")
         p.evaluate("() => { window.__refuseCopy = true; window.getSelection().removeAllRanges(); }")
         button.click()
         p.wait_for_function("() => window.__copies.length === 2")
-        hint = (p.locator('[data-copy="hint"]').first.text_content() or "").strip()
+        hint = (p.locator('main [data-copy="hint"]').first.text_content() or "").strip()
         r.check(hint == "Selected. Press Ctrl+C (Cmd+C on a Mac).", f"{label}: a refused copy says what to press", hint)
         r.check(p.evaluate("() => String(window.getSelection())") == snippet, f"{label}: a refused copy leaves the text selected")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
@@ -405,8 +475,11 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new",
-          "#/settings", "#/settings/agents", "#/settings/access"]
+# ---------- One with/without result: the strip of prompt dots, the numbers behind a disclosure, the trust marks ----------
+
+RESULT_SKILL = "tidy"
+
+
 
 
 def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bool) -> None:
@@ -509,6 +582,171 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
 
 
 SIGN_IN_WORD = "e2e only " + "x" * 12
+def eval_records(home: Path) -> None:
+    """Made-up eval records in the home's state folder: helps, hurts, not loaded, no effect, and an accepted new
+    version, so the Evals list has something under each filter chip."""
+    root = home / ".local" / "state" / "skill-hall" / "eval"
+
+    def write(skill: str, stem: str, when: str, result: dict, kind: str = "with-without") -> None:
+        folder = root / skill
+        folder.mkdir(parents=True, exist_ok=True)
+        rec = {"schema": "skill-hall/eval@0", "kind": kind, "skill": skill, "generated_at": when,
+               "method": {"k": 3, "min_prompts": 20, "sandbox": "container"}, "runner": {"model": "agent-model"},
+               "arms": {}, "comparisons": {}, "result": result}
+        (folder / f"{stem}.json").write_text(json.dumps(rec), encoding="utf-8")
+
+    def ww(verdict: str, rate: float, lo: float, hi: float, reportable: bool = True) -> dict:
+        return {"verdict": verdict, "win_rate": rate, "interval": [lo, hi], "prompts": 20, "reportable": reportable}
+
+    write("alpha", "a1", "2026-12-10T10:00:00Z", ww("helps", 0.74, 0.63, 0.85))
+    write("gamma", "g1", "2026-12-09T10:00:00Z", ww("hurts", 0.40, 0.29, 0.49))
+    write("beta", "b1", "2026-12-08T10:00:00Z", ww("not loaded", 0.5, 0.4, 0.6, reportable=False))
+    write("delta", "d1", "2026-12-07T10:00:00Z", ww("no detectable effect", 0.54, 0.41, 0.67))
+    write("alpha", "a2", "2026-12-06T10:00:00Z", {"decision": "accept", "win_rate": 0.6, "interval": [0.52, 0.68],
+                                                  "prompts": 20, "reportable": True}, kind="new-version")
+
+
+def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]) -> None:
+    """The Evals list's filter chips (kept in the hash) and interval tracks, and the setup form's question cards,
+    skill picker and judge list."""
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/evals")
+        chips = [t.strip() for t in p.locator('[data-filter]').all_text_contents()]
+        r.check(chips == ["All 5", "Helps 1", "Hurts 1", "No verdict 1", "New versions 1"],
+                f"{label}: the Evals list has its filter chips, each with its count", str(chips))
+        r.check(count(w, "evals-list") == "5 of 5 results shown", f"{label}: All shows every result", count(w, "evals-list"))
+        r.check(p.locator('.mini-track[data-track="interval"]').count() == 5, f"{label}: each result has an interval track")
+        r.check(p.locator(".mini-track .half").count() == 5, f"{label}: each track has its 50% line")
+        p.click('[data-filter="hurts"]')
+        r.check(p.evaluate("() => location.hash") == "#/evals?show=hurts", f"{label}: a chip is kept in the address")
+        r.check(count(w, "evals-list") == "1 of 5 results shown", f"{label}: Hurts keeps the result that hurts")
+        r.check("gamma" in (p.locator("main table").text_content() or ""), f"{label}: the result that hurts is gamma")
+        w.go(base + "#/evals?show=new")
+        r.check(p.locator('[data-filter="new"]').get_attribute("aria-pressed") == "true"
+                and count(w, "evals-list") == "1 of 5 results shown", f"{label}: an address with a chip opens filtered")
+        w.go(base + "#/evals/new")
+        out = p.locator('[data-command="evaluate"]')
+        r.check(p.locator('fieldset.radio-cards input[type="radio"]').count() == 2
+                and p.locator("#s-q-help").is_checked(), f"{label}: the question is two radio cards, Does it help? chosen")
+        r.check(p.locator("#s-heldout").is_hidden(), f"{label}: the new-version fields wait for their question")
+        p.locator("#s-q-candidate").check()
+        r.check(p.locator("#s-heldout").is_visible() and "--candidate" in (out.text_content() or ""),
+                f"{label}: choosing the new-version card shows its fields and builds its command")
+        offered = p.evaluate("() => [...document.querySelectorAll('#s-skill-names option')].map(o => o.value)")
+        r.check(sorted(offered) == sorted(skills), f"{label}: the skill picker offers the catalog's skills",
+                f"{len(offered)} of {len(skills)}")
+        r.check(p.locator("#s-skill").get_attribute("list") == "s-skill-names", f"{label}: the skill field uses the list")
+        p.fill("#s-skill", "alpha")
+        r.check("--skill alpha" in (out.text_content() or ""), f"{label}: a picked skill goes into the command")
+        p.fill("#s-skill", "no-such-skill")
+        r.check("No skill named no-such-skill" in (p.locator("ul.warnings").text_content() or ""),
+                f"{label}: a skill the catalog lacks is named in a warning")
+        r.check(p.locator("#s-judge-pick").input_value() == "other" and "--judge-model MODEL" in (out.text_content() or ""),
+                f"{label}: the judge list starts on another model, with MODEL to fill in", out.text_content() or "")
+        p.fill("#s-judge", "judge-x")
+        r.check("--judge-model judge-x" in (out.text_content() or ""), f"{label}: a typed judge model goes in")
+        p.select_option("#s-judge-pick", "default")
+        r.check(p.locator("#s-judge").is_hidden() and "--judge-model" not in (out.text_content() or ""),
+                f"{label}: the default judge passes no --judge-model")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+def clear_filters(r: Report, browser, base: str, label: str) -> None:
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/skills?q=zzz-no-such-skill")
+        link = p.locator('[data-state="no-match"] a')
+        r.check(link.text_content() == "Clear filters", f"{label}: a search with no match offers Clear filters")
+        link.click()
+        p.wait_for_function("() => location.hash === '#/skills'")
+        p.wait_for_selector('[data-count="skills-list"]')
+        r.check(p.locator("#f-q").input_value() == "" and p.locator('[data-state="no-match"]').count() == 0,
+                f"{label}: Clear filters shows every skill again")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in Clear filters", str(w.errors))
+    finally:
+        w.close()
+
+
+def eval_home(h) -> str:
+    """A home with one skill and one recorded with/without result for it: 20 prompts (12 won, 2 tied, 6 lost), made
+    two days ago. Returns the record's id as the page names it (its file name without .json)."""
+    h.skill(ui_fixtures.TEAM, RESULT_SKILL)
+    h.link(f".claude/skills/{RESULT_SKILL}", h.home / ui_fixtures.TEAM / RESULT_SKILL)
+    h.config({"sources": [f"~/{ui_fixtures.TEAM}"]})
+    from datetime import datetime, timedelta, timezone
+    made = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    scores = [1.0] * 12 + [0.5] * 2 + [0.0] * 6
+    per = {f"task-{i:02d}": v for i, v in enumerate(scores)}
+    arm = {"attempts": 60, "activated_attempts": 57, "wall_seconds": 900.0, "activation_rate": 0.95, "success_rate": 0.8,
+           "tool_calls": 300, "tokens": {"input": 90000, "output": 12000}}
+    comparison = {"verdict": "helps", "win_rate": 0.65, "interval": [0.52, 0.77], "prompts": 20, "per_prompt": per,
+                  "swap_agreement": 0.9}
+    record = {"schema": "skill-hall/eval@0", "kind": "with-without", "skill": RESULT_SKILL, "generated_at": made,
+              "method": {"k": 3, "min_prompts": 20, "sandbox": "container", "judge": {"model": "judge-model"}},
+              "runner": {"version": "0.4.0", "backend": "claude-code", "model": "agent-model"},
+              "arms": {"with": arm, "without": {**arm, "activated_attempts": 0}},
+              "comparisons": {"vs_without": comparison}, "noise": {"win_rate": 0.5, "interval": [0.44, 0.56]},
+              "judge_check": {"pairs": 6, "canary_wins": 0, "passed": True},
+              "result": {"verdict": "helps", "win_rate": 0.65, "interval": [0.52, 0.77], "prompts": 20, "reportable": True}}
+    folder = h.home / ".local" / "state" / "skill-hall" / "eval" / RESULT_SKILL
+    folder.mkdir(parents=True)
+    (folder / "tidy-1.json").write_text(json.dumps(record), encoding="utf-8")
+    return "tidy-1"
+
+
+def result_page(r: Report, browser, base: str, label: str, record_id: str) -> None:
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/evals")
+        r.check(p.locator("table tbody tr").count() == 1, f"{label}: the evals list shows the record")
+        moment = p.locator("main time.when").first
+        when = (moment.text_content() or "").strip()
+        r.check(when == "2 days ago", f"{label}: a recent time reads relative", when)
+        r.check(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", moment.get_attribute("title") or "") is not None,
+                f"{label}: the exact UTC time is in the title", str(moment.get_attribute("title")))
+        w.go(base + f"#/result/{RESULT_SKILL}/{record_id}")
+        r.check(h1(w) == f"Does {RESULT_SKILL} help?", f"{label}: the result opens")
+        dots = p.locator('[data-strip="prompts"] > .dot')
+        classes = [dots.nth(i).get_attribute("class") for i in range(dots.count())]
+        r.check(classes == ["dot d-won"] * 12 + ["dot d-tied"] * 2 + ["dot d-lost"] * 6,
+                f"{label}: one dot a prompt, highest score first", str(classes))
+        strip = p.locator('[data-strip="prompts"]')
+        r.check(strip.get_attribute("role") == "img" and "12 won, 2 tied, 6 lost" in (strip.get_attribute("aria-label") or ""),
+                f"{label}: the strip is said in words", str(strip.get_attribute("aria-label")))
+        r.check(all((dots.nth(i).get_attribute("title") or "").startswith("P") for i in range(dots.count())),
+                f"{label}: each dot names its prompt")
+        numbers = p.locator("details.numbers")
+        r.check(numbers.count() == 1 and numbers.get_attribute("open") is None
+                and (numbers.locator("summary").text_content() or "").strip() == "Show the numbers",
+                f"{label}: the per-prompt table sits closed behind Show the numbers")
+        r.check(not numbers.locator("table").is_visible(), f"{label}: the table is hidden until opened")
+        numbers.locator("summary").click()
+        r.check(numbers.locator("table tbody tr").count() == 20, f"{label}: opened, the table lists every prompt")
+        marks = {(m.get_attribute("class") or "").split()[-1]: (m.text_content() or "").strip()
+                 for m in p.locator("ul.checks .mark").all()}
+        r.check(marks.get("m-info") == "i" and marks.get("m-ok") == "✓", f"{label}: information rows carry a neutral i", str(marks))
+        colours = p.evaluate("""() => [...document.querySelectorAll('ul.checks .mark')].map((m) =>
+          [m.className.split(' ').pop(), getComputedStyle(m).backgroundColor])""")
+        panel = p.evaluate("() => getComputedStyle(document.querySelector('.card')).backgroundColor")
+        r.check(all(bg == panel for cls, bg in colours if cls in ("m-info", "m-unchecked")),
+                f"{label}: only a pass or a fail is coloured", str(colours))
+        text = p.locator("main").text_content() or ""
+        r.check(re.search(r"\d+ (attempt|prompt)s?\b", text) is not None and "1 attempts" not in text
+                and " - win" not in text, f"{label}: counts meet their nouns", text[:300])
+        r.check(not stray_words(w), f"{label}: the result prints no empty part", str(stray_words(w)))
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/settings", "#/settings/agents",
+          "#/settings/access"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:
@@ -565,6 +803,47 @@ def header_and_focus(r: Report, browser, base: str, label: str) -> None:
                     str(w.errors[:3]))
         finally:
             w.close()
+
+
+def phone_bars(r: Report, browser, base: str, label: str) -> None:
+    """At 390 px: a one-line top bar (page title, the tool picker, search), a tab bar at the bottom with 48 px targets,
+    More holding the other views, the cockpit led by its next step, and one-line scorecard rows that open the skill."""
+    w = Watched(browser, PHONE)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        bar = p.locator("#top .bar").bounding_box()
+        r.check(bool(bar) and bar["height"] <= 48, f"{label}: the phone's top bar is one line", str(bar))
+        r.check((p.locator("#top .page-title").text_content() or "") == "Cockpit", f"{label}: the top bar names the page")
+        r.check(not p.locator("#top .top-nav").is_visible() and not p.locator("#top .controls .shield").is_visible(),
+                f"{label}: the desktop navigation and shield leave the phone's top bar")
+        tabs = p.locator("#tabbar .tab")
+        heights = [tabs.nth(i).bounding_box()["height"] for i in range(tabs.count())]
+        r.check(tabs.count() == 5 and min(heights) >= 48, f"{label}: five tabs of at least 48 px", str(heights))
+        r.check(p.locator('#tabbar a[aria-current="page"]').text_content() == "Cockpit", f"{label}: the tab bar marks the page")
+        order = p.evaluate("""() => ['section.next', 'dl.strip', 'section[aria-labelledby=helps]', 'dl.counts']
+          .map((s) => { const e = document.querySelector('main ' + s); return e ? Math.round(e.getBoundingClientRect().top) : null; })""")
+        r.check(order[0] is not None and order[1] is not None and order[0] < order[1],
+                f"{label}: on a phone the next step comes before the counts", str(order))
+        r.check(p.locator("main dl.counts").is_visible() is False and p.locator("main dl.strip").is_visible(),
+                f"{label}: on a phone three counts replace the grid")
+        p.click("#more")
+        p.locator("#more-pop").wait_for(state="visible")
+        p.locator("#more-pop").get_by_role("link", name="Sources").click()
+        p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Sources'")
+        r.check(h1(w) == "Sources" and not p.locator("#more-pop").is_visible(), f"{label}: More opens the other views and closes")
+        r.check("current" in (p.locator("#more").get_attribute("class") or ""), f"{label}: More is marked while one of its views shows")
+        p.locator("#top .i-search").click()
+        p.wait_for_function("() => document.activeElement && document.activeElement.id === 'f-q'")
+        r.check(h1(w) == "Skills", f"{label}: search opens the skills with the search box focused")
+        tab_top = p.locator("#tabbar").bounding_box()["y"]
+        p.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+        p.wait_for_timeout(200)
+        last = p.locator("main > *").last.bounding_box()
+        r.check(last["y"] + last["height"] <= tab_top + 1, f"{label}: the end of the page clears the tab bar", f"{last} {tab_top}")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the phone bars", str(w.errors[:3]))
+    finally:
+        w.close()
 
 
 def accessibility(r: Report, browser, base: str, label: str, axe: str, routes: list[str]) -> None:
@@ -676,6 +955,8 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
+                    stage(r, label, "clear filters", clear_filters, r, browser, base, label)
+                    stage(r, label, "phone bars", phone_bars, r, browser, base, label)
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
                 empty = Home(cleanups)
@@ -688,6 +969,33 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, "empty", "accessibility", accessibility, r, browser, empty_ui.url, "empty", axe, ["#/"])
                 finally:
                     empty_ui.stop()
+                results = Home(cleanups)
+                record_id = eval_home(results)
+                results_ui = UiProcess(args.skill_hall, results.home, results.root / "cache")
+                try:
+                    print("----  ui with one recorded result", flush=True)
+                    stage(r, "result", "result page", result_page, r, browser, results_ui.url, "result", record_id)
+                    stage(r, "result", "390 px", phone_width, r, browser, results_ui.url, "result",
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", f"#/skill/{RESULT_SKILL}"])
+                    stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe,
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}"])
+                finally:
+                    results_ui.stop()
+                rated = Home(cleanups)
+                ui_fixtures.build(rated)
+                eval_records(rated.home)
+                rated_ui = UiProcess(args.skill_hall, rated.home, rated.root / "cache")
+                try:
+                    with urllib.request.urlopen(rated_ui.url + "catalog.json", timeout=30) as resp:
+                        rated_names = [x["name"] for x in json.loads(resp.read().decode("utf-8"))["skills"]]
+                    print("----  ui with eval records: the Evals list and the setup form", flush=True)
+                    stage(r, "evals", "evals and setup", evals_and_setup, r, browser, rated_ui.url, "evals", rated_names)
+                    stage(r, "evals", "390 px", phone_width, r, browser, rated_ui.url, "evals",
+                          ["#/evals", "#/evals?show=hurts", "#/evals/new"])
+                    stage(r, "evals", "accessibility", accessibility, r, browser, rated_ui.url, "evals", axe,
+                          ["#/evals", "#/evals/new"])
+                finally:
+                    rated_ui.stop()
                 if args.plant is None:
                     print("----  ui --host 127.0.0.2: the sign-in page", flush=True)
                     stage(r, "sign-in", "sign in", sign_in, r, browser, args.skill_hall, h.home, h.root / "cache-signin")

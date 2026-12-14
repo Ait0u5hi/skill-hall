@@ -22,6 +22,10 @@ function cmp(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// The tabs of a skill's page, in order; each has its own address (#/skill/<name>/<tab>, overview at #/skill/<name>).
+export const SKILL_TABS = ["overview", "copies", "text", "evals", "files"];
+export const SKILL_TAB_LABELS = { overview: "Overview", copies: "Copies", text: "SKILL.md", evals: "Evals", files: "Files" };
+
 // ---------- Routes: #/, #/skills?..., #/skill/<name>, #/skill/<name>/diff/<hex>, #/tools, #/sources ----------
 
 export function emptyQuery() {
@@ -72,17 +76,26 @@ export function parseRoute(hash) {
   } catch {
     return { view: "notfound" };
   }
-  if (parts.length === 0) return { view: "overview" };
+  if (parts.length === 0) {
+    // #/?at=attention: the cockpit, scrolled to Needs attention (the top bar's failed check links there).
+    return new URLSearchParams(query).get("at") === "attention" ? { view: "overview", at: "attention" } : { view: "overview" };
+  }
   const [head, ...rest] = parts;
   if (head === "skills" && rest.length === 0) return { view: "skills", query: readQuery(new URLSearchParams(query)) };
   if (head === "skill" && rest.length === 1 && rest[0] !== "") return { view: "skill", name: rest[0] };
+  if (head === "skill" && rest.length === 2 && rest[0] !== "" && SKILL_TABS.includes(rest[1])) {
+    return rest[1] === "overview" ? { view: "skill", name: rest[0] } : { view: "skill", name: rest[0], tab: rest[1] };
+  }
   if (head === "skill" && rest.length === 3 && rest[0] !== "" && rest[1] === "diff" && /^[0-9a-f]{64}$/.test(rest[2])) {
     return { view: "diff", name: rest[0], variant: `sha256:${rest[2]}` };
   }
   if (head === "tools" && rest.length === 0) return { view: "tools" };
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
-  if (head === "evals" && rest.length === 0) return { view: "evals" };
+  if (head === "evals" && rest.length === 0) {
+    const show = new URLSearchParams(query).get("show") || "all";
+    return { view: "evals", show: EVAL_FILTER_KEYS.has(show) ? show : "all" };
+  }
   if (head === "settings" && rest.length === 0) return { view: "settings", section: SETTINGS_SECTIONS[0][0] };
   if (head === "settings" && rest.length === 1 && SETTINGS_SECTIONS.some(([key]) => key === rest[0])) {
     return { view: "settings", section: rest[0] };
@@ -105,7 +118,8 @@ export function formatRoute(route) {
       return q ? `#/skills?${q}` : "#/skills";
     }
     case "skill":
-      return `#/skill/${enc(route.name)}`;
+      return route.tab && route.tab !== "overview" && SKILL_TABS.includes(route.tab)
+        ? `#/skill/${enc(route.name)}/${route.tab}` : `#/skill/${enc(route.name)}`;
     case "diff":
       return `#/skill/${enc(route.name)}/diff/${enc(String(route.variant).replace(/^sha256:/, ""))}`;
     case "tools":
@@ -115,7 +129,8 @@ export function formatRoute(route) {
     case "scorecard":
       return "#/scorecard";
     case "evals":
-      return "#/evals";
+      return route.show && route.show !== "all" && EVAL_FILTER_KEYS.has(route.show)
+        ? `#/evals?show=${route.show}` : "#/evals";
     case "settings":
       return route.section && route.section !== SETTINGS_SECTIONS[0][0] ? `#/settings/${enc(route.section)}` : "#/settings";
     case "setup": {
@@ -127,6 +142,8 @@ export function formatRoute(route) {
     }
     case "result":
       return `#/result/${enc(route.name)}/${enc(route.id)}`;
+    case "overview":
+      return route.at === "attention" ? "#/?at=attention" : "#/";
     default:
       return "#/";
   }
@@ -215,10 +232,6 @@ export function counts(idx, toolId) {
   };
 }
 
-function timesWord(n) {
-  return n === 2 ? "twice" : `${n} times`;
-}
-
 // The options of a filter, plus the chosen value when the list does not hold it (a bookmarked address, or a tier no
 // skill of the chosen agent tool has), so the control shows what is filtering the rows.
 export function offered(options, current, note) {
@@ -226,7 +239,8 @@ export function offered(options, current, note) {
   return [...options, [current, `${current} (${note})`]];
 }
 
-// "1 file", "2 files": a count with its noun; many defaults to one + "s".
+// "1 file", "2 files": a count with its noun; many defaults to one + "s". The one helper for every count the page
+// writes next to a noun, so no sentence reads "1 attempts" or "2 copy".
 export function countOf(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -253,7 +267,7 @@ export function nextStep(idx, toolId, measures = null) {
     const tool = toolName(idx, top.agent_tool);
     return {
       finding: top,
-      title: `${tool} lists ${top.name} ${timesWord((top.listed_as || where).length)}`,
+      title: `${tool} reads ${countOf(where.length, "copy", "copies")} of ${top.name}`,
       action: `Decide which copy ${tool} should load, then remove or rename the others, or turn off the plugin that brings one in.`,
       where,
     };
@@ -429,6 +443,68 @@ export function formatTime(iso) {
   return m ? `${m[1]} ${m[2]} UTC` : String(iso || "");
 }
 
+// "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago"; past a week, the date itself. now and iso are compared
+// as instants, so the words hold in any time zone. "" when iso is not a time.
+export function relativeTime(iso, now = Date.now()) {
+  const t = Date.parse(String(iso || ""));
+  if (!Number.isFinite(t)) return "";
+  const s = Math.round((Number(now) - t) / 1000);
+  if (s < 0) return formatTime(iso);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const days = Math.floor(s / 86400);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return formatTime(iso);
+}
+
+// The address a page is served on is this machine only when its host name is a loopback name or address.
+export function isLoopbackHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+// Plain http on an address other than this machine's: the page and its password cross the network unencrypted.
+export function exposedOverHttp(loc) {
+  return Boolean(loc) && loc.protocol === "http:" && !isLoopbackHost(loc.hostname);
+}
+
+// The agent-tool picker's sub-line for one tool: its skill count, and "usage recorded" only when the local scorecard
+// counted use events from that tool. measures is null on a published site, which then says nothing about usage.
+export function toolSubline(idx, toolId, measures) {
+  const n = idx.catalog.skills.filter((s) => toolLoadsSkill(s, toolId)).length;
+  const runs = measures && measures.sources && measures.sources.by_tool ? own(measures.sources.by_tool, toolId) : undefined;
+  return typeof runs === "number" && runs > 0 ? `${countOf(n, "skill")} · usage recorded` : countOf(n, "skill");
+}
+
+// A moment for people: relative when it is recent ("just now", "5 minutes ago", "today, 1:00 AM", "yesterday,
+// 1:00 AM", "2 days ago"), else the date, in the reader's time zone; exact is the full UTC time for a title. now, the
+// locale and the time zone are arguments so the tests pin them; the page passes the browser's own.
+export function whenText(iso, now = new Date(), { locale = undefined, timeZone = undefined } = {}) {
+  const exact = formatTime(iso);
+  const at = new Date(String(iso || ""));
+  if (!iso || Number.isNaN(at.getTime())) return { text: exact || "-", exact };
+  const opts = timeZone ? { timeZone } : {};
+  const clock = new Intl.DateTimeFormat(locale, { ...opts, hour: "numeric", minute: "2-digit" }).format(at);
+  const ymd = (d) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { ...opts, year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(d).map((p) => [p.type, p.value]));
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+  };
+  const seconds = (now.getTime() - at.getTime()) / 1000;
+  const days = Math.round((ymd(now) - ymd(at)) / 86400000);
+  let text;
+  if (seconds < -60) text = new Intl.DateTimeFormat(locale, { ...opts, dateStyle: "medium", timeStyle: "short" }).format(at);
+  else if (seconds < 60) text = "just now";
+  else if (seconds < 3600) text = `${countOf(Math.floor(seconds / 60), "minute")} ago`;
+  else if (days === 0) text = `today, ${clock}`;
+  else if (days === 1) text = `yesterday, ${clock}`;
+  else if (days < 7) text = `${countOf(days, "day")} ago`;
+  else text = new Intl.DateTimeFormat(locale, { ...opts, dateStyle: "medium" }).format(at);
+  return { text, exact };
+}
+
 // ---------- Eval records (the local view only: bundle.measures.evals, made by evaluate.ui_record) ----------
 
 export const MIN_PROMPTS = 20; // ADR 0006
@@ -458,6 +534,22 @@ export function evalRecords(bundle) {
 
 export function findRecord(bundle, name, id) {
   return (evalRecords(bundle) || []).find((r) => r.skill === name && r.id === id) || null;
+}
+
+// The filter chips of the Evals list, and the records each one keeps. Helps, Hurts and No verdict are with/without
+// results by their state; New versions is every new-version test. A with/without result of no detectable effect shows
+// under All only.
+export const EVAL_FILTERS = [["all", "All"], ["helps", "Helps"], ["hurts", "Hurts"], ["noverdict", "No verdict"],
+  ["new", "New versions"]];
+const EVAL_FILTER_KEYS = new Set(EVAL_FILTERS.map(([key]) => key));
+
+export function filterRecords(records, show) {
+  const list = records || [];
+  if (show === "new") return list.filter((r) => r.kind === "new-version");
+  if (show === "helps" || show === "hurts" || show === "noverdict") {
+    return list.filter((r) => r.kind !== "new-version" && recordState(r).kind === show);
+  }
+  return list.slice();
 }
 
 // The headline of a with/without record: its verdict, or why there is none.
@@ -506,10 +598,14 @@ export function trustChecks(rec) {
   const minPrompts = rec.method.min_prompts || MIN_PROMPTS;
   if (typeof prompts === "number" && typeof k === "number") {
     add(prompts >= minPrompts && k >= MIN_K ? "ok" : "fail", "Enough data",
-      `${prompts} prompts, k = ${k} (needs ${minPrompts} and ${MIN_K})`);
+      `${countOf(prompts, "prompt")}, k = ${k} (needs ${minPrompts} and ${MIN_K})`);
   } else add("unchecked", "Enough data", "not recorded");
   const arms = Object.entries(rec.arms || {});
-  const loaded = arms.map(([arm, a]) => `${arm} ${a.activated_attempts ?? "-"} / ${a.attempts ?? "-"}`).join(" · ");
+  const loaded = arms.map(([arm, a]) => {
+    const tries = typeof a.attempts === "number";
+    if (typeof a.activated_attempts === "number" && tries) return `${arm} ${a.activated_attempts} of ${countOf(a.attempts, "attempt")}`;
+    return tries ? `${arm}: ${countOf(a.attempts, "attempt")}, loads not recorded` : `${arm} not recorded`;
+  }).join(" · ");
   if (rec.kind === "new-version") {
     const ok = arms.length > 0 && arms.every(([, a]) => (a.activated_attempts || 0) > 0);
     add(ok ? "ok" : "fail", "Both versions loaded the skill", loaded || "not recorded");
@@ -519,18 +615,19 @@ export function trustChecks(rec) {
   }
   const jc = rec.judge_check;
   if (jc && jc.passed !== null && jc.passed !== undefined) {
-    add(jc.passed ? "ok" : "fail", "Judge canaries", `preferred ${jc.canary_wins ?? "-"} of ${jc.pairs ?? "-"}`);
+    add(jc.passed ? "ok" : "fail", "Judge canaries", typeof jc.canary_wins === "number" && typeof jc.pairs === "number"
+      ? `preferred ${jc.canary_wins} of ${countOf(jc.pairs, "canary pair")}` : "passed or failed, counts not recorded");
   } else add("unchecked", "Judge canaries", "not recorded");
   if (main && typeof main.swap_agreement === "number") {
     add("info", "Swap agreement", `${Math.round(main.swap_agreement * 100)}% of pairs judged the same in both orders`);
   } else add("unchecked", "Swap agreement", "not recorded");
   const leaks = sum(arms.map(([, a]) => a.spec_leaks));
-  add(leaks === null ? "unchecked" : leaks === 0 ? "ok" : "fail", "Spec leaks", leaks === null ? "not recorded" : `${leaks} attempts`);
+  add(leaks === null ? "unchecked" : leaks === 0 ? "ok" : "fail", "Spec leaks", leaks === null ? "not recorded" : countOf(leaks, "attempt"));
   const infra = sum(arms.map(([, a]) => a.infra_errors));
   const attempts = sum(arms.map(([, a]) => a.attempts));
   const worst = Math.max(0, ...arms.map(([, a]) => share(a.infra_errors, a.attempts) || 0));
   add(infra === null ? "unchecked" : worst <= MAX_INFRA_SHARE ? "ok" : "fail", "Infrastructure errors",
-    infra === null ? "not recorded" : `${infra} of ${attempts} attempts (limit ${Math.round(MAX_INFRA_SHARE * 100)}% of an arm)`);
+    infra === null ? "not recorded" : `${infra} of ${countOf(attempts, "attempt")} (limit ${Math.round(MAX_INFRA_SHARE * 100)}% of an arm)`);
   if (main && main.sign_flip_p) {
     const p = Math.min(main.sign_flip_p[0], main.sign_flip_p[1]);
     add("info", "Sign-flip test", `one-sided p = ${p < 0.001 ? "below 0.001" : p.toFixed(3)}`);
@@ -539,7 +636,7 @@ export function trustChecks(rec) {
     add("info", "Length-controlled win rate", `${Math.round(main.length_controlled * 100)}%`);
   } else add("unchecked", "Length-controlled win rate", "not recorded");
   const noAnswer = sum(arms.map(([, a]) => a.no_answer));
-  add("info", "No answer, counted as lost", noAnswer === null ? "not recorded" : `${noAnswer} attempts`);
+  add("info", "No answer, counted as lost", noAnswer === null ? "not recorded" : countOf(noAnswer, "attempt"));
   add(rec.method.sandbox ? "info" : "unchecked", "Sandbox", rec.method.sandbox === "container"
     ? "container: the agent saw a staged copy of the task files"
     : rec.method.sandbox === "host" ? "host: the user's whole file system, with caliper's cheat check alone" : "not recorded");
@@ -560,6 +657,14 @@ export function intervalRows(rec) {
   return { rows, noise: noise ? { rate: noise.win_rate, interval: noise.interval } : null };
 }
 
+// Where an interval and its point fall on a track of n cells (each 100/n points wide): the first and last cell of
+// the interval and the cell of the point; -1 for a value no run recorded, so nothing is drawn for it.
+export function trackCells(interval, rate, n = 50) {
+  const cell = (x) => Math.min(n - 1, Math.max(0, Math.floor(x * n)));
+  const ok = Array.isArray(interval) && interval.length === 2 && interval.every((x) => typeof x === "number");
+  return { lo: ok ? cell(interval[0]) : -1, hi: ok ? cell(interval[1]) : -1, at: typeof rate === "number" ? cell(rate) : -1 };
+}
+
 export function pctText(x) {
   return typeof x === "number" ? `${Math.round(x * 100)}%` : "-";
 }
@@ -578,7 +683,10 @@ export function promptRows(comparison) {
   rows.sort((a, b) => Number(a.label.slice(1)) - Number(b.label.slice(1)));
   const tally = new Map([["won", 0], ["lost", 0], ["tied", 0]]);
   for (const r of rows) if (tally.has(r.result)) tally.set(r.result, tally.get(r.result) + 1);
-  return { rows, tally: Object.fromEntries(tally) };
+  // The strip of dots: the highest score first, a prompt with no score last; ties keep the prompt order.
+  const score = (r) => (typeof r.score === "number" ? r.score : -1);
+  const byScore = rows.slice().sort((a, b) => score(b) - score(a));
+  return { rows, byScore, tally: Object.fromEntries(tally) };
 }
 
 // The new-version gate's own checks, beyond those every result has.
@@ -595,16 +703,22 @@ export function gateChecks(rec) {
       `${pts(pr.change)} points${low} (needs a lower bound above -${Math.round((pr.margin ?? 0.1) * 100)}): ${pr.status}`);
   } else add("unchecked", "Pass rate change", "caliper graded too few tasks (give tasks expect:)");
   const c = rec.comparisons.candidate_vs_current;
-  if (c) add("info", "Judge gain", `${pctText(c.win_rate)}, ${rangeText(c.interval)}: ${c.verdict || "-"}`);
+  if (c) add("info", "Judge gain", helpNumbers(c) + (c.verdict ? `: ${c.verdict}` : ": no verdict recorded"));
   const cost = rec.cost || {};
   const ratio = (x) => (typeof x === "number" ? `${x.toFixed(2)}x` : "-");
   add(cost.flag ? "fail" : "info", "Cost against the version in use", `tokens ${ratio(cost.tokens_ratio)}, time ${ratio(cost.wall_ratio)} (flagged above 2x)`);
   const held = rec.held_out || {};
   add(held.ran ? (held.passed ? "ok" : "fail") : "info", "Held-out spec", held.ran
     ? `${held.passed ? "passed" : "failed"}, use ${held.use} of ${held.budget}`
-    : `not run${typeof rec.try === "number" ? `; try ${rec.try} of ${rec.method.max_dev_tries ?? 3} on this spec` : ""}`);
+    : `not run${typeof rec.try === "number" ? `; ${tryText(rec.try, rec.method.max_dev_tries ?? 3)}` : ""}`);
   if (rec.candidate_folder) add("info", "Candidate folder", `sha256 ${rec.candidate_folder}...`);
   return checks;
+}
+
+// The try count on one spec, against its limit of development tries: past the limit, only held-out prompts can
+// confirm the result.
+export function tryText(n, limit) {
+  return n > limit ? `try ${n}, past the limit of ${limit}: confirm on held-out prompts` : `try ${n} of ${limit} on this spec`;
 }
 
 // A word for a shell: left as it is when it holds only safe characters, else in single quotes.
@@ -622,7 +736,8 @@ export function evalCommand(form, command) {
   if (f.skill) words.push("--skill", f.skill);
   const k = Number.parseInt(f.k, 10);
   if (Number.isFinite(k) && k !== 3) words.push("--k", String(k));
-  if (f.judge) words.push("--judge-model", f.judge);
+  const judge = judgeOf(f);
+  if (judge) words.push("--judge-model", judge);
   if (f.candidate) {
     words.push("--candidate", f.candidateMd || "SKILL.md");
     if (f.heldOut) words.push("--held-out", f.heldOut);
@@ -631,12 +746,43 @@ export function evalCommand(form, command) {
   return words.map((w, i) => (i < lead.length ? w : shellWord(w))).join(" ");
 }
 
-// What the setup form warns about before a run: settings whose result could not be reported.
-export function setupWarnings(form) {
+// The judge choices of the setup form. "other" (the one chosen first) asks for a model id typed beside it; sonnet, opus
+// and haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes no
+// --judge-model, so the judge runs on Claude Code's default model, which may be the agent's own.
+export const JUDGE_CHOICES = [
+  ["other", "A model other than the agent's (name it)"],
+  ["sonnet", "sonnet (Claude Code alias)"],
+  ["opus", "opus (Claude Code alias)"],
+  ["haiku", "haiku (Claude Code alias)"],
+  ["default", "Claude Code's default (no --judge-model)"],
+];
+export const JUDGE_PLACEHOLDER = "MODEL";
+
+// The --judge-model value a form gives: the typed model id for "other" (MODEL until one is typed, so the command
+// never looks complete when it is not), the alias, or none for "default". A form with no judgePick (older callers)
+// gives its judge as it is.
+export function judgeOf(form) {
+  const f = form || {};
+  if (f.judgePick === undefined) return f.judge || "";
+  if (f.judgePick === "default") return "";
+  if (f.judgePick === "other") return f.judge || JUDGE_PLACEHOLDER;
+  return JUDGE_CHOICES.some(([key]) => key === f.judgePick) ? f.judgePick : "";
+}
+
+// What the setup form warns about before a run: settings whose result could not be reported. known, when given, is
+// the catalog's skill names: a skill not among them is named in a warning (the form still builds the command).
+export function setupWarnings(form, known = null) {
   const out = [];
   const k = Number.parseInt(form.k, 10);
   if (!Number.isFinite(k) || k < MIN_K) out.push(`k under ${MIN_K}: the result will not be reportable (ADR 0006).`);
-  if (!form.judge) out.push("No judge model named: give one other than the agent's, so the judge does not grade its own model.");
+  if (form.judgePick === "other" && !form.judge) {
+    out.push(`Name the judge model: ${JUDGE_PLACEHOLDER} in the command is a placeholder for a model other than the agent's.`);
+  } else if (!judgeOf(form)) {
+    out.push("No judge model named: give one other than the agent's, so the judge does not grade its own model.");
+  }
+  if (form.skill && Array.isArray(known) && !known.includes(form.skill)) {
+    out.push(`No skill named ${form.skill} in this catalog: check the name, or the spec's own skill list.`);
+  }
   if (!form.container) out.push("No container: the agent can reach your whole home folder, and only caliper's cheat check guards the spec.");
   if (!form.spec) out.push("No spec named: write the path of the caliper spec file.");
   return out;
@@ -670,11 +816,17 @@ export function helpState(cell) {
   return { kind, word: HELP_WORDS[kind] };
 }
 
-// The numbers behind the chip on one line: "40% win · 29 to 51% · 20 prompts". A value no run recorded is "-".
+// The numbers behind the chip on one line: "40% win · 29 to 51% · 20 prompts". A value no run recorded is left out
+// and said in words ("no win rate"), never written as a bare "-" inside the sentence; nothing at all reads
+// "no numbers recorded".
 export function helpNumbers(cell) {
   if (!cell) return "";
-  const n = typeof cell.prompts === "number" ? countOf(cell.prompts, "prompt") : "- prompts";
-  return `${pctText(cell.win_rate)} win · ${rangeText(cell.interval)} · ${n}`;
+  const rate = typeof cell.win_rate === "number";
+  const span = Array.isArray(cell.interval) && cell.interval.length === 2;
+  const n = typeof cell.prompts === "number";
+  if (!rate && !span && !n) return "no numbers recorded";
+  return [rate ? `${pctText(cell.win_rate)} win` : "no win rate", span ? rangeText(cell.interval) : null,
+    n ? countOf(cell.prompts, "prompt") : "prompts not recorded"].filter(Boolean).join(" · ");
 }
 
 export const SCORE_FILTERS = [["all", "All"], ["hurts", "Hurts"], ["untested", "No test"]];
@@ -840,4 +992,63 @@ export function configCommand(key, value) {
   if (!CONFIG_CLI_KEYS.has(key)) return null;
   return value === null || value === undefined || value === ""
     ? `skill-hall config unset ${key}` : `skill-hall config set ${key} ${shellWord(value)}`;
+}
+
+// ---------- One skill's page ----------
+
+// The four numbers at the top of a skill's page. measures is the local scorecard, or null on a published site (which
+// then shows Size alone, with one note that use, cost and results are measured on the machine itself). A value no
+// run recorded is "-", never 0: runs are "-" when no usage event was read at all.
+export function skillTiles(measures, name, reference) {
+  const size = reference
+    ? { key: "size", label: "Size", value: reference.not_counted ? "-" : `~${reference.body_tokens_estimate} tokens`,
+      sub: reference.not_counted ? "not counted: a link out of the skill's folder" : `body, an estimate; ${countOf(reference.files, "file")}` }
+    : { key: "size", label: "Size", value: "-", sub: "no copy to measure" };
+  if (!measures) return { tiles: [size], measured: false };
+  const row = own(measures.skills, name) || null;
+  const help = helpState(row ? row.with_without : null);
+  const ww = row ? row.with_without : null;
+  const usage = measures.sources && typeof measures.sources.usage_events === "number" ? measures.sources.usage_events : null;
+  const runs = row && typeof row.runs === "number" && usage !== 0 ? row.runs : null;
+  const cost = row && typeof row.cost_usd === "number" ? row.cost_usd : null;
+  return {
+    measured: true,
+    tiles: [
+      { key: "help", label: "Does it help?", kind: help.kind, word: help.word,
+        value: ww ? pctText(ww.win_rate) : "-", sub: ww ? `${rangeText(ww.interval)} · ${typeof ww.prompts === "number" ? countOf(ww.prompts, "prompt") : "- prompts"}` : "no with/without test yet" },
+      { key: "runs", label: `Runs, ${measures.days} days`, value: runs === null ? "-" : String(runs),
+        sub: runs === null ? "no usage recorded" : row.last_used ? `last ${formatTime(row.last_used)}` : "not used" },
+      { key: "cost", label: "Cost", value: moneyText(cost),
+        sub: cost === null ? "not measured" : `${moneyText(row.cost_per_run_usd)} a run, ${measures.days} days` },
+      size,
+    ],
+  };
+}
+
+export function moneyText(x) {
+  if (typeof x !== "number") return "-";
+  return "$" + (x >= 0.01 || x === 0 ? x.toFixed(2) : x.toFixed(4));
+}
+
+// The sentence for a skill that makes answers worse: from the per-prompt tally of its latest with/without record when
+// there is one ("in 13 of 20 prompts"), else from the win rate of its scorecard cell.
+export function hurtSentence(cell, record) {
+  const rows = record ? promptRows(record.comparisons && record.comparisons.vs_without) : null;
+  if (rows && rows.rows.length) {
+    return `Answers were worse with this skill in ${rows.tally.lost} of ${countOf(rows.rows.length, "prompt")}: `
+      + `the blind judge preferred the answer without it (${helpNumbers(cell)}).`;
+  }
+  return `Answers were worse with this skill: the blind judge preferred the answer without it (${helpNumbers(cell)}).`;
+}
+
+// Everything to act on for one skill, the worst first: a loaded skill that hurts, then its catalog findings ranked.
+export function skillActions(idx, toolId, measures, name) {
+  return [...hurtingSkills(idx, toolId, measures).filter((f) => f.name === name),
+    ...rankFindings(findingsFor(idx, toolId).filter((f) => f.name === name))];
+}
+
+// The lines to add to the configuration to register one copy as a known fork; the page cannot write the file.
+export function knownForkSnippet(path) {
+  const p = /^[~/A-Za-z0-9._@+-][A-Za-z0-9._@+/~-]*$/.test(String(path)) ? String(path) : JSON.stringify(String(path));
+  return `known_forks:\n  - path: ${p}\n    reason: why this copy is meant to differ`;
 }

@@ -1,6 +1,7 @@
 """`skill-hall scorecard`: one row per catalogued skill, joining usage events, cost events and the catalog.
 
-Usage comes from skill-use/0 events (usage.py), cost from skill-cost/0 events (collect.py). A value nobody measured is
+Usage comes from skill-use/0 events (usage.py), wall time, how each run ended and failed tool calls from skill-end/0
+events (usage.py), cost from skill-cost/0 events (collect.py). A value nobody measured is
 null in scorecard.json and "-" in the tables, never zero: a skill with no cost events has no cost, not a free one.
 The with/without column is the latest `skill-hall eval` result for the skill (evaluate.py, ADR 0006), whenever it ran;
 lint and scan are not measured yet and say so.
@@ -12,6 +13,7 @@ but not listed, as ADR 0005 says.
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -21,13 +23,14 @@ from typing import Iterable
 from . import __version__
 from .evaluate import all_records, cell_text, latest_records, records_for, ui_record, version_cell
 from .output import _cell
-from .usage import COST_SCHEMA, SCHEMA, cost_dir, iso, read_events, usage_dir, within
+from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, cost_dir, iso, read_events, usage_dir, within
 
 SCORECARD_SCHEMA = "skill-hall/scorecard@0"
 NOT_MEASURED = ("lint", "scan")
 NO_SKILL = "(no skill active)"
 REDACTED = "(name withheld by the agent tool)"
 UNCATALOGUED = "(skills not in the catalog)"
+NO_ENDS = " Neither is measured yet: add the end hooks from `skill-hall usage install claude-code`."
 
 
 def _match(name: object, known: set[str]) -> str | None:
@@ -70,8 +73,49 @@ def _add_cost(acc: dict, event: dict) -> None:
             acc[out] += value
 
 
+def _percentile(values: list[int], q: float) -> int:
+    """The nearest-rank percentile of a non-empty list."""
+    ordered = sorted(values)
+    return ordered[min(len(ordered), max(1, math.ceil(q * len(ordered)))) - 1]
+
+
+def _blank_ends() -> dict:
+    return {"ended": 0, "durations": [], "outcomes": {k: 0 for k in OUTCOMES}, "tool_failures": 0,
+            "runs_with_tool_failures": 0, "failed_tools": {}}
+
+
+def _add_end(acc: dict, event: dict) -> None:
+    acc["ended"] += 1
+    outcome = event.get("outcome")
+    acc["outcomes"][outcome if outcome in OUTCOMES else "unknown"] += 1
+    ms = event.get("duration_ms")
+    if isinstance(ms, int) and not isinstance(ms, bool) and ms >= 0:
+        acc["durations"].append(ms)
+    n = event.get("tool_failures")
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        acc["tool_failures"] += n
+        acc["runs_with_tool_failures"] += 1
+    tools = event.get("failed_tools")
+    if isinstance(tools, dict):
+        for tool, count in tools.items():
+            if isinstance(tool, str) and isinstance(count, int) and not isinstance(count, bool) and count > 0:
+                acc["failed_tools"][tool] = acc["failed_tools"].get(tool, 0) + count
+
+
+def _ends_out(acc: dict) -> dict | None:
+    if not acc["ended"]:
+        return None
+    d = acc["durations"]
+    return {"ended": acc["ended"], "timed": len(d),
+            "median_ms": _percentile(d, 0.5) if d else None, "p90_ms": _percentile(d, 0.9) if d else None,
+            "outcomes": acc["outcomes"], "tool_failures": acc["tool_failures"],
+            "runs_with_tool_failures": acc["runs_with_tool_failures"],
+            "failed_tools": dict(sorted(acc["failed_tools"].items()))}
+
+
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
-                    now: datetime | None = None, evals: dict[str, dict | None] | None = None) -> dict:
+                    now: datetime | None = None, evals: dict[str, dict | None] | None = None,
+                    ends: Iterable[dict] = ()) -> dict:
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     since = now - timedelta(days=days)
     known = {s["name"] for s in catalog["skills"]}
@@ -81,12 +125,16 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
             "name": skill["name"], "agent_tools": skill["agent_tools"], "variants": len(skill["variants"]),
             "runs": 0, "invoked_by": {"model": 0, "user": 0}, "sessions": set(), "projects": set(),
             "weeks_used": set(), "first_used": None, "last_used": None, "versions_seen": set(),
-            "cost": _blank_cost(),
+            "cost": _blank_cost(), "ends": _blank_ends(),
         }
     other_names = 0
     uses_total = 0
+    tool_ids = {t["id"] for t in catalog.get("agent_tools", [])}
+    by_tool = {t: 0 for t in sorted(tool_ids)}
     for event in within(uses, since):
         uses_total += 1
+        if event.get("tool") in tool_ids:
+            by_tool[event["tool"]] += 1
         name = _match(event.get("skill"), known)
         if name is None:
             other_names += 1
@@ -102,6 +150,13 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         row["weeks_used"].add(_week(ts))
         row["first_used"] = min(filter(None, (row["first_used"], ts)))
         row["last_used"] = max(filter(None, (row["last_used"], ts)))
+
+    ends_total = 0
+    for event in within(ends, since):
+        ends_total += 1
+        name = _match(event.get("skill"), known)
+        if name is not None:
+            _add_end(rows[name]["ends"], event)
 
     outside = {NO_SKILL: _blank_cost(), REDACTED: _blank_cost(), UNCATALOGUED: _blank_cost()}
     costs_total = 0
@@ -138,6 +193,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
             "cost": {**cost, "cost_usd": round(total, 6) if total is not None else None,
                      "cost_per_run_usd": round(total / row["runs"], 6) if total is not None and row["runs"] else None,
                      } if measured else None,
+            "ends": _ends_out(row["ends"]),
             **{k: None for k in NOT_MEASURED},
             "with_without": (evals or {}).get(row["name"]),
         })
@@ -147,7 +203,8 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         "tool": {"name": "skill-hall", "version": __version__},
         "generated_at": iso(now),
         "window": {"days": days, "since": iso(since), "until": iso(now)},
-        "sources": {"usage_events": uses_total, "cost_events": costs_total, "other_names": other_names},
+        "sources": {"usage_events": uses_total, "end_events": ends_total, "cost_events": costs_total,
+                    "other_names": other_names, "by_tool": by_tool},
         "skills": out_rows,
         "outside_skills": {k: (v if v["requests"] + v["errors"] else None) for k, v in outside.items()},
         "summary": {
@@ -162,7 +219,8 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
 
 def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | None = None) -> dict:
     return build_scorecard(catalog, read_events(usage_dir(state), SCHEMA), read_events(cost_dir(state), COST_SCHEMA),
-                           days, now, records_for((s["name"] for s in catalog["skills"]), state))
+                           days, now, records_for((s["name"] for s in catalog["skills"]), state),
+                           read_events(usage_dir(state), END_SCHEMA))
 
 
 UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
@@ -207,6 +265,19 @@ def _tokens(cost: dict | None) -> str:
            f"{cost['output_tokens']:,} out"
 
 
+def _seconds(ms: int | None) -> str:
+    if ms is None:
+        return "-"
+    return f"{ms / 1000:.1f} s" if ms < 10_000 else f"{round(ms / 1000):,} s"
+
+
+def _ended_badly(ends: dict | None) -> str:
+    if ends is None:
+        return "-"
+    o = ends["outcomes"]
+    return f"{o['interrupted']} / {o['api-error']}"
+
+
 def render_markdown(card: dict) -> str:
     w = card["window"]
     s = card["summary"]
@@ -220,27 +291,34 @@ def render_markdown(card: dict) -> str:
         "## Summary",
         "",
         f"- Skills in the catalog: {s['skills']} (used {s['used']}, unused {s['unused']})",
-        f"- Skill runs: {s['runs']}; events read: {src['usage_events']} usage, {src['cost_events']} cost"
+        f"- Skill runs: {s['runs']}; events read: {src['usage_events']} usage, {src.get('end_events', 0)} end, "
+        f"{src['cost_events']} cost"
         f"{'' if src['cost_events'] else ' (cost not measured: see `skill-hall usage collect`)'}",
         f"- Names that are not catalogued skills (custom commands, skills from elsewhere): {src['other_names']} runs",
         f"- With/without (`skill-hall eval`, latest result whenever it ran): {s['evaluated']} of {s['skills']} skills"
         f"{'' if s['evaluated'] else ' (run `skill-hall eval SPEC`)'}",
+        "- Time is wall time from the skill's start to the end of its turn (or the next skill), people's waits "
+        "included. Failed tools counts tool calls that failed while the skill was active."
+        f"{'' if src.get('end_events') else NO_ENDS}",
         "- Lint and scan: not measured yet",
         "",
         "## Skills",
         "",
         "| Skill | Runs | Agent / typed | Sessions | Projects | Weeks used | Last used | Cost | Cost per run | Tokens | "
-        "Model time | API errors | With/without |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "Model time | API errors | Median time | Failed tools (runs) | Interrupted / API error | With/without |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in card["skills"]:
         c = r["cost"]
+        e = r.get("ends")
         lines.append(
             f"| {_cell(r['name'])} | {r['runs']} | {r['invoked_by']['model']} / {r['invoked_by']['user']} | "
             f"{r['sessions']} | {r['projects']} | {r['weeks_used']} | {_cell(r['last_used'] or '-')} | "
             f"{_money(c['cost_usd']) if c else '-'} | {_money(c['cost_per_run_usd']) if c else '-'} | {_tokens(c)} | "
             f"{(str(round(c['model_time_ms'] / 1000)) + ' s') if c else '-'} | {_int(c['errors']) if c else '-'} | "
-            f"{_cell(cell_text(r['with_without']))} |")
+            f"{_seconds(e['median_ms']) if e else '-'} | "
+            f"{(str(e['tool_failures']) + ' (' + str(e['runs_with_tool_failures']) + ')') if e else '-'} | "
+            f"{_ended_badly(e)} | {_cell(cell_text(r['with_without']))} |")
     lines += ["", "## Spend outside catalogued skills", "", "| | Requests | Cost | Tokens |", "|---|---|---|---|"]
     for name, c in card["outside_skills"].items():
         lines.append(f"| {_cell(name)} | {_int(c['requests']) if c else '-'} | {_money(c['cost_usd']) if c else '-'} | "

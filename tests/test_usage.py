@@ -11,6 +11,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -22,8 +23,11 @@ from pathlib import Path
 from catalog_fixtures import Home, clean_env
 
 from skill_hall.collect import Collector, cost_events
+from skill_hall.usage import hook_command
 
 EVENT_KEYS = {"schema", "ts", "skill", "skill_sha256", "invoked_by", "tool", "session", "project", "command_source"}
+END_KEYS = {"schema", "ts", "skill", "started", "invoked_by", "tool", "session", "project", "outcome", "duration_ms",
+            "tool_failures", "failed_tools", "api_error"}
 
 
 def state_files(home: Path) -> list[Path]:
@@ -104,7 +108,7 @@ class Hook(unittest.TestCase):
         for sub, session in ((repo, "a"), (repo / "sub", "a"), (repo, "b")):
             self.hook({**self.common(sub), "session_id": session, "hook_event_name": "PreToolUse",
                        "tool_name": "Skill", "tool_input": {"skill": "alpha"}})
-        a1, a2, b = events(self.h.home)
+        a1, a2, b = [e for e in events(self.h.home) if e["schema"] == "skill-use/0"]
         self.assertEqual(a1["session"], a2["session"])
         self.assertNotEqual(a1["session"], b["session"])
         self.assertEqual(a1["project"], a2["project"])
@@ -146,12 +150,83 @@ class Hook(unittest.TestCase):
         self.hook({**self.common(self.h.home), "hook_event_name": "PreToolUse", "tool_name": "Skill",
                    "tool_input": {"skill": "alpha"}})
 
+    def start(self, cwd: Path, skill: str = "alpha", prompt: str = "p1", **extra) -> None:
+        self.hook({**self.common(cwd), "prompt_id": f"{prompt}-{self.canary}", "hook_event_name": "PreToolUse",
+                   "tool_name": "Skill", "tool_input": {"skill": skill}, **extra})
+
+    def turn(self, cwd: Path, event: str, prompt: str = "p1", **extra) -> None:
+        self.hook({**self.common(cwd), "prompt_id": f"{prompt}-{self.canary}", "hook_event_name": event, **extra})
+
+    def ends(self) -> list[dict]:
+        return [e for e in events(self.h.home) if e["schema"] == "skill-end/0"]
+
+    def test_end_of_turn_gives_time_outcome_and_failed_tools_without_their_text(self):
+        repo = self.project()
+        self.start(repo)
+        for tool in ("Bash", "Bash", f"mcp__private-{self.canary}__tool", f"Secret{self.canary}"):
+            self.turn(repo, "PostToolUseFailure", tool_name=tool, tool_input={"command": self.canary},
+                      error=f"Exit code 1\n{self.canary}", duration_ms=5)
+        self.turn(repo, "PostToolUseFailure", tool_name="Bash", is_interrupt=True, error=self.canary)
+        self.turn(repo, "Stop", last_assistant_message=self.canary)
+        [start] = [e for e in events(self.h.home) if e["schema"] == "skill-use/0"]
+        [end] = self.ends()
+        self.assertLessEqual(set(end), END_KEYS)
+        self.assertEqual((end["skill"], end["outcome"], end["invoked_by"]), ("alpha", "done", "model"))
+        self.assertEqual(end["session"], start["session"])
+        self.assertEqual(end["project"], start["project"])
+        self.assertEqual(end["started"], start["ts"])
+        self.assertIsInstance(end["duration_ms"], int)
+        self.assertGreaterEqual(end["duration_ms"], 0)
+        self.assertEqual(end["tool_failures"], 4, "an interrupt is not a failure")
+        self.assertEqual(end["failed_tools"], {"Bash": 2, "mcp": 1, "other": 1})
+        self.turn(repo, "Stop")
+        self.assertEqual(len(self.ends()), 1, "one end per start")
+        self.assertEqual(list((self.h.home / ".local/state/skill-hall/open").iterdir()), [])
+        self.assert_no_canary()
+
+    def test_each_way_a_turn_ends(self):
+        for event, extra, outcome in (("StopFailure", {"error": "rate_limit"}, "api-error"),
+                                      ("Interrupt", {"source": "user"}, "interrupted"),
+                                      ("SessionEnd", {"reason": "exit"}, "session-ended")):
+            self.start(self.h.home, prompt=event)
+            self.turn(self.h.home, event, prompt=event, **extra)
+            self.assertEqual(self.ends()[-1]["outcome"], outcome)
+        self.assertEqual(self.ends()[0]["api_error"], "rate_limit")
+        self.start(self.h.home, prompt="odd")
+        self.turn(self.h.home, "StopFailure", prompt="odd", error=self.canary)
+        self.assertEqual(self.ends()[-1]["api_error"], "unknown")
+        self.assert_no_canary()
+
+    def test_next_skill_and_a_late_stop_from_the_last_turn(self):
+        self.start(self.h.home, "alpha", prompt="p1")
+        self.start(self.h.home, "beta", prompt="p1")
+        self.assertEqual([(e["skill"], e["outcome"]) for e in self.ends()], [("alpha", "next-skill")])
+        self.start(self.h.home, "gamma", prompt="p2")  # p1's Stop runs in the background and has not come yet
+        self.assertEqual(self.ends()[-1]["skill"], "beta")
+        self.assertEqual(self.ends()[-1]["outcome"], "unknown")
+        self.assertIsNone(self.ends()[-1]["duration_ms"])
+        self.turn(self.h.home, "Stop", prompt="p1")  # the late Stop must not end gamma
+        self.assertEqual(len(self.ends()), 2)
+        self.turn(self.h.home, "Stop", prompt="p2")
+        self.assertEqual((self.ends()[-1]["skill"], self.ends()[-1]["outcome"]), ("gamma", "done"))
+
+    def test_turn_ends_without_an_open_skill_write_nothing(self):
+        for event in ("Stop", "StopFailure", "Interrupt", "SessionEnd", "PostToolUseFailure"):
+            self.turn(self.h.home, event, tool_name="Bash")
+        self.assertEqual(events(self.h.home), [])
+
     def test_install_prints_a_hooks_block_and_changes_nothing(self):
         done = self.h.run("usage", "install", "claude-code")
         self.assertEqual(done.returncode, 0, done.stderr)
         block = json.loads(done.stdout[done.stdout.index("{"):done.stdout.rindex("}") + 1])
         self.assertEqual(block["hooks"]["PreToolUse"][0]["matcher"], "Skill")
         self.assertIn("UserPromptExpansion", block["hooks"])
+        for event in ("PostToolUseFailure", "Stop", "StopFailure", "Interrupt", "SessionEnd"):
+            self.assertTrue(block["hooks"][event][0]["hooks"][0]["async"], event)
+        commands = {h["command"] for entries in block["hooks"].values() for e in entries for h in e["hooks"]}
+        [command] = commands
+        self.assertFalse(command.startswith("skill-hall "), "never the bare name: it fails off PATH")
+        self.assertTrue(command.endswith(" usage hook claude-code"))
         self.assertFalse((self.h.home / ".claude").exists())
         self.assertEqual(self.h.run("usage", "install", "zed").returncode, 2)
         self.assertEqual(self.h.run("usage").returncode, 2)
@@ -174,6 +249,21 @@ def otlp(records: list[dict], resource: dict | None = None) -> dict:
                               "scopeLogs": [{"logRecords": [
                                   {"timeUnixNano": "1796000000000000000", "body": {"stringValue": r.pop("_body")},
                                    "attributes": attrs(r)} for r in records]}]}]}
+
+
+class HookCommand(unittest.TestCase):
+    def test_the_running_script_by_full_path_or_python_dash_m(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            script = home / "src" / "my clone" / ".venv" / "bin" / "skill-hall"
+            script.parent.mkdir(parents=True)
+            script.write_text("")
+            self.assertEqual(hook_command(str(script), "/usr/bin/python3", home),
+                             '"$HOME"/\'src/my clone/.venv/bin/skill-hall\'')
+            self.assertEqual(hook_command(str(script), "/usr/bin/python3", Path(tmp) / "other"), f"'{script}'")
+            self.assertEqual(hook_command("/no/such/skill-hall", "/opt/py/bin/python3", home),
+                             "/opt/py/bin/python3 -m skill_hall")
+            self.assertEqual(hook_command("-m", str(home / "py" / "python"), home), '"$HOME"/py/python -m skill_hall')
 
 
 class Receiver(unittest.TestCase):

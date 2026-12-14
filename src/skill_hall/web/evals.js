@@ -3,20 +3,27 @@
 // only); a value no run recorded shows as "-" or "unchecked", never as a number. The page never runs a command: it
 // shows one for a person to copy into a terminal.
 
-import { el, fill, hashLink } from "./dom.js";
+import { el, fill, hashLink, setAttr } from "./dom.js";
 import {
-  copyText, countOf, evalCommand, evalRecords, findRecord, formatTime, gateChecks, intervalRows, own, pctText, promptRows,
-  rangeText, recordState, setupWarnings, trustChecks, verdictKind,
+  EVAL_FILTERS, JUDGE_CHOICES, copyText, countOf, evalCommand, evalRecords, filterRecords, findRecord,
+  gateChecks, intervalRows, own, pctText, promptRows, rangeText, recordState, setupWarnings, trackCells, trustChecks,
+  verdictKind, whenText,
 } from "./model.js";
 
 const PLOT_CELLS = 50; // the plot's track, in steps of 2 points
 const NO_RECORDS = "This page was made without the local evaluation records (a published site leaves them out). "
   + "Run skill-hall ui on this machine to see them.";
-const MARKS = { ok: "✓", fail: "✗", info: "·", unchecked: "?" };
+const MARKS = { ok: "✓", fail: "✗", info: "i", unchecked: "?" };
 const STATE_WORDS = { ok: "passed", fail: "failed", info: "for information", unchecked: "unchecked" };
 
 function heading(text) {
   return el("h1", { tabindex: "-1" }, text);
+}
+
+// A moment in the reader's time zone, relative when recent, with the full UTC time in its title.
+export function when(iso) {
+  const { text, exact } = whenText(iso, new Date());
+  return el("time", { class: "when", datetime: iso || null, title: exact || null }, text);
 }
 
 export function verdictChip(kind, word) {
@@ -90,17 +97,56 @@ export function evalsView(ctx) {
       + "Build a command with the setup form, run it in a terminal, then reload this page."));
     return { title: "Evals", node };
   }
-  node.append(table("Eval records", [
+  let show = ctx.route.show || "all";
+  const box = el("div", {});
+  const status = el("p", { class: "note", role: "status", "aria-live": "polite", data: { count: "evals-list" } });
+  const chips = EVAL_FILTERS.map(([key, label]) => el("button", { type: "button", data: { filter: key },
+    "aria-pressed": key === show ? "true" : "false",
+    on: { click: () => { show = key; ctx.replaceRoute({ view: "evals", show }); draw(); } } },
+  label, el("span", { class: "n" }, ` ${filterRecords(records, key).length}`)));
+  const draw = () => {
+    for (const b of chips) setAttr(b, "aria-pressed", b.dataset.filter === show ? "true" : "false");
+    const rows = filterRecords(records, show);
+    fill(status, `${rows.length} of ${countOf(records.length, "result")} shown`);
+    fill(box, rows.length ? recordsTable(rows) : el("p", { class: "note", data: { state: "filtered-empty" } },
+      "No result of this kind. ", hashLink({ view: "evals" }, "Show all")));
+  };
+  draw();
+  node.append(el("div", { class: "filter-group chips", role: "group", "aria-label": "Show" }, chips), status, box,
+    el("p", { class: "note" }, "Each track runs from 0 to 100%: the bar is the 95% interval of the win rate, the mark "
+      + "its value, and the dashed line 50%. No effect falls under All only."));
+  return { title: "Evals", node };
+}
+
+// A small track for one win rate: the 95% interval as a bar, the rate as a mark, a dashed line at 50%. The numbers
+// are written beside it; the track itself is hidden from screen readers.
+export function intervalTrack(interval, rate, kind) {
+  const n = 50;
+  const { lo, hi, at } = trackCells(interval, rate, n);
+  const cells = [];
+  for (let i = 0; i < n; i += 1) {
+    cells.push(el("span", { class: [lo >= 0 && i >= lo && i <= hi ? `ci ci-${kind}` : null, i === at ? "pt" : null,
+      i === n / 2 ? "half" : null] }));
+  }
+  return el("span", { class: "mini-track", "aria-hidden": "true", data: { track: lo >= 0 ? "interval" : "none" } }, cells);
+}
+
+function recordsTable(rows) {
+  return table("Eval records", [
     { label: "Result", cell: (r) => {
       const st = recordState(r);
-      return [verdictChip(st.kind, st.word), " ", hashLink({ view: "result", name: r.skill, id: r.id }, `${r.skill}: ${kindWord(r)}`)];
+      // One span, so the chip and the link stay on one line in a phone's stacked row.
+      return el("span", {}, verdictChip(st.kind, st.word), " ",
+        hashLink({ view: "result", name: r.skill, id: r.id }, `${r.skill}: ${kindWord(r)}`));
     } },
-    { label: "Win rate", cell: (r) => `${pctText(r.result.win_rate)} (${rangeText(r.result.interval)})` },
+    { label: "Win rate", cell: (r) => el("span", { class: "rate" },
+      intervalTrack(r.result.interval, r.result.win_rate, recordState(r).kind),
+      el("span", { class: "rate-text" }, (typeof r.result.win_rate === "number"
+        ? `${pctText(r.result.win_rate)}${r.result.interval ? ` · ${rangeText(r.result.interval)}` : ""}` : "-"))) },
     { label: "Prompts", num: true, cell: (r) => (r.result.prompts === null || r.result.prompts === undefined ? "-" : String(r.result.prompts)) },
     { label: "Agent", cell: (r) => r.runner.model || r.runner.backend || "-" },
-    { label: "Finished", cell: (r) => formatTime(r.generated_at) },
-  ], records));
-  return { title: "Evals", node };
+    { label: "Finished", cell: (r) => when(r.generated_at) },
+  ], rows);
 }
 
 // The newest records, for the cockpit.
@@ -109,8 +155,8 @@ export function latestRecords(ctx, n) {
   return records.slice(0, n).map((r) => {
     const st = recordState(r);
     return el("li", {},
-      el("div", {}, verdictChip(st.kind, st.word), " ", hashLink({ view: "result", name: r.skill, id: r.id }, r.skill),
-        el("span", { class: "note" }, ` ${kindWord(r)} · ${formatTime(r.generated_at)}`)),
+      el("div", {}, verdictChip(st.kind, st.word), " ", hashLink({ view: "result", name: r.skill, id: r.id }, r.skill)),
+      el("span", { class: "sub" }, `${kindWord(r)} · `, when(r.generated_at)),
       st.why ? el("span", { class: "sub" }, st.why) : null);
   });
 }
@@ -133,13 +179,13 @@ function crumb(rec) {
 }
 
 function runLine(rec) {
-  const parts = [`Finished ${formatTime(rec.generated_at)}`];
+  const parts = [];
   if (rec.runner.model || rec.runner.backend) parts.push(`agent ${rec.runner.model || rec.runner.backend}`);
   parts.push(`k = ${rec.method.k ?? "-"}`);
   parts.push(`judge ${rec.method.judge_model || "the default model"}`);
   if (rec.runner.version) parts.push(`caliper ${rec.runner.version}`);
   parts.push(rec.method.sandbox || "sandbox not recorded");
-  return el("p", { class: "note" }, parts.join(" · "));
+  return el("p", { class: "note" }, "Finished ", when(rec.generated_at), ` · ${parts.join(" · ")}`);
 }
 
 function verdictCard(rec, sentence) {
@@ -240,17 +286,25 @@ function armsCard(rec, title, order) {
 }
 
 function promptsCard(comparison, title) {
-  const { rows, tally } = promptRows(comparison);
+  const { rows, byScore, tally } = promptRows(comparison);
   if (rows.length === 0) return null;
+  const unscored = rows.length - tally.won - tally.lost - tally.tied;
+  const summary = `${countOf(rows.length, "prompt")}, highest score first: ${tally.won} won, ${tally.tied} tied, `
+    + `${tally.lost} lost${unscored ? `, ${unscored} not scored` : ""}`;
+  const word = (r) => (r.result === "-" ? "not scored" : r.result);
   return el("section", { class: "card", "aria-labelledby": "prompts" },
     el("h2", { id: "prompts" }, title),
-    el("p", { class: "tags" }, verdictChip("helps", `${tally.won} won`), verdictChip("hurts", `${tally.lost} lost`),
-      verdictChip("none", `${tally.tied} tied`)),
-    table("Per prompt", [
-      { label: "Prompt", cell: (r) => r.label },
-      { label: "Blind score", num: true, cell: (r) => pctText(r.score) },
-      { label: "Result", cell: (r) => r.result },
-    ], rows),
+    el("p", { class: "tags" }, verdictChip("helps", `${tally.won} won`), verdictChip("none", `${tally.tied} tied`),
+      verdictChip("hurts", `${tally.lost} lost`)),
+    el("div", { class: "dots", role: "img", "aria-label": summary, data: { strip: "prompts" } },
+      byScore.map((r) => el("span", { class: ["dot", `d-${r.result === "-" ? "none" : r.result}`],
+        title: `${r.label}: ${pctText(r.score)}, ${word(r)}` }))),
+    el("details", { class: "numbers" }, el("summary", {}, "Show the numbers"),
+      table("Per prompt", [
+        { label: "Prompt", cell: (r) => r.label },
+        { label: "Blind score", num: true, cell: (r) => pctText(r.score) },
+        { label: "Result", cell: (r) => r.result },
+      ], rows)),
     el("p", { class: "note" }, "Prompts are numbered in the order of their task names; the record keeps no prompt "
       + "text or answer, so pairs cannot be shown side by side here."));
 }
@@ -295,14 +349,15 @@ function gateView(ctx, rec) {
 
 export function setupView(ctx) {
   const route = ctx.route;
-  const form = new Map([["spec", ""], ["skill", route.skill || ""], ["k", "3"], ["judge", ""], ["container", ""],
-    ["noPlacebo", false], ["candidate", route.candidate], ["candidateMd", ""], ["heldOut", ""]]);
+  const names = ctx.idx.catalog.skills.map((sk) => sk.name);
+  const form = new Map([["spec", ""], ["skill", route.skill || ""], ["k", "3"], ["judgePick", "other"], ["judge", ""],
+    ["container", ""], ["noPlacebo", false], ["candidate", route.candidate], ["candidateMd", ""], ["heldOut", ""]]);
   const values = () => Object.fromEntries(form);
   const out = el("pre", { class: "command", "aria-label": "The command", data: { command: "evaluate" } });
   const warnings = el("ul", { class: "warnings" });
   const redraw = () => {
     fill(out, evalCommand(values(), (ctx.bundle.commands || {}).evaluate));
-    fill(warnings, ...setupWarnings(values()).map((w) => el("li", {}, w)));
+    fill(warnings, ...setupWarnings(values(), names).map((w) => el("li", {}, w)));
   };
   const field = (id, label, key, hint, extra = {}) => el("label", { class: "f", for: id }, el("span", {}, label),
     el("input", { id, type: "text", value: form.get(key), autocomplete: "off", spellcheck: "false", ...extra,
@@ -314,14 +369,44 @@ export function setupView(ctx) {
     field("s-candidate", "Candidate SKILL.md", "candidateMd", "the new version, beside its own folder"),
     field("s-heldout", "Held-out spec", "heldOut", "needed after 3 tries on one spec; prompts the candidate never saw"));
   const placeboField = el("div", { hidden: route.candidate }, check("s-noplacebo", "Leave out the placebo arm", "noPlacebo"));
-  const question = el("select", { id: "s-question", on: { change: (e) => {
-    form.set("candidate", e.target.value === "candidate");
-    candidateFields.hidden = !form.get("candidate");
-    placeboField.hidden = form.get("candidate");
+
+  // The question: two large radio cards in one group, so arrow keys move between them.
+  const pickQuestion = (candidate) => {
+    form.set("candidate", candidate);
+    candidateFields.hidden = !candidate;
+    placeboField.hidden = candidate;
     redraw();
-  } } },
-  el("option", { value: "help", selected: !route.candidate }, "Does the skill help? (with, without, placebo)"),
-  el("option", { value: "candidate", selected: route.candidate }, "Is a new version no worse than the one in use?"));
+  };
+  const card = (id, value, title, sub, chosen) => el("label", { class: "radio-card", for: id },
+    el("input", { id, type: "radio", name: "question", value, checked: chosen,
+      on: { change: (e) => { if (e.target.checked) pickQuestion(value === "candidate"); } } }),
+    el("span", { class: "rc-text" }, el("strong", {}, title), el("span", { class: "note" }, sub)));
+  const question = el("fieldset", { class: "radio-cards" }, el("legend", {}, "Question"),
+    card("s-q-help", "help", "Does it help?", "With the skill, without it and with a placebo, judged blind.", !route.candidate),
+    card("s-q-candidate", "candidate", "Is the new version no worse?", "A candidate SKILL.md against the version in use.",
+      route.candidate));
+
+  // The skill: typed, with the catalog's names offered as the person types (a datalist: the browser filters it).
+  const skillField = el("label", { class: "f", for: "s-skill" }, el("span", {}, "Skill"),
+    el("input", { id: "s-skill", type: "text", value: form.get("skill"), list: "s-skill-names", autocomplete: "off",
+      spellcheck: "false", placeholder: "Type to search the catalog",
+      on: { input: (e) => { form.set("skill", e.target.value.trim()); redraw(); } } }),
+    el("datalist", { id: "s-skill-names" }, names.map((n) => el("option", { value: n }))),
+    el("span", { class: "note" }, `${countOf(names.length, "skill")} in the catalog; only needed when the spec declares more than one`));
+
+  // The judge: a short list; "a model other than the agent's" is chosen first and asks for its name.
+  const judgeName = el("label", { class: "f", for: "s-judge" }, el("span", {}, "Judge model id"),
+    el("input", { id: "s-judge", type: "text", value: "", autocomplete: "off", spellcheck: "false",
+      placeholder: "passed to claude --model",
+      on: { input: (e) => { form.set("judge", e.target.value.trim()); redraw(); } } }));
+  const judgePick = el("label", { class: "f", for: "s-judge-pick" }, el("span", {}, "Judge model"),
+    el("select", { id: "s-judge-pick", on: { change: (e) => {
+      form.set("judgePick", e.target.value);
+      judgeName.hidden = e.target.value !== "other";
+      redraw();
+    } } }, JUDGE_CHOICES.map(([value, text]) => el("option", { value, selected: value === "other" }, text))),
+    el("span", { class: "note" }, "best a model other than the agent's, so the judge does not grade its own model"));
+
   redraw();
   const node = el("div", { class: "results" },
     route.skill ? el("p", { class: "crumb" }, hashLink({ view: "skill", name: route.skill }, route.skill)) : null,
@@ -331,11 +416,12 @@ export function setupView(ctx) {
     el("div", { class: "setup" },
       el("section", { class: "card", "aria-labelledby": "setup" },
         el("h2", { id: "setup" }, "Setup"),
-        el("label", { class: "f", for: "s-question" }, el("span", {}, "Question"), question),
+        question,
         field("s-spec", "Spec", "spec", "the caliper spec file (YAML) whose tasks to run"),
-        field("s-skill", "Skill", "skill", "only when the spec declares more than one skill"),
+        skillField,
         field("s-k", "Repeats k", "k", "3 or more for a reportable result", { inputmode: "numeric" }),
-        field("s-judge", "Judge model", "judge", "a model other than the agent's"),
+        judgePick,
+        judgeName,
         field("s-container", "Container image", "container", "the image the docs describe; keeps your home folder out of reach"),
         placeboField,
         candidateFields),

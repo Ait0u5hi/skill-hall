@@ -22,7 +22,8 @@ TEXT_ON = {
     "blue": ["blue-bg"], "green": ["green-bg"],
 }
 # Borders that mark a control (fields, selects, buttons, page links) and the focus ring.
-CONTROL_ON = {"muted": ["bg", "panel"], "accent": ["bg", "panel"]}
+# tint: a radio card hovered or chosen on the setup form keeps its border (muted, or accent when chosen).
+CONTROL_ON = {"muted": ["bg", "panel", "tint"], "accent": ["bg", "panel", "tint"]}
 
 
 def tokens(css: str) -> dict[str, tuple[str, str]]:
