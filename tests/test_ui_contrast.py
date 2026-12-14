@@ -1,5 +1,6 @@
 """ADR 0009, criterion 1: every text pair the page uses meets 4.5:1 and every control border 3:1, in light and dark,
-measured from the values in the shipped stylesheet (WCAG 2.2 relative luminance; a translucent background is
+measured from the values the page ships: tokens.css (exported from the design source) holds them, and style.css gives
+its own names to them (WCAG 2.2 relative luminance; a translucent background is
 blended over both the page and the panel first, and the worse result counts)."""
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 
 CSS = Path(__file__).resolve().parents[1] / "src" / "skill_hall" / "web" / "style.css"
+TOKENS = CSS.parent / "tokens.css"
 COLOR = r"(#[0-9a-fA-F]{6}|rgba?\([^)]*\))"
 
 # Each text colour token, and every background it is drawn on in the stylesheet.
@@ -26,10 +28,27 @@ TEXT_ON = {
 CONTROL_ON = {"muted": ["bg", "panel", "tint"], "accent": ["bg", "panel", "tint"]}
 
 
+def block(css: str, selector: str) -> dict[str, str]:
+    """{name: value} of the custom properties declared in the first block whose selector is exactly `selector`."""
+    m = re.search(r"(?:^|\n|\})\s*" + re.escape(selector) + r"\s*\{([^{}]*)\}", css)
+    return dict(re.findall(r"--([\w-]+)\s*:\s*([^;]+);", m.group(1))) if m else {}
+
+
+def exported() -> dict[str, tuple[str, str]]:
+    """The design source's colour tokens as (light, dark): tokens.css's :root block and its [data-theme="dark"] block."""
+    text = TOKENS.read_text(encoding="utf-8")
+    light, dark = block(text, ":root"), block(text, '[data-theme="dark"]')
+    return {n: (light[n].strip(), v.strip()) for n, v in dark.items() if re.fullmatch(COLOR, v.strip())}
+
+
 def tokens(css: str) -> dict[str, tuple[str, str]]:
+    """Every colour the stylesheet can name, as (light, dark): the exported tokens, plus each name its :root block
+    gives to one of them with var(--token)."""
+    values = exported()
     root = re.search(r":root\s*\{(.*?)\n\}", css, re.S).group(1)
-    return {m.group(1): (m.group(2), m.group(3))
-            for m in re.finditer(rf"--([\w-]+):\s*light-dark\(\s*{COLOR}\s*,\s*{COLOR}\s*\)", root)}
+    for name, target in re.findall(r"--([\w-]+):\s*var\(--([\w-]+)\)", root):
+        values[name] = values[target]
+    return values
 
 
 def rgba(value: str) -> tuple[float, float, float, float]:
@@ -104,11 +123,18 @@ class Contrast(unittest.TestCase):
             self.assertNotIn(decorative, used, f"--{decorative} carries no meaning and is never text")
 
     def test_every_colour_is_given_for_both_schemes(self):
-        names = set(re.findall(r"--([\w-]+):\s*(?:light-dark|#|rgba?)", re.search(r":root\s*\{(.*?)\n\}", self.css, re.S).group(1)))
-        colours = {n for n in names if not n.startswith(("font", "text-", "radius", "target"))} | {"text-2"}
-        self.assertEqual(colours - set(self.values), set(), "a colour without a light and a dark value")
+        root = re.search(r":root\s*\{(.*?)\n\}", self.css, re.S).group(1)
+        self.assertNotRegex(root, r"#[0-9a-fA-F]{3,8}\b|rgba?\(|light-dark", "a literal colour: it belongs in the design source")
+        for name, target in re.findall(r"--([\w-]+):\s*var\(--([\w-]+)\)", root):
+            self.assertIn(target, self.values, f"--{name} names --{target}, which tokens.css does not hold")
         for needed in {"bg", "panel", "tint", *TEXT_ON, *(b for bs in TEXT_ON.values() for b in bs)}:
             self.assertIn(needed, self.values)
+
+    def test_no_colour_literal_outside_the_exported_tokens(self):
+        for sheet in ("style.css", "signin.css"):
+            css = re.sub(r"/\*.*?\*/", "", (CSS.parent / sheet).read_text(encoding="utf-8"), flags=re.S)
+            found = re.findall(r"#[0-9a-fA-F]{3,8}\b|light-dark\(|rgba?\((?!0, 0, 0,)", css)
+            self.assertEqual(found, [], f"{sheet}: colours come from tokens.css (shadows of black excepted)")
 
     def test_rules_drawn_on_shaded_rows_use_a_colour_measured_there(self):
         # Text the accessibility check in the end-to-end run cannot see (generated ::before content) or that sits on
@@ -131,11 +157,14 @@ class Contrast(unittest.TestCase):
                     self.assertGreaterEqual(worst(self.values, colour, bg, scheme), 4.5, f"{selector} on {bg}")
 
     def test_the_sign_in_page_measures_its_own_pairs(self):
-        # signin.css repeats the tokens it uses; its primary button draws --bg on --accent, its error --red on --panel.
+        # signin.css names the tokens it uses as style.css does; its primary button draws --bg on --accent, its error
+        # --red on --panel.
         css = (CSS.parent / "signin.css").read_text(encoding="utf-8")
         values = tokens(css)
         for name in values:
             self.assertEqual(values[name], self.values[name], f"signin.css --{name} differs from style.css")
+        html = (CSS.parent / "signin.html").read_text(encoding="utf-8")
+        self.assertLess(html.index('href="/tokens.css"'), html.index('href="/signin.css"'))
         button = re.search(r"\nbutton\s*\{([^}]*)\}", css).group(1)
         self.assertIn("background: var(--accent)", button)
         self.assertIn("color: var(--bg)", button)

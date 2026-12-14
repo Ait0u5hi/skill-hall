@@ -56,7 +56,8 @@ FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-rea
 POST_PATHS = ("/api/signin", "/api/signout", "/api/setup")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
-                "/signin.css": ("signin.css", "text/css; charset=utf-8")}
+                "/signin.css": ("signin.css", "text/css; charset=utf-8"),
+                "/tokens.css": ("tokens.css", "text/css; charset=utf-8")}
 NO_PASSWORD_YET = "no page password yet: open the one-time setup link printed where skill-hall ui was started"
 RUN_FOLDER = re.compile(r"^run-([1-9][0-9]*)-[a-z0-9_]{8}$")  # run-<process id>-<mkdtemp's 8 characters>
 CONTENT_TYPES = {
