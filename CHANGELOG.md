@@ -47,6 +47,13 @@ change commands or file formats.
   skills Apache-2.0 with their origin recorded; CODEOWNERS keeping the maintainer on every line;
   and the frozen-evaluator rule over the change's commits. Exit 1 on a finding, 2 when it cannot
   check (no validator, no base). See `docs/library.md`.
+- `skill-hall usage hook` and `usage install` take `codex`, `gemini-cli`, `antigravity` and
+  `opencode` as well as `claude-code`, and write the same start and end events. Codex: a `$name`
+  mention or the model reading a skill's SKILL.md through the shell. Gemini CLI: the
+  `activate_skill` tool, with failed tool calls. Antigravity: the model reading a SKILL.md from a
+  skill folder, and how its turn stopped; the hook answers `{}`, which Antigravity needs. OpenCode:
+  a plugin file that passes the `skill` tool's id and the session's end. A skill read twice in one
+  turn counts once.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
   The Settings sections and a skill page's tabs wrap to a second line instead of running off the

@@ -33,7 +33,7 @@ from typing import Any, Iterable, Iterator, Mapping
 SCHEMA = "skill-use/0"
 END_SCHEMA = "skill-end/0"
 COST_SCHEMA = "skill-cost/0"
-TOOLS = ("claude-code",)  # agent tools with an adapter; ADR 0005 lists the others
+TOOLS = ("claude-code", "codex", "gemini-cli", "antigravity", "opencode")  # agent tools with an adapter (adapters.py)
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$")  # a skill or command name, plugin prefix allowed
 _SOURCES = ("userSettings", "projectSettings", "policySettings", "localSettings", "plugin", "builtin", "bundled",
             "managed")
@@ -259,6 +259,16 @@ def _write_atomic(path: Path, data: Mapping[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def is_open(state: Path, session: str, skill: str, prompt: str | None) -> bool:
+    """Whether this skill is already open in the session on this prompt: an adapter that sees a skill start from a
+    file read (Codex, Antigravity) sees the same start again when the agent reads the file twice."""
+    try:
+        opened = json.loads(_open_path(state, session).read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(opened, dict) and opened.get("skill") == skill and opened.get("prompt") == prompt
+
+
 def open_skill(state: Path, start: Mapping[str, Any], prompt: str | None, now_s: float) -> None:
     """Remember the skill that just started in its session. The session's earlier skill ends here as "next-skill" when
     it started on the same prompt; from an earlier prompt, its turn ended unseen (the turn-end hooks run in the
@@ -269,7 +279,7 @@ def open_skill(state: Path, start: Mapping[str, Any], prompt: str | None, now_s:
     close_skill(state, session, "next-skill", None, now_s, prompt, other_prompt="unknown")
     _write_atomic(_open_path(state, session), {
         "skill": start["skill"], "started": start["ts"], "t0": now_s, "invoked_by": start.get("invoked_by"),
-        "prompt": prompt, **({"project": start["project"]} if "project" in start else {}),
+        "prompt": prompt, "tool": start.get("tool"), **({"project": start["project"]} if "project" in start else {}),
     })
 
 
@@ -332,7 +342,7 @@ def close_skill(state: Path, session: str, outcome: str, api_error: str | None, 
             "skill": name,
             "started": opened.get("started") if isinstance(opened.get("started"), str) else None,
             "invoked_by": opened.get("invoked_by") if opened.get("invoked_by") in ("model", "user") else None,
-            "tool": "claude-code",
+            "tool": opened.get("tool") if opened.get("tool") in TOOLS else "claude-code",
             "session": session,
             "outcome": "unknown" if stale else outcome,
             "duration_ms": None if stale else int(round((now_s - t0) * 1000)),
@@ -381,24 +391,36 @@ def handle_claude_code(data: Mapping[str, Any], state: Path, home: Path) -> None
         close_skill(state, session, "session-ended", None, now_s)
 
 
-def run_hook(tool: str, stdin_text: str, env: Mapping[str, str], home: Path) -> None:
-    """Record what one hook input says. Never raises and never prints."""
+def hook_reply(tool: str) -> str:
+    """What the hook prints for a tool: nothing for most; an empty JSON object where the tool parses stdout as JSON
+    (Gemini CLI parses stdout on exit 0; Antigravity expects an object, and a hook whose output it cannot read fails
+    the tool call)."""
+    return "{}\n" if tool in ("gemini-cli", "antigravity") else ""
+
+
+def run_hook(tool: str, stdin_text: str, env: Mapping[str, str], home: Path) -> str:
+    """Record what one hook input says and return what the hook must print (hook_reply). Never raises."""
     state = state_dir(env, home)
     try:
-        if tool != "claude-code":
+        if tool not in TOOLS:
             count_error(state, "unknown-tool")
-            return
+            return ""
         try:
             data = json.loads(stdin_text)
         except ValueError:
             count_error(state, "bad-input")
-            return
+            return hook_reply(tool)
         if not isinstance(data, dict):
             count_error(state, "bad-input")
-            return
-        handle_claude_code(data, state, home)
+            return hook_reply(tool)
+        if tool == "claude-code":
+            handle_claude_code(data, state, home)
+        else:
+            from .adapters import handle  # not loaded for Claude Code, the tool whose start hooks run in line
+            handle(tool, data, state, home)
     except Exception as exc:  # noqa: BLE001 - the hook must never fail the agent session
         count_error(state, type(exc).__name__)
+    return hook_reply(tool)
 
 
 def _shell_path(path: Path, home: Path | None) -> str:
@@ -413,10 +435,10 @@ def _shell_path(path: Path, home: Path | None) -> str:
     return shlex.quote(str(path))
 
 
-def hook_command(argv0: str | None = None, executable: str | None = None, home: Path | None = None) -> str:
-    """The command a hook runs to reach this install: the absolute path of the `skill-hall` script that is running, or
-    this Python with `-m skill_hall`. Never the bare name, so the hook works when skill-hall is not on PATH (a clone's
-    .venv, a pipx install outside the agent tool's PATH)."""
+def hook_program(argv0: str | None = None, executable: str | None = None) -> list[Path | str]:
+    """The program a hook runs to reach this install, as words: the absolute path of the `skill-hall` script that is
+    running, or this Python with `-m skill_hall`. Never the bare name, so the hook works when skill-hall is not on PATH
+    (a clone's .venv, a pipx install outside the agent tool's PATH)."""
     argv0 = sys.argv[0] if argv0 is None else argv0
     executable = sys.executable if executable is None else executable
     if argv0 and Path(argv0).name.startswith("skill-hall"):
@@ -425,8 +447,13 @@ def hook_command(argv0: str | None = None, executable: str | None = None, home: 
             found = None if os.sep in argv0 else shutil.which(argv0)
             script = Path(found) if found else script.absolute()
         if script.is_file():
-            return _shell_path(script, home)
-    return f"{_shell_path(Path(executable), home)} -m skill_hall"
+            return [script]
+    return [Path(executable), "-m", "skill_hall"]
+
+
+def hook_command(argv0: str | None = None, executable: str | None = None, home: Path | None = None) -> str:
+    """hook_program as one shell command; a path under the home folder is written from "$HOME"."""
+    return " ".join(_shell_path(w, home) if isinstance(w, Path) else w for w in hook_program(argv0, executable))
 
 
 def claude_code_settings(command: str) -> dict:
