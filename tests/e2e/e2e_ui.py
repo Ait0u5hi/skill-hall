@@ -480,6 +480,96 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
 RESULT_SKILL = "tidy"
 
 
+def eval_records(home: Path) -> None:
+    """Made-up eval records in the home's state folder: helps, hurts, not loaded, no effect, and an accepted new
+    version, so the Evals list has something under each filter chip."""
+    root = home / ".local" / "state" / "skill-hall" / "eval"
+
+    def write(skill: str, stem: str, when: str, result: dict, kind: str = "with-without") -> None:
+        folder = root / skill
+        folder.mkdir(parents=True, exist_ok=True)
+        rec = {"schema": "skill-hall/eval@0", "kind": kind, "skill": skill, "generated_at": when,
+               "method": {"k": 3, "min_prompts": 20, "sandbox": "container"}, "runner": {"model": "agent-model"},
+               "arms": {}, "comparisons": {}, "result": result}
+        (folder / f"{stem}.json").write_text(json.dumps(rec), encoding="utf-8")
+
+    def ww(verdict: str, rate: float, lo: float, hi: float, reportable: bool = True) -> dict:
+        return {"verdict": verdict, "win_rate": rate, "interval": [lo, hi], "prompts": 20, "reportable": reportable}
+
+    write("alpha", "a1", "2026-12-10T10:00:00Z", ww("helps", 0.74, 0.63, 0.85))
+    write("gamma", "g1", "2026-12-09T10:00:00Z", ww("hurts", 0.40, 0.29, 0.49))
+    write("beta", "b1", "2026-12-08T10:00:00Z", ww("not loaded", 0.5, 0.4, 0.6, reportable=False))
+    write("delta", "d1", "2026-12-07T10:00:00Z", ww("no detectable effect", 0.54, 0.41, 0.67))
+    write("alpha", "a2", "2026-12-06T10:00:00Z", {"decision": "accept", "win_rate": 0.6, "interval": [0.52, 0.68],
+                                                  "prompts": 20, "reportable": True}, kind="new-version")
+
+
+def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]) -> None:
+    """The Evals list's filter chips (kept in the hash) and interval tracks, and the setup form's question cards,
+    skill picker and judge list."""
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/evals")
+        chips = [t.strip() for t in p.locator('[data-filter]').all_text_contents()]
+        r.check(chips == ["All 5", "Helps 1", "Hurts 1", "No verdict 1", "New versions 1"],
+                f"{label}: the Evals list has its filter chips, each with its count", str(chips))
+        r.check(count(w, "evals-list") == "5 of 5 results shown", f"{label}: All shows every result", count(w, "evals-list"))
+        r.check(p.locator('.mini-track[data-track="interval"]').count() == 5, f"{label}: each result has an interval track")
+        r.check(p.locator(".mini-track .half").count() == 5, f"{label}: each track has its 50% line")
+        p.click('[data-filter="hurts"]')
+        r.check(p.evaluate("() => location.hash") == "#/evals?show=hurts", f"{label}: a chip is kept in the address")
+        r.check(count(w, "evals-list") == "1 of 5 results shown", f"{label}: Hurts keeps the result that hurts")
+        r.check("gamma" in (p.locator("main table").text_content() or ""), f"{label}: the result that hurts is gamma")
+        w.go(base + "#/evals?show=new")
+        r.check(p.locator('[data-filter="new"]').get_attribute("aria-pressed") == "true"
+                and count(w, "evals-list") == "1 of 5 results shown", f"{label}: an address with a chip opens filtered")
+        w.go(base + "#/evals/new")
+        out = p.locator('[data-command="evaluate"]')
+        r.check(p.locator('fieldset.radio-cards input[type="radio"]').count() == 2
+                and p.locator("#s-q-help").is_checked(), f"{label}: the question is two radio cards, Does it help? chosen")
+        r.check(p.locator("#s-heldout").is_hidden(), f"{label}: the new-version fields wait for their question")
+        p.locator("#s-q-candidate").check()
+        r.check(p.locator("#s-heldout").is_visible() and "--candidate" in (out.text_content() or ""),
+                f"{label}: choosing the new-version card shows its fields and builds its command")
+        offered = p.evaluate("() => [...document.querySelectorAll('#s-skill-names option')].map(o => o.value)")
+        r.check(sorted(offered) == sorted(skills), f"{label}: the skill picker offers the catalog's skills",
+                f"{len(offered)} of {len(skills)}")
+        r.check(p.locator("#s-skill").get_attribute("list") == "s-skill-names", f"{label}: the skill field uses the list")
+        p.fill("#s-skill", "alpha")
+        r.check("--skill alpha" in (out.text_content() or ""), f"{label}: a picked skill goes into the command")
+        p.fill("#s-skill", "no-such-skill")
+        r.check("No skill named no-such-skill" in (p.locator("ul.warnings").text_content() or ""),
+                f"{label}: a skill the catalog lacks is named in a warning")
+        r.check(p.locator("#s-judge-pick").input_value() == "other" and "--judge-model MODEL" in (out.text_content() or ""),
+                f"{label}: the judge list starts on another model, with MODEL to fill in", out.text_content() or "")
+        p.fill("#s-judge", "judge-x")
+        r.check("--judge-model judge-x" in (out.text_content() or ""), f"{label}: a typed judge model goes in")
+        p.select_option("#s-judge-pick", "default")
+        r.check(p.locator("#s-judge").is_hidden() and "--judge-model" not in (out.text_content() or ""),
+                f"{label}: the default judge passes no --judge-model")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+def clear_filters(r: Report, browser, base: str, label: str) -> None:
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/skills?q=zzz-no-such-skill")
+        link = p.locator('[data-state="no-match"] a')
+        r.check(link.text_content() == "Clear filters", f"{label}: a search with no match offers Clear filters")
+        link.click()
+        p.wait_for_function("() => location.hash === '#/skills'")
+        p.wait_for_selector('[data-count="skills-list"]')
+        r.check(p.locator("#f-q").input_value() == "" and p.locator('[data-state="no-match"]').count() == 0,
+                f"{label}: Clear filters shows every skill again")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in Clear filters", str(w.errors))
+    finally:
+        w.close()
+
+
 def eval_home(h) -> str:
     """A home with one skill and one recorded with/without result for it: 20 prompts (12 won, 2 tied, 6 lost), made
     two days ago. Returns the record's id as the page names it (its file name without .json)."""
@@ -761,6 +851,7 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
+                    stage(r, label, "clear filters", clear_filters, r, browser, base, label)
                     stage(r, label, "phone bars", phone_bars, r, browser, base, label)
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
@@ -786,6 +877,21 @@ def fixture_run(args, r: Report) -> None:
                           ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}"])
                 finally:
                     results_ui.stop()
+                rated = Home(cleanups)
+                ui_fixtures.build(rated)
+                eval_records(rated.home)
+                rated_ui = UiProcess(args.skill_hall, rated.home, rated.root / "cache")
+                try:
+                    with urllib.request.urlopen(rated_ui.url + "catalog.json", timeout=30) as resp:
+                        rated_names = [x["name"] for x in json.loads(resp.read().decode("utf-8"))["skills"]]
+                    print("----  ui with eval records: the Evals list and the setup form", flush=True)
+                    stage(r, "evals", "evals and setup", evals_and_setup, r, browser, rated_ui.url, "evals", rated_names)
+                    stage(r, "evals", "390 px", phone_width, r, browser, rated_ui.url, "evals",
+                          ["#/evals", "#/evals?show=hurts", "#/evals/new"])
+                    stage(r, "evals", "accessibility", accessibility, r, browser, rated_ui.url, "evals", axe,
+                          ["#/evals", "#/evals/new"])
+                finally:
+                    rated_ui.stop()
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()

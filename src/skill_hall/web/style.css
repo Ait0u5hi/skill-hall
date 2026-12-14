@@ -46,6 +46,9 @@
 
 * { box-sizing: border-box; }
 
+/* A class that sets display (.f, a flex label) must not undo the hidden attribute; as agent-workroom does. */
+[hidden] { display: none !important; }
+
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 body {
@@ -610,6 +613,31 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: 6px; }
 }
+
+/* ---------- The Evals list: filter chips with counts, and a small interval track per result ---------- */
+
+.chips button .n { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.chips button[aria-pressed="true"] .n { color: var(--accent-strong); }
+.rate { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.rate-text { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mini-track { position: relative; display: inline-grid; grid-template-columns: repeat(50, minmax(0, 1fr)); width: 120px; height: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.mini-track > span { display: block; }
+.mini-track > .ci { background: var(--muted); margin: 3px 0; }
+.mini-track > .ci-helps { background: var(--blue); }
+.mini-track > .ci-hurts { background: var(--orange); }
+.mini-track > .pt { background: var(--text); margin: 0 0.5px; }
+.mini-track > .half { border-left: 1px dashed var(--text-2); }
+
+/* ---------- The setup form: the question as two radio cards, the skill picker ---------- */
+
+.radio-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.radio-cards legend { padding: 0; margin: 0 0 4px; color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+.radio-card { display: flex; align-items: flex-start; gap: 10px; min-height: 48px; padding: 12px; border: 1px solid var(--muted); border-radius: var(--radius-md); background: var(--panel); cursor: pointer; }
+.radio-card:hover { background: var(--tint); }
+.radio-card:has(input:checked) { border-color: var(--accent); background: var(--tint); box-shadow: inset 0 0 0 1px var(--accent); }
+.radio-card input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.rc-text { display: flex; flex-direction: column; gap: 2px; }
+.f select { min-height: var(--target); }
 
 /* ---------- One skill's page: four tiles, the action callout, tabs ---------- */
 

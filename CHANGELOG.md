@@ -5,6 +5,13 @@ change commands or file formats.
 
 ## Unreleased
 
+- The Evals list has filter chips (All, Helps, Hurts, No verdict, New versions), each with its
+  count and kept in the address (`#/evals?show=hurts`), and a small track per result: the 95%
+  interval as a bar, the win rate as a mark, a dashed line at 50%. The setup form asks its question
+  as two radio cards, offers the catalog's skill names as you type (and names a skill the catalog
+  does not hold), and picks the judge from a short list, "a model other than the agent's" first:
+  until one is named the command reads `--judge-model MODEL`. A skills search with no match offers
+  Clear filters. The page still only builds a command to copy.
 - The skill page leads with four tiles (does it help, with its win rate, interval and prompts;
   runs over the last 30 days; cost; size), then one callout with what to do about the worst
   finding: a skill that hurts says in how many prompts and links to the result, a duplicate names
