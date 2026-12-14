@@ -600,7 +600,8 @@ function share(n, d) {
 export function labelsText(c) {
   if (!c || typeof c.pairs !== "number" || typeof c.agree !== "number" || !c.pairs) return null;
   const pct = (x) => `${Math.round(x * 100)}%`;
-  let text = `agreed with a person on ${c.agree} of ${countOf(c.pairs, "pair")}`;
+  const who = c.labeler === "model" ? `${c.labeler_model || "a model"} (a model, not a person)` : "a person";
+  let text = `agreed with ${who} on ${c.agree} of ${countOf(c.pairs, "pair")}`;
   if (typeof c.rate === "number") text += ` (${pct(c.rate)}`
     + (Array.isArray(c.interval) ? `, 95% interval ${pct(c.interval[0])} to ${pct(c.interval[1])})` : ")");
   if (typeof c.opposite === "number" && typeof c.both_picked === "number") {
@@ -667,7 +668,7 @@ export function trustChecks(rec) {
       : rec.method.home === "user" ? "the user's own: their settings and history could reach the agent and grader"
         : "not recorded");
   const jl = labelsText(rec.judge_labels);
-  add(!rec.judge_labels ? "unchecked" : rec.judge_labels.enough ? "info" : "fail", "Judge against a person's labels",
+  add(!rec.judge_labels ? "unchecked" : rec.judge_labels.enough ? "info" : "fail", "Judge against labels",
     jl || "this judge (model and prompt) has not been checked: skill-hall judge-check");
   if (main && main.verdict_note) add("info", "Verdict withdrawn", main.verdict_note);
   return checks;

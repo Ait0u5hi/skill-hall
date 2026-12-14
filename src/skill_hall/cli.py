@@ -212,6 +212,10 @@ def _parser() -> argparse.ArgumentParser:
     jc.add_argument("--judge-model", metavar="MODEL",
                     help="the judge's model, as for `skill-hall eval --judge-model` (default: Claude Code's default)")
     jc.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
+    jc.add_argument("--labeler-model", metavar="MODEL",
+                    help="say that a model, not a person, gave the labels (for example a stronger model than the "
+                         "judge); the check is then shown as agreement with that model")
+
     imp = sub.add_parser(
         "improve",
         help="have a tool propose a new version of a skill; only `eval --candidate` can accept it",
@@ -945,7 +949,8 @@ def _judge_check(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("skill-hall judge-check: stopped; nothing was recorded", file=sys.stderr)
         return 130
-    record = build_check(path.name, [p["label"] for p in pairs], picks, args.judge_model)
+    record = build_check(path.name, [p["label"] for p in pairs], picks, args.judge_model,
+                         labeler_model=args.labeler_model)
     if record["result"]["pairs"] == 0:
         print("skill-hall judge-check: the judge gave no verdict on any pair: check that `claude -p` works here",
               file=sys.stderr)

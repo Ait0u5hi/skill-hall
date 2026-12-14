@@ -1,4 +1,4 @@
-"""`skill-hall judge-check`: does the blind judge agree with a person?
+"""`skill-hall judge-check`: does the blind judge agree with a person (or a stronger model)?
 
 The with/without verdict rests on the pairwise judge of `skill-hall eval`. This module measures that judge against
 labels a person gave: a file of answer pairs, each with the request, the expected outcome when there is one, two
@@ -114,13 +114,16 @@ def agreement(labels: list[str], picks: list[str | None]) -> dict:
 
 
 def build_check(pairs_name: str, labels: list[str], picks: list[str | None], judge_model: str | None,
-                now: datetime | None = None) -> dict:
+                now: datetime | None = None, labeler_model: str | None = None) -> dict:
+    """`labeler_model` names the model that gave the labels when no person did: the check then says it measures the
+    judge against that model, which is not the same as against a person."""
     return {
         "schema": JUDGE_CHECK_SCHEMA,
         "tool": {"name": "skill-hall", "version": __version__},
         "generated_at": iso((now or datetime.now(timezone.utc)).replace(microsecond=0)),
         "pairs_file": pairs_name,
         "judge": {"tool": "claude-code", "model": judge_model, "prompt": JUDGE_PROMPT_VERSION, "orders": 2},
+        "labeler": {"kind": "model", "model": labeler_model} if labeler_model else {"kind": "person"},
         "min_pairs": MIN_PAIRS,
         "result": agreement(labels, picks),
     }
@@ -150,6 +153,7 @@ def ui_check(rec: dict) -> dict | None:
     result, judge = rec.get("result"), rec.get("judge")
     if not isinstance(result, dict) or not isinstance(judge, dict) or not isinstance(rec.get("generated_at"), str):
         return None
+    labeler = rec.get("labeler") if isinstance(rec.get("labeler"), dict) else {"kind": "person"}
     interval = result.get("interval")
     ok_interval = isinstance(interval, list) and len(interval) == 2 and all(_num(x) is not None for x in interval)
     return {
@@ -160,6 +164,8 @@ def ui_check(rec: dict) -> dict | None:
                                             "judge_errors")},
         "interval": interval if ok_interval else None,
         "enough": result.get("enough") is True,
+        "labeler": "model" if labeler.get("kind") == "model" else "person",
+        "labeler_model": labeler.get("model") if isinstance(labeler.get("model"), str) else None,
     }
 
 
@@ -180,8 +186,9 @@ def all_checks(state: Path) -> list[dict]:
 
 
 def matching_check(checks: list[dict], judge_model: str | None, judge_prompt: str | None) -> dict | None:
-    """The newest check of the same judge: the same model (or both Claude Code's default) and prompt version."""
-    for c in checks:
+    """The newest check of the same judge: the same model (or both Claude Code's default) and prompt version. A check
+    against a person's labels comes before one against a model's, whatever their dates."""
+    for c in sorted(checks, key=lambda c: c.get("labeler") != "person"):  # stable: newest first within each kind
         if c["judge_model"] == judge_model and c["judge_prompt"] == judge_prompt:
             return c
     return None
@@ -194,15 +201,17 @@ def _pct(x: float | None) -> str:
 def terminal_lines(record: dict) -> list[str]:
     r = record["result"]
     judge = record["judge"]["model"] or "Claude Code's default model"
+    labeler = record.get("labeler") or {"kind": "person"}
+    whose = "your labels" if labeler.get("kind") != "model" else f"the labels of {labeler.get('model')} (a model)"
     lines = [f"judge check: {judge}, judge prompt {record['judge']['prompt']}"]
     if not r["pairs"]:
         return lines + ["  the judge gave no verdict on any pair"]
     low, high = r["interval"]
-    lines.append(f"  agreed with your labels on {r['agree']} of {r['pairs']} pairs: {_pct(r['rate'])} "
+    lines.append(f"  agreed with {whose} on {r['agree']} of {r['pairs']} pairs: {_pct(r['rate'])} "
                  f"(95% interval {_pct(low)} to {_pct(high)}), Cohen's kappa {r['kappa'] if r['kappa'] is not None else 'n/a'}")
-    lines.append(f"  picked the other answer outright on {r['opposite']} of the {r['both_picked']} pairs where you "
-                 "both picked one")
-    lines.append(f"  you: A {r['person']['A']}, B {r['person']['B']}, tie {r['person']['tie']}; "
+    lines.append(f"  picked the other answer outright on {r['opposite']} of the {r['both_picked']} pairs where both "
+                 "picked one")
+    lines.append(f"  labels: A {r['person']['A']}, B {r['person']['B']}, tie {r['person']['tie']}; "
                  f"the judge: A {r['judge']['A']}, B {r['judge']['B']}, tie {r['judge']['tie']}")
     if r["judge_errors"]:
         lines.append(f"  no verdict on {r['judge_errors']} pairs (left out)")

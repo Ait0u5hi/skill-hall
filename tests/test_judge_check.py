@@ -83,6 +83,14 @@ class Command(unittest.TestCase):
         self.assertNotIn(str(self.h.root), self.raw)
         self.assertIn("agreed with your labels on 15 of 20 pairs: 75%", done.stdout)
 
+    def test_labels_from_a_model_say_so(self):
+        done = self.run_check(str(self.pairs(["A"] * 20)), "--labeler-model", "stronger-model")
+        rec = self.record()
+        self.assertEqual(rec["labeler"], {"kind": "model", "model": "stronger-model"})
+        self.assertIn("agreed with the labels of stronger-model (a model) on 20 of 20", done.stdout)
+        cell = jc.ui_check(rec)
+        self.assertEqual((cell["labeler"], cell["labeler_model"]), ("model", "stronger-model"))
+
     def test_bad_labels_are_refused(self):
         path = self.h.root / "bad.jsonl"
         path.write_text(json.dumps({"request": "r", "a": "x", "b": "y", "label": "maybe"}) + "\n")
@@ -118,6 +126,12 @@ class Matching(unittest.TestCase):
         self.assertEqual(jc.matching_check(checks, None, JUDGE_PROMPT_VERSION)["generated_at"], "1")
         self.assertEqual(jc.matching_check(checks, "opus", JUDGE_PROMPT_VERSION)["generated_at"], "2")
         self.assertIsNone(jc.matching_check(checks, "sonnet", JUDGE_PROMPT_VERSION))
+
+    def test_a_person_check_comes_before_a_newer_model_check(self):
+        checks = [{"judge_model": None, "judge_prompt": "p", "generated_at": "2", "labeler": "model"},
+                  {"judge_model": None, "judge_prompt": "p", "generated_at": "1", "labeler": "person"}]
+        self.assertEqual(jc.matching_check(checks, None, "p")["generated_at"], "1")
+        self.assertEqual(jc.matching_check(checks[:1], None, "p")["generated_at"], "2")
 
     def test_unreadable_records_are_skipped(self):
         h = Home(self)
