@@ -778,6 +778,63 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
         w.close()
 
 
+# A box that cuts its own content off at the side: a row of tabs or links running past the edge, which no page-level
+# scroll check sees. Text blocks meant to scroll (SKILL.md lines, diffs, commands) are left out.
+CLIPPED_JS = """() => [...document.querySelectorAll('main *')].filter((e) => {
+  if (e.closest('pre, code, .lines, .diff, .command')) return false;
+  const s = getComputedStyle(e);
+  if (s.display === 'none' || s.visibility === 'hidden' || e.clientWidth <= 1) return false;
+  if (s.textOverflow === 'ellipsis') return false;  // cut on purpose, with an ellipsis
+  const clips = ['auto', 'scroll', 'hidden', 'clip'].includes(s.overflowX);
+  return clips && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0;
+}).slice(0, 5).map((e) => e.tagName + '.' + e.className + ' ' + e.scrollWidth + '>' + e.clientWidth)"""
+
+# Every open popover: where it sits, and the tab bar's top edge.
+OPEN_POPS_JS = """() => ({
+  open: [...document.querySelectorAll('.pop')].filter((p) => p.matches(':popover-open')).map((p) => {
+    const r = p.getBoundingClientRect(); return { id: p.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  }),
+  tabbar: (document.getElementById('tabbar') || document.body).getBoundingClientRect().top,
+  width: window.innerWidth,
+})"""
+
+LAYER_ROUTES = ROUTES + ["#/scorecard", "#/trends", "#/skills?q=zzz-no-such-skill"]
+
+
+def phone_layers(r: Report, browser, base: str, label: str, shots: Path) -> None:
+    """At 390 px, a screenshot of every page and of every menu and popover open: no box cuts its content off at the
+    side, and each popover opens alone, inside the screen and above the tab bar, never on top of another."""
+    shots.mkdir(parents=True, exist_ok=True)
+    w = Watched(browser, PHONE)
+    p = w.page
+    name = lambda route: re.sub(r"[^a-z0-9]+", "-", route.lower()).strip("-") or "cockpit"
+    try:
+        for route in LAYER_ROUTES:
+            w.go(base + route)
+            p.wait_for_timeout(250)
+            p.screenshot(path=str(shots / f"{label}-{name(route)}.png"), full_page=True)
+            clipped = p.evaluate(CLIPPED_JS)
+            r.check(clipped == [], f"{label}: nothing is cut off at the side at 390 px on {route}", str(clipped))
+        w.go(base + "#/settings")
+        opens = [("more", lambda: p.click("#more")),
+                 ("trust", lambda: (p.click("#more"), p.locator("#more-pop .shield").click())),
+                 ("theme", lambda: (p.click("#more"), p.locator("#more-pop").get_by_role("button", name="Theme").click()))]
+        for key, open_it in opens:
+            p.keyboard.press("Escape")
+            p.wait_for_timeout(100)
+            open_it()
+            p.wait_for_timeout(250)
+            p.screenshot(path=str(shots / f"{label}-open-{key}.png"))
+            seen = p.evaluate(OPEN_POPS_JS)
+            r.check(len(seen["open"]) == 1, f"{label}: at 390 px, {key} opens alone", str(seen["open"]))
+            inside = all(o["left"] >= 0 and o["right"] <= seen["width"] and o["top"] >= 0 and o["bottom"] <= seen["tabbar"] + 1
+                         for o in seen["open"])
+            r.check(inside, f"{label}: at 390 px, {key} sits inside the screen, above the tab bar", str(seen))
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the phone layers", str(w.errors[:3]))
+    finally:
+        w.close()
+
+
 FOCUS_HIDDEN_JS = """() => {
   const a = document.activeElement, top = document.getElementById('top');
   if (!a || a === document.body || top.contains(a)) return null;
@@ -972,6 +1029,7 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
                     stage(r, label, "clear filters", clear_filters, r, browser, base, label)
                     stage(r, label, "phone bars", phone_bars, r, browser, base, label)
+                    stage(r, label, "phone layers", phone_layers, r, browser, base, label, Path("build") / "e2e-phone")
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
                 empty = Home(cleanups)
