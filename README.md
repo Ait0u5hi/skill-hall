@@ -119,6 +119,17 @@ JSON Lines file of request, expected outcome, two answers and your pick) and run
 `skill-hall judge-check PAIRS`. The scorecard and the web view show its agreement with you beside
 every eval judged by the same model and prompt, and say so when it has never been checked.
 
+`skill-hall init` writes a skill library: a git repository with five tier folders (always-on, core,
+domain, experimental, vendor), a CODEOWNERS file and a CI workflow. `skill-hall check` is that
+library's only check: tiers and layout, the Agent Skills reference validator, status per tier,
+vendor licences, CODEOWNERS, and the frozen-evaluator rule, which refuses one change that edits a
+skill and its evals together ([docs/library.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/library.md)).
+
+`skill-hall improve propose` runs a tool that improves skills, such as SkillOpt or your own loop,
+on a copy of a skill without its evals, and keeps what it proposes. Only `skill-hall eval
+--candidate` accepts a new version, and `improve apply` copies one over the skill only when an eval
+accepted exactly those files ([docs/improve.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/improve.md)).
+
 ## Commands
 
 | Command | Status | What it does |
@@ -127,6 +138,8 @@ every eval judged by the same model and prompt, and say so when it has never bee
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
 | `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
 | `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run and the latest with/without verdict; lint and scan to come |
+| `skill-hall init`, `check` | Work today | Write a skill library with tier folders, and check one: layout, reference validator, tier policy, CODEOWNERS, frozen evals |
+| `skill-hall improve` | Works today | Runs a proposer (SkillOpt, your own loop, a file) on a copy of a skill without its evals, keeps the candidate, and hands it to `eval --candidate`, the only acceptor; `apply` copies only an accepted candidate |
 | `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
 | `skill-hall judge-check` | Works today for Claude Code | Runs the eval's judge on answer pairs you labelled (A, B or tie) and reports how often it agreed with you, with a 95% interval; every eval judged the same way shows that number |
 

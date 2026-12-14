@@ -29,6 +29,24 @@ change commands or file formats.
   the home folder, with only the skill, k and model names set by the request. `GET /api/jobs`
   follows them. They are taken only from your own browser or a signed-in one, as JSON from the
   page's own origin. One eval and one rescan run at a time.
+- `skill-hall improve propose SKILL_DIR --proposer NAME` runs a tool that proposes a new version of a
+  skill: `file` (a candidate made elsewhere), `skillopt` (SkillOpt's skillopt-sleep, its own verdict
+  recorded and ignored), `command` (any program), or a command named in `proposers.yaml`. The
+  proposer gets a scratch copy of the skill folder without its `evals/`, which are put back unchanged
+  afterwards. A candidate that renames the skill, changes its evals, holds a symlink or changes
+  nothing is refused. With `--eval SPEC` the candidate goes straight to `skill-hall eval
+  --candidate`, the only acceptor. `skill-hall improve apply CANDIDATE SKILL_DIR` copies a candidate
+  only when an eval record accepts exactly its files against the version in use now. See
+  `docs/improve.md`.
+- `skill-hall init PATH --maintainer @user` writes a skill library: `skills/` with the five tier
+  folders, a CODEOWNERS file, a README and a GitHub Actions workflow that runs `skill-hall check`
+  from a pinned skill-hall revision. It never overwrites a file. `skill-hall check` checks a
+  library: every skill at `skills/<tier>/<name>/SKILL.md`, no name in two tiers, no symlink; the
+  Agent Skills reference validator (skills-ref 0.1.1, run as its `agentskills` command; another
+  version is refused); `metadata.status` per tier and `metadata.author` from domain up; vendor
+  skills Apache-2.0 with their origin recorded; CODEOWNERS keeping the maintainer on every line;
+  and the frozen-evaluator rule over the change's commits. Exit 1 on a finding, 2 when it cannot
+  check (no validator, no base). See `docs/library.md`.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
   The Settings sections and a skill page's tabs wrap to a second line instead of running off the

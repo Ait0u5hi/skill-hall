@@ -1,4 +1,4 @@
-"""The skill-hall command line. Exit codes: 0 done, 1 `catalog --check` found a problem, 2 a usage error.
+"""The skill-hall command line. Exit codes: 0 done, 1 `catalog --check` or `check` found a problem, 2 a usage error.
 
 `usage hook` always exits 0, whatever happens: a hook must never break an agent session.
 """
@@ -28,6 +28,9 @@ from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Contain
     claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
 from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
     write_check
+from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, load_proposers, propose, \
+    proposers_file, resolve_proposer, skill_name
+from .library import LibraryError, init_library, run_check
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -206,6 +209,81 @@ def _parser() -> argparse.ArgumentParser:
     jc.add_argument("--judge-model", metavar="MODEL",
                     help="the judge's model, as for `skill-hall eval --judge-model` (default: Claude Code's default)")
     jc.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
+    imp = sub.add_parser(
+        "improve",
+        help="have a tool propose a new version of a skill; only `eval --candidate` can accept it",
+        description="Tools that improve skills (SkillOpt, your own loop, a person) only propose. `improve propose` "
+                    "gives the proposer a scratch copy of the skill folder and nothing else of yours, checks what it "
+                    "hands back (same name, evals/ untouched, no symlink, a real change) and keeps it under "
+                    "$XDG_STATE_HOME/skill-hall/improve/; with --eval SPEC it then runs `skill-hall eval SPEC "
+                    "--candidate`. `improve apply` copies a candidate over the skill only when an eval record accepts "
+                    "exactly those files against exactly the version in use. A proposer's own verdict decides nothing.",
+    )
+    imp_sub = imp.add_subparsers(dest="improve_command", metavar="ACTION")
+    prop = imp_sub.add_parser(
+        "propose", help="run a proposer on a scratch copy of the skill and keep its candidate",
+        description="Proposers: file (--candidate PATH, a SKILL.md or a folder made elsewhere), skillopt "
+                    "(skillopt-sleep run on the copy; its staged SKILL.md is taken, its own verdict ignored), command "
+                    "(--command 'PROGRAM ARGS', run with SKILL_HALL_SKILL_DIR and SKILL_HALL_OUT set; {skill_dir} and "
+                    "{out} in its arguments are replaced), or a name from proposers.yaml beside the configuration file "
+                    "(proposers: {NAME: {command: [ARGS]}}). Arguments after -- go to `skill-hall eval`.",
+    )
+    prop.add_argument("skill_dir", metavar="SKILL_DIR", help="the skill's folder, holding SKILL.md")
+    prop.add_argument("--proposer", required=True, metavar="NAME",
+                      help=f"{', '.join(PROPOSERS)}, or a name from proposers.yaml")
+    prop.add_argument("--candidate", metavar="PATH", help="with --proposer file: the new SKILL.md or its folder")
+    prop.add_argument("--command", dest="proposer_command", metavar="'PROGRAM ARGS'", help="with --proposer command: the program to run")
+    prop.add_argument("--proposer-arg", action="append", default=[], metavar="ARG",
+                      help="one more argument for the proposer (repeat), such as --proposer-arg=--tasks-file=FILE")
+    prop.add_argument("--skillopt", metavar="'PROGRAM ARGS'",
+                      help="how to start skillopt-sleep (default: skillopt-sleep on PATH)")
+    prop.add_argument("--timeout", type=int, default=4 * 3600, help="seconds the proposer may run (default 4 hours)")
+    prop.add_argument("--eval", metavar="SPEC", help="then judge the candidate: skill-hall eval SPEC --candidate ...")
+    prop.add_argument("--config", metavar="PATH", help=config_help)
+    app = imp_sub.add_parser(
+        "apply", help="copy an accepted candidate over the skill",
+        description="Copy CANDIDATE (a folder kept by `improve propose`, or its SKILL.md) over SKILL_DIR, only when an "
+                    "eval record in $XDG_STATE_HOME/skill-hall/eval/ says accept for exactly these files against the "
+                    "SKILL.md in SKILL_DIR now. In a library, commit the result as a change of its own.",
+    )
+    app.add_argument("candidate", metavar="CANDIDATE")
+    app.add_argument("skill_dir", metavar="SKILL_DIR")
+
+    lib_init = sub.add_parser(
+        "init",
+        help="write a new skill library: five tier folders, CODEOWNERS and a CI workflow that runs `check`",
+        description="Write a new skill library into PATH (made if missing): skills/ with the five tier folders "
+                    "(always-on, core, domain, experimental, vendor), a CODEOWNERS file naming the maintainer, a "
+                    "README and a GitHub Actions workflow that runs `skill-hall check` from a pinned skill-hall "
+                    "revision. Never overwrites a file; runs `git init` when PATH is not in a git repository.",
+    )
+    lib_init.add_argument("path", nargs="?", default=".", help="the library folder (default: this folder)")
+    lib_init.add_argument("--maintainer", required=True, metavar="WHO",
+                          help="the maintainer for CODEOWNERS: a GitHub @user or @org/team, or an email address")
+    lib_init.add_argument("--product-revision", metavar="REV", default=f"v{__version__}",
+                          help="the skill-hall revision the workflow installs (default: this version's tag); a "
+                               "commit id pins it exactly")
+
+    lib_check = sub.add_parser(
+        "check",
+        help="check a skill library: tiers, the reference validator, tier policy, CODEOWNERS, frozen evals",
+        description="Check a skill library made by `skill-hall init`: every skill at skills/<tier>/<name>/SKILL.md "
+                    "in one of five tiers; its front matter passes the Agent Skills reference validator (skills-ref, "
+                    "its agentskills command); metadata.status follows the tier and a vendor skill is Apache-2.0 "
+                    "with its origin recorded; CODEOWNERS keeps the maintainer on every line; and no change edits a "
+                    "skill's SKILL.md and its evals/ together (read from commits, so commit first). Exit 0 clean, 1 "
+                    "on a finding, 2 on a usage error.",
+    )
+    lib_check.add_argument("path", nargs="?", default=".", help="the library folder (default: this folder)")
+    lib_check.add_argument("--root", action="append", metavar="DIR",
+                           help="a skills folder to check, relative to PATH (default: skills; repeat for more)")
+    lib_check.add_argument("--base", metavar="REV",
+                           help="the branch or commit the change would merge into (default: origin/main, else main)")
+    lib_check.add_argument("--skills-ref", metavar="COMMAND",
+                           help="the reference validator's command (default: agentskills beside this Python, else "
+                                "on PATH)")
+    lib_check.add_argument("--no-frozen", action="store_true",
+                           help="skip the frozen-evaluator rule (for a folder that is not a git repository yet)")
     return parser
 
 
@@ -219,12 +297,19 @@ def main(argv: list[str] | None = None) -> int:
             pass
         return 0
     parser = _parser()
-    args = parser.parse_args(argv)
+    eval_args: list[str] = []
+    if raw[:1] == ["improve"] and "--" in raw:  # `improve propose ... -- EVAL ARGS`: the rest goes to `eval`
+        cut = raw.index("--")
+        raw, eval_args = raw[:cut], raw[cut + 1:]
+    args = parser.parse_args(raw)
+    args.eval_args = eval_args
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
-            "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check}[args.command](args)
+            "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check,
+            "init": _init, "check": _check,
+            "improve": _improve}[args.command](args)
 
 
 def _home() -> Path:
@@ -798,4 +883,100 @@ def _eval(args: argparse.Namespace) -> int:
     for line in (candidate_lines(record) if record["kind"] == "new-version" else eval_lines(record)):
         print(scrub.text(line))
     print(f"wrote {scrub.path(written)}")
+    return 0
+
+
+def _init(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    target = _user_path(args.path, home)
+    try:
+        written = init_library(target, args.maintainer, args.product_revision)
+    except (LibraryError, OSError, subprocess.CalledProcessError) as exc:
+        print(f"skill-hall init: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    for rel in written:
+        print(f"wrote {rel}")
+    print(f"skill-hall init: a new library in {scrub.path(target)}. Add a skill at "
+          "skills/experimental/<name>/SKILL.md, commit, then run `skill-hall check`.")
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    library = _user_path(args.path, home)
+    if not library.is_dir():
+        print(f"skill-hall check: {scrub.path(library)} is not a folder", file=sys.stderr)
+        return 2
+    roots = [library / r for r in (args.root or ["skills"])]
+    try:
+        findings, summary = run_check(library, roots, base=args.base, skills_ref=args.skills_ref,
+                                      frozen=not args.no_frozen)
+    except LibraryError as exc:
+        print(f"skill-hall check: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    for finding in sorted(findings, key=lambda f: (f.level != "FAIL", f.code, f.path)):
+        print(scrub.text(finding.line().replace(str(library) + os.sep, "")))
+    for line in summary:
+        print(scrub.text(line.replace(str(library) + os.sep, "")))
+    failed = sum(1 for f in findings if f.level == "FAIL")
+    print(f"{'FAIL' if failed else 'PASS'} skill-hall check: {failed} finding(s)")
+    return 1 if failed else 0
+
+
+def _improve(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    state = state_dir(os.environ, home)
+    if args.improve_command == "apply":
+        try:
+            record = apply_candidate(_user_path(args.candidate, home), _user_path(args.skill_dir, home),
+                                     state / "eval")
+        except (ImproveError, OSError) as exc:
+            print(f"skill-hall improve apply: {scrub.text(str(exc))}; nothing was changed", file=sys.stderr)
+            return 2
+        print(f"skill-hall improve apply: copied the accepted candidate over {scrub.path(_user_path(args.skill_dir, home))} "
+              f"(accepted in {scrub.path(record)})")
+        return 0
+    if args.improve_command != "propose":
+        print("skill-hall improve: propose or apply (skill-hall improve --help)", file=sys.stderr)
+        return 2
+    eval_args = list(args.eval_args)
+    if eval_args and not args.eval:
+        print("skill-hall improve propose: arguments after -- go to `skill-hall eval`, so they need --eval SPEC",
+              file=sys.stderr)
+        return 2
+    skill_dir = _user_path(args.skill_dir, home)
+    try:
+        if args.eval:
+            spec = load_spec(_user_path(args.eval, home), skill_name(skill_dir))
+            if not any(a == "--skill" or a.startswith("--skill=") for a in eval_args):
+                eval_args = ["--skill", spec.skill, *eval_args]
+            if spec.skill_md.resolve() != (skill_dir / "SKILL.md").resolve():
+                raise ImproveError(f"the spec installs {scrub.path(spec.skill_md)}, not the skill in "
+                                   f"{scrub.path(skill_dir)}; a candidate is judged against the version the spec uses")
+        named = load_proposers(proposers_file(_config_file(args, home)))
+        proposer = resolve_proposer(args.proposer, command=args.proposer_command,
+                                    candidate=_user_path(args.candidate, home) if args.candidate else None,
+                                    extra=args.proposer_arg, named=named, skillopt=args.skillopt)
+        candidate, record = propose(skill_dir, proposer, state, dict(os.environ), timeout=args.timeout)
+    except (ImproveError, EvalError, LibraryError, OSError) as exc:
+        print(f"skill-hall improve propose: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    claim = record.get("proposer_claim") or {}
+    if claim:
+        print(f"the proposer's own verdict (decides nothing): {json.dumps(claim, sort_keys=True)}")
+    print(f"kept the candidate in {scrub.path(candidate)}")
+    command = [sys.executable, "-m", "skill_hall", "eval", str(_user_path(args.eval, home)) if args.eval else "SPEC",
+               "--candidate", str(candidate / "SKILL.md"), *eval_args]
+    if not args.eval:
+        print("judge it with: skill-hall eval SPEC --candidate " + scrub.path(candidate / "SKILL.md"))
+        return 0
+    print("judging it with skill-hall eval --candidate (the only way a new version is accepted)")
+    sys.stdout.flush()
+    done = subprocess.run(command, check=False)
+    if done.returncode != 0:
+        return done.returncode
+    print(f"if it says accept: skill-hall improve apply {scrub.path(candidate)} {scrub.path(skill_dir)}")
     return 0
