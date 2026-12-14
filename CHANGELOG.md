@@ -5,6 +5,15 @@ change commands or file formats.
 
 ## Unreleased
 
+- Web view, words and numbers: every count meets its noun through one helper ("1 attempt", "2 copies");
+  a duplicate's next step counts the copies it lists ("Claude Code reads 2 copies of beta"); a
+  new-version try past its limit reads "try 4, past the limit of 3: confirm on held-out prompts";
+  a missing number is said in words ("no win rate · 12 prompts", "no numbers recorded") instead of a
+  "-" inside a sentence. Times show in the browser's own time zone, relative when recent ("2 days
+  ago", "yesterday, 1:00 AM"), with the exact UTC time in a tooltip, and never wrap.
+- Web view, a result page: the prompts are one strip of dots (won, tied, lost; the highest score
+  first) with the per-prompt table behind "Show the numbers". In the trust checks only a pass or a
+  fail is coloured; a row given for information carries a neutral "i".
 - `skill-hall usage` now records when a skill's run ends, as `skill-end/0` events: wall time from
   the start to the end of its turn (or to the next skill in the session), how the turn ended
   (done, interrupted, API error with its type, session ended) and the tool calls that failed
