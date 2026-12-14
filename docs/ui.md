@@ -291,6 +291,8 @@ An export holds the text of every skill it lists. Publishing it publishes them.
   - a serious or critical axe-core finding, in light and dark, at desktop and 390 px widths;
   - a focused element landing wholly under the pinned top bar as focus moves back up a page, or
     the bar covering more than 15% of a phone screen once the page is scrolled;
+  - at 390 and 1280 px, in light and dark: a box cutting its content off at the side, or a popover
+    opening over another, outside the screen or under the phone's tab bar;
   - on the export, the meta policy failing to block `eval('1')` or a string assigned to
     `innerHTML`.
 - Playwright, pinned by hash in `requirements-e2e.txt`, installs into `.venv-e2e/`. axe-core
@@ -307,6 +309,16 @@ An export holds the text of every skill it lists. Publishing it publishes them.
   - `--plant innerhtml`: one renderer (the overview's list of findings) switched to `innerHTML`.
     Trusted Types must block it: the overview fails to draw, and the console and the policy report
     the block.
+- `make shots` saves a screenshot of every page and of each open menu, at 390 and 1280 px in light
+  and dark, to `build/shots/after/` (`--shots-only`: only those stages, on `skill-hall ui`). The
+  port and the scan's time are set to one fixed text first, so two runs of the same code match.
+- `make shots-diff` takes the same screenshots of `SHOTS_BASE` (default `origin/main`), unpacked
+  with `git archive`, and writes a review sheet of every picture that changed, side by side with
+  its differences in red, to `build/shots/diff/index.html` (`tests/e2e/shots_diff.py`; Chromium
+  decodes and compares the pictures, so nothing more is installed). `SHOTS_STRICT=1` fails on any
+  change, for a change meant to look the same. In our runs the Trends page at 1280 px dark once
+  differed by 453 pixels between two runs of the same code, so rerun before trusting a lone
+  difference there.
 - `--real --shots DIR [--config PATH]` runs against your own configuration instead of the
   fixture, through `ui --as-published` so that the screenshots hold no path outside the home folder: it checks that each view's counts equal `catalog.json`, and saves screenshots at
   desktop and 390 px widths, light and dark.
