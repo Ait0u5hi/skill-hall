@@ -44,7 +44,8 @@ from .scan import LARGE_FILE_BYTES, body_of, file_set, variant_of
 
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
-WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "icon.svg")
+WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "icon.svg", "i-shield.svg",
+             "i-theme.svg", "i-search.svg")
 TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
 DIFF_READ_CAP = 256 * 1024  # a file larger than this is compared by size, not by lines
 DIFF_LINES_CAP = 4000  # lines of one fork's diff

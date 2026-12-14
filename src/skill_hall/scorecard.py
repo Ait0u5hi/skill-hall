@@ -129,8 +129,12 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         }
     other_names = 0
     uses_total = 0
+    tool_ids = {t["id"] for t in catalog.get("agent_tools", [])}
+    by_tool = {t: 0 for t in sorted(tool_ids)}
     for event in within(uses, since):
         uses_total += 1
+        if event.get("tool") in tool_ids:
+            by_tool[event["tool"]] += 1
         name = _match(event.get("skill"), known)
         if name is None:
             other_names += 1
@@ -200,7 +204,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         "generated_at": iso(now),
         "window": {"days": days, "since": iso(since), "until": iso(now)},
         "sources": {"usage_events": uses_total, "end_events": ends_total, "cost_events": costs_total,
-                    "other_names": other_names},
+                    "other_names": other_names, "by_tool": by_tool},
         "skills": out_rows,
         "outside_skills": {k: (v if v["requests"] + v["errors"] else None) for k, v in outside.items()},
         "summary": {

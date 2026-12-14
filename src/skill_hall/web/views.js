@@ -124,11 +124,24 @@ function overview(ctx) {
   const count = (label, value, key) => el("div", {}, el("dt", {}, label), el("dd", { data: { count: key } }, String(value)));
   const runs = m ? names.reduce((n, name) => n + ((own(m.skills, name) || {}).runs || 0), 0) : null;
   const v = m ? verdictCounts(m, names) : null;
-  const node = el("div", {},
+  // On a phone (style.css, 600 px and under) the cockpit reorders: the next step first, then a strip of three counts,
+  // then "Does each skill help?"; the full count grid is left out there.
+  const attentionCount = hurtingSkills(ctx.idx, ctx.tool, m).length + findingsFor(ctx.idx, ctx.tool).length;
+  const hurt = v ? v.hurts : null;
+  const third = v && names.length - v.unmeasured > 0 ? ["Hurts", hurt, "hurts"]
+    : m ? [`Runs, ${m.days} d`, runs, "runs"] : ["Copies", c.copies, "copies"];
+  const strip = el("dl", { class: "strip", "aria-label": "At a glance" },
+    el("div", {}, el("dt", {}, "Skills"), el("dd", { data: { strip: "skills" } }, String(c.skills))),
+    el("div", {}, el("dt", {}, hashLink({ view: "overview", at: "attention" }, "Needs attention")),
+      el("dd", { data: { strip: "attention" } }, String(attentionCount))),
+    el("div", { class: third[2] === "hurts" && third[1] > 0 ? "strip-hurts" : null }, el("dt", {}, third[0]),
+      el("dd", { data: { strip: third[2] } }, String(third[1]))));
+  const node = el("div", { class: "cockpit" },
     heading("Cockpit"),
     el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, ctx.tool
       ? `What ${who} loads, read from the folders it uses on this machine.`
       : "Every skill copy in the configured sources and in the folders each agent tool reads."),
+    strip,
     el("dl", { class: "counts" },
       count("Skills", c.skills, "skills"),
       count(ctx.tool ? `Copies ${who} loads` : "Copies (folders)", c.copies, "copies"),
@@ -256,7 +269,7 @@ function nextStepCard(ctx) {
 function attention(ctx) {
   const ranked = [...hurtingSkills(ctx.idx, ctx.tool, ctx.bundle.measures), ...rankFindings(findingsFor(ctx.idx, ctx.tool))];
   const section = el("section", { "aria-labelledby": "attention" },
-    el("h2", { id: "attention" }, `Needs attention (${ranked.length})`));
+    el("h2", { id: "attention", tabindex: "-1" }, `Needs attention (${ranked.length})`));
   if (ranked.length === 0) {
     section.append(el("p", { class: "all-clear" }, "Nothing needs attention."));
     return section;
@@ -593,14 +606,16 @@ function scorecardView(ctx) {
     fill(box, rows.length ? table({
       caption: "Scorecard",
       tableClass: "scorecard",
+      // On a phone each row is one line (name, chip, runs) and the whole row opens the skill (style.css).
       rowClass: (r) => (r.help.kind === "hurts" ? "hurt" : null),
       columns: [
-        { label: "Skill", cell: (r) => hashLink({ view: "skill", name: r.name }, r.name) },
+        { label: "Skill", class: "name", cell: (r) => hashLink({ view: "skill", name: r.name }, r.name) },
         { label: "Does it help", class: "help", cell: (r) => [verdictChip(r.help.kind, r.help.word),
-          r.with_without ? el("span", { class: "note" }, ` ${helpNumbers(r.with_without)}`) : null] },
-        { label: "Runs", num: true, cell: (r) => String(r.runs || 0) },
-        { label: "Cost", num: true, cell: (r) => money(r.cost_usd) },
-        { label: "Latest new version", cell: (r) => versionText(r.new_version) },
+          r.with_without ? el("span", { class: "note numbers" }, ` ${helpNumbers(r.with_without)}`) : null] },
+        { label: "Runs", num: true, class: "runs", cell: (r) => [String(r.runs || 0),
+          el("span", { class: "unit" }, (r.runs || 0) === 1 ? " run" : " runs")] },
+        { label: "Cost", num: true, class: "cost", cell: (r) => money(r.cost_usd) },
+        { label: "Latest new version", class: "version", cell: (r) => versionText(r.new_version) },
       ],
       rows,
     }) : el("p", { class: "note", data: { state: "filtered-empty" } }, filter === "hurts"

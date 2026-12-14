@@ -541,3 +541,45 @@ test("copy uses the clipboard API, else the legacy copy, else leaves the text se
   assert.equal(await m.copyText("x", { clipboard: undefined, legacy: () => false }), "selected");
   assert.equal(await m.copyText("x", { clipboard: refuses, legacy: () => { throw new Error("no"); } }), "selected");
 });
+
+test("the failed check links to Needs attention: #/?at=attention is the cockpit, scrolled there", () => {
+  assert.deepEqual(m.parseRoute("#/?at=attention"), { view: "overview", at: "attention" });
+  assert.deepEqual(m.parseRoute("#/?at=elsewhere"), { view: "overview" });
+  assert.equal(m.formatRoute({ view: "overview", at: "attention" }), "#/?at=attention");
+  assert.equal(m.formatRoute({ view: "overview" }), "#/");
+  assert.deepEqual(m.parseRoute(m.formatRoute({ view: "overview", at: "attention" })), { view: "overview", at: "attention" });
+});
+
+test("relativeTime words a recent time and dates an older one", () => {
+  const now = Date.parse("2026-12-14T12:00:00Z");
+  assert.equal(m.relativeTime("2026-12-14T11:59:30Z", now), "just now");
+  assert.equal(m.relativeTime("2026-12-14T11:55:00Z", now), "5 min ago");
+  assert.equal(m.relativeTime("2026-12-14T10:00:00Z", now), "2 h ago");
+  assert.equal(m.relativeTime("2026-12-13T08:00:00Z", now), "yesterday");
+  assert.equal(m.relativeTime("2026-12-11T12:00:00Z", now), "3 days ago");
+  assert.equal(m.relativeTime("2026-11-01T12:00:00Z", now), "2026-11-01 12:00 UTC");
+  assert.equal(m.relativeTime("2026-12-15T12:00:00Z", now), "2026-12-15 12:00 UTC", "a clock behind the scan");
+  assert.equal(m.relativeTime("not a time", now), "");
+});
+
+test("only loopback names are this machine; plain http elsewhere is exposed", () => {
+  for (const h of ["localhost", "127.0.0.1", "127.8.9.1", "[::1]", "::1"]) assert.equal(m.isLoopbackHost(h), true, h);
+  for (const h of ["203.0.113.20", "0.0.0.0", "example.org", "127.0.0.1.example.org", ""]) assert.equal(m.isLoopbackHost(h), false, h);
+  assert.equal(m.exposedOverHttp({ protocol: "http:", hostname: "203.0.113.20" }), true);
+  assert.equal(m.exposedOverHttp({ protocol: "https:", hostname: "203.0.113.20" }), false);
+  assert.equal(m.exposedOverHttp({ protocol: "http:", hostname: "127.0.0.1" }), false);
+});
+
+test("the tool picker's sub-line counts skills and says usage only when events came from that tool", () => {
+  const idx = m.indexCatalog({ instances: [], sources: [], findings: [], agent_tools: [{ id: "claude-code", name: "Claude Code" }, { id: "codex", name: "Codex" }],
+    skills: [{ name: "a", agent_tools: ["claude-code"], instances: [], variants: [] }, { name: "b", agent_tools: ["claude-code", "codex"], instances: [], variants: [] }] });
+  const measures = { sources: { by_tool: { "claude-code": 4, codex: 0 } } };
+  assert.equal(m.toolSubline(idx, "claude-code", measures), "2 skills · usage recorded");
+  assert.equal(m.toolSubline(idx, "codex", measures), "1 skill");
+  assert.equal(m.toolSubline(idx, "claude-code", null), "2 skills", "a published site says nothing about usage");
+  assert.equal(m.toolSubline(idx, "claude-code", { sources: {} }), "2 skills", "an older scorecard without by_tool");
+});
+
+test("dom.js takes the popover attributes and still refuses the rest", () => {
+  for (const name of ["popover", "popovertarget", "popovertargetaction"]) assert.equal(allowedAttribute(name), true, name);
+});

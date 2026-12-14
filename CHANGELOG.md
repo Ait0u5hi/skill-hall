@@ -5,6 +5,19 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view's top bar is one row: the brand, the views, "Scanned 2 h ago" (exact time on hover),
+  the check (a failed check links to Needs attention), the agent-tool picker (each tool with its
+  skill count, and "usage recorded" when the scorecard counted its use events; a styled list with a
+  check on the current tool where the browser supports `appearance: base-select`), a "Local,
+  read-only" shield and a theme icon. The shield's popover says when the catalog was scanned, the
+  address the page is served on, whether a page password is on, and the command that rescans, with
+  Copy (and Sign out, when this browser signed in); the shield turns amber when the page is served
+  over plain HTTP on a network address. The
+  theme is a System / Light / Dark control in a popover. On a phone (600 px and under) the top bar
+  is one line (page title, picker, search) and a tab bar at the bottom holds Cockpit, Skills,
+  Evals, Scorecard and More; the cockpit leads with the next step and three counts, and scorecard
+  rows are one line that opens the skill. `scorecard.json` gains `sources.by_tool`, the use events
+  of each agent tool in the window.
 - Web view, words and numbers: every count meets its noun through one helper ("1 attempt", "2 copies");
   a duplicate's next step counts the copies it lists ("Claude Code reads 2 copies of beta"); a
   new-version try past its limit reads "try 4, past the limit of 3: confirm on held-out prompts";

@@ -72,7 +72,10 @@ export function parseRoute(hash) {
   } catch {
     return { view: "notfound" };
   }
-  if (parts.length === 0) return { view: "overview" };
+  if (parts.length === 0) {
+    // #/?at=attention: the cockpit, scrolled to Needs attention (the top bar's failed check links there).
+    return new URLSearchParams(query).get("at") === "attention" ? { view: "overview", at: "attention" } : { view: "overview" };
+  }
   const [head, ...rest] = parts;
   if (head === "skills" && rest.length === 0) return { view: "skills", query: readQuery(new URLSearchParams(query)) };
   if (head === "skill" && rest.length === 1 && rest[0] !== "") return { view: "skill", name: rest[0] };
@@ -121,6 +124,8 @@ export function formatRoute(route) {
     }
     case "result":
       return `#/result/${enc(route.name)}/${enc(route.id)}`;
+    case "overview":
+      return route.at === "attention" ? "#/?at=attention" : "#/";
     default:
       return "#/";
   }
@@ -418,6 +423,41 @@ export function bundlePath(path) {
 export function formatTime(iso) {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(iso || ""));
   return m ? `${m[1]} ${m[2]} UTC` : String(iso || "");
+}
+
+// "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago"; past a week, the date itself. now and iso are compared
+// as instants, so the words hold in any time zone. "" when iso is not a time.
+export function relativeTime(iso, now = Date.now()) {
+  const t = Date.parse(String(iso || ""));
+  if (!Number.isFinite(t)) return "";
+  const s = Math.round((Number(now) - t) / 1000);
+  if (s < 0) return formatTime(iso);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const days = Math.floor(s / 86400);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return formatTime(iso);
+}
+
+// The address a page is served on is this machine only when its host name is a loopback name or address.
+export function isLoopbackHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+// Plain http on an address other than this machine's: the page and its password cross the network unencrypted.
+export function exposedOverHttp(loc) {
+  return Boolean(loc) && loc.protocol === "http:" && !isLoopbackHost(loc.hostname);
+}
+
+// The agent-tool picker's sub-line for one tool: its skill count, and "usage recorded" only when the local scorecard
+// counted use events from that tool. measures is null on a published site, which then says nothing about usage.
+export function toolSubline(idx, toolId, measures) {
+  const n = idx.catalog.skills.filter((s) => toolLoadsSkill(s, toolId)).length;
+  const runs = measures && measures.sources && measures.sources.by_tool ? own(measures.sources.by_tool, toolId) : undefined;
+  return typeof runs === "number" && runs > 0 ? `${countOf(n, "skill")} · usage recorded` : countOf(n, "skill");
 }
 
 // A moment for people: relative when it is recent ("just now", "5 minutes ago", "today, 1:00 AM", "yesterday,
