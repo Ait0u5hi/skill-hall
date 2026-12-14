@@ -142,7 +142,8 @@ import json, os, subprocess, sys
 from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ["FAKE_DOCKER_LOG"], "a") as fh:
-    fh.write(json.dumps({"runtime": Path(sys.argv[0]).name, "args": args}) + "\n")
+    fh.write(json.dumps({"runtime": Path(sys.argv[0]).name, "args": args, "home": os.environ.get("HOME"),
+                         "leftover": sorted(k for k in os.environ if k.startswith("SKILL_HALL_USER_"))}) + "\n")
 if args[0] == "rm":
     sys.exit(0)
 assert args[0] == "run", args
@@ -653,6 +654,8 @@ class Eval(unittest.TestCase):
             self.assertNotIn(str(creds), " ".join(a))
             self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", [a[i + 1] for i, x in enumerate(a) if x == "-e"])
             self.assertNotIn("ACCESS-made-up", " ".join(a), "the token goes by name, never on the command line")
+            self.assertEqual(c["home"], str(self.h.home), "the runtime's own command finds its storage in the home")
+            self.assertEqual(c["leftover"], [])
             self.assertIn(f"HOME={work}/home", a)
             self.assertIn(f"{os.getuid()}:{os.getgid()}", a)
             self.assertNotIn("--network", a)

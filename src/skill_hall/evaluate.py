@@ -409,7 +409,8 @@ def container_caliper_version(container: Container, runtime: Path, env: dict[str
     code = f"import importlib.metadata as m; print(m.version({CALIPER_PACKAGE!r}))"
     try:
         done = subprocess.run([str(runtime), "run", "--rm", "--network", "none", "--entrypoint", "python3",
-                               container.image, "-c", code], env=env, capture_output=True, text=True, timeout=300)
+                               container.image, "-c", code], env=runtime_env(env), capture_output=True, text=True,
+                              timeout=300)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if done.returncode != 0:
@@ -515,6 +516,23 @@ def borrowed_sign_in(env: dict[str, str], minutes: int = SIGN_IN_MINUTES, now: f
     return {"CLAUDE_CODE_OAUTH_TOKEN": token}
 
 
+_HOME_VARS = ("HOME", "CLAUDE_CONFIG_DIR", *_XDG)
+_USER_PREFIX = "SKILL_HALL_USER_"
+
+
+def runtime_env(env: dict[str, str]) -> dict[str, str]:
+    """The environment for the container runtime's own command (docker or podman): the user's HOME and XDG folders
+    put back, so it finds its contexts, credentials and (rootless podman) its image storage. The container itself
+    gets none of this: only the variables container_command passes by name."""
+    out = {k: v for k, v in env.items() if not k.startswith(_USER_PREFIX)}
+    if env.get(ISOLATED_VAR) == "1":
+        for var in _HOME_VARS:
+            out.pop(var, None)
+            if _USER_PREFIX + var in env:
+                out[var] = env[_USER_PREFIX + var]
+    return out
+
+
 @contextlib.contextmanager
 def isolated_env(env: dict[str, str], minutes: int = SIGN_IN_MINUTES) -> Iterator[dict[str, str]]:
     """The environment for one eval: HOME, CLAUDE_CONFIG_DIR and the XDG folders in a new scratch folder, removed
@@ -526,6 +544,9 @@ def isolated_env(env: dict[str, str], minutes: int = SIGN_IN_MINUTES) -> Iterato
         home = Path(tmp).resolve()
         (home / ".claude").mkdir(mode=0o700)
         scratch = {k: v for k, v in env.items() if k not in (*_CREDENTIAL_VARS, *_XDG)}
+        # The user's own folders, kept aside for the container runtime's command line (runtime_env), which finds its
+        # images, contexts and storage there; nothing started inside a run reads these.
+        scratch.update({_USER_PREFIX + var: env[var] for var in _HOME_VARS if var in env})
         scratch.update(sign_in)
         scratch.update({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude"), ISOLATED_VAR: "1",
                         **{var: str(home / f".{var.lower()}") for var in _XDG}})
@@ -557,11 +578,11 @@ def run_in_container(container: Container, runtime: Path, args: list[str], cwd: 
     name = f"skill-hall-eval-{os.getpid()}-{random.randrange(1 << 32):08x}"
     cmd = container_command(container, runtime, work, cwd, args, env, name)
     try:
-        done = subprocess.run(cmd, env=env)
+        done = subprocess.run(cmd, env=runtime_env(env))
     except OSError as exc:
         raise EvalError(f"cannot start {runtime.name}: {exc.strerror or exc}") from None
     except KeyboardInterrupt:
-        subprocess.run([str(runtime), "rm", "-f", name], env=env, capture_output=True)
+        subprocess.run([str(runtime), "rm", "-f", name], env=runtime_env(env), capture_output=True)
         raise
     if done.returncode not in (0, 3):
         raise EvalError(f"caliper in the container exited {done.returncode}; its output above says why")
