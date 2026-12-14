@@ -1,44 +1,33 @@
-/* skill-hall web view. Values per ADR 0009; tests/test_ui_contrast.py measures every text and control pair.
-   Each colour is given once as light-dark(light, dark): the page follows the system, and the theme button
-   pins one scheme by setting data-theme on the root element. */
+/* skill-hall web view. Values per ADR 0009, held in the design source's skill-hall system and exported here as
+   tokens.css; tests/test_ui_contrast.py measures every text and control pair from that file. The page follows the
+   system scheme, and the theme button pins one by setting data-theme on the root element. */
 
+/* Colours, faces and sizes come from tokens.css, which the design source exports (its consume tool, pinned by
+   DESIGN-SOURCE; do not edit it here, re-export). It follows the system scheme and data-theme pins one. This block
+   only gives the design source's role names the names this stylesheet has always used. */
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#fafafa, #0a0a0a);
-  --panel: light-dark(#ffffff, #141414);
-  --line: light-dark(#e5e5e5, #262626);        /* rules that carry no meaning; never text */
-  --border: light-dark(#d4d4d4, #404040);      /* panel edges that carry no meaning; never text */
-  --text: light-dark(#171717, #ededed);
-  --text-2: light-dark(#525252, #a3a3a3);
-  --muted: light-dark(#737373, #8a8a8a);       /* also the border of every control */
-  --accent: light-dark(#4f46e5, #818cf8);
-  --accent-strong: light-dark(#4338ca, #a5b4fc);
-  --tint: light-dark(#eef2ff, #1e1b4b);
+  --bg: var(--ground);
+  --line: var(--hairline);       /* rules that carry no meaning; never text */
+  --border: var(--panelborder);  /* panel edges that carry no meaning; never text */
+  --text: var(--ink);
+  --text-2: var(--secondary);
+  /* --muted is the design source's role of the same name; it is also the border of every control (--rule holds it too) */
+  --accent-strong: var(--bright);
 
-  --red: light-dark(#991b1b, #fca5a5);
-  --red-bg: light-dark(#fee2e2, rgba(239, 68, 68, 0.15));
-  --amber: light-dark(#92400e, #fcd34d);
-  --amber-bg: light-dark(#fef3c7, rgba(245, 158, 11, 0.15));
-  --orange: light-dark(#9a3412, #fdba74);
-  --orange-bg: light-dark(#ffedd5, rgba(249, 115, 22, 0.15));
-  --purple: light-dark(#6b21a8, #d8b4fe);
-  --purple-bg: light-dark(#f3e8ff, rgba(168, 85, 247, 0.15));
-  --blue: light-dark(#1e40af, #93c5fd);
-  --blue-bg: light-dark(#dbeafe, rgba(59, 130, 246, 0.15));
-  --green: light-dark(#166534, #86efac);
-  --green-bg: light-dark(#dcfce7, rgba(34, 197, 94, 0.15));
-
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, Menlo, Consolas, monospace;
-  --text-sm: 13px;
-  --text-base: 15px;
-  --text-lg: 18px;
-  --text-xl: 24px;
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --target: 32px;
+  --red: var(--s-red);
+  --red-bg: var(--s-red-bg);
+  --amber: var(--s-amber);
+  --amber-bg: var(--s-amber-bg);
+  --orange: var(--s-orange);
+  --orange-bg: var(--s-orange-bg);
+  --purple: var(--s-purple);
+  --purple-bg: var(--s-purple-bg);
+  --blue: var(--s-blue);
+  --blue-bg: var(--s-blue-bg);
+  --green: var(--s-green);
+  --green-bg: var(--s-green-bg);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -837,14 +826,14 @@ table.scorecard .unit { display: none; }
 .chart-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; padding: 0; font-size: var(--text-sm); color: var(--text-2); }
 .chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend .key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-.k-helps { background: light-dark(#2563eb, #3b82f6); }
-.k-none { background: light-dark(#a3a3a3, #737373); }
-.k-hurts { background: light-dark(#ea580c, #ea7a2c); }
-.k-noverdict { background: light-dark(#d4d4d4, #525252); }
-.k-untested { background: light-dark(#e5e5e5, #333333); border: 1px dashed var(--muted); }
+.k-helps { background: var(--series-1); }
+.k-none { background: var(--series-3); }
+.k-hurts { background: var(--series-2); }
+.k-noverdict { background: var(--series-4); }
+.k-untested { background: var(--series-5); border: 1px dashed var(--muted); }
 .k-time { background: var(--accent); }
-.k-ok { background: light-dark(#a3a3a3, #737373); }
-.k-failed { background: light-dark(#ea580c, #ea7a2c); }
+.k-ok { background: var(--series-3); }
+.k-failed { background: var(--series-2); }
 
 .cols { display: flex; gap: 4px; align-items: stretch; margin: 4px 0 8px; overflow-x: auto; }
 .col { flex: 1 1 0; min-width: 14px; display: flex; flex-direction: column; gap: 4px; }
@@ -917,11 +906,11 @@ details.numbers table { font-size: var(--text-sm); }
 .heat .cell { display: block; height: 18px; border-radius: 3px; }
 .heat-legend .key { width: 18px; }
 .heat-0 { background: var(--line); }
-.heat-1 { background: light-dark(#dbeafe, #172554); }
-.heat-2 { background: light-dark(#93c5fd, #1e3a8a); }
-.heat-3 { background: light-dark(#3b82f6, #1d4ed8); }
-.heat-4 { background: light-dark(#1d4ed8, #3b82f6); }
-.heat-5 { background: light-dark(#1e3a8a, #93c5fd); }
+.heat-1 { background: var(--heat-1); }
+.heat-2 { background: var(--heat-2); }
+.heat-3 { background: var(--heat-3); }
+.heat-4 { background: var(--heat-4); }
+.heat-5 { background: var(--heat-5); }
 
 .trend-rows { list-style: none; margin: 0; padding: 0; }
 .trend-rows > li { display: grid; grid-template-columns: minmax(6em, 10em) 64px minmax(0, 1fr) auto; gap: 10px; align-items: center;

@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view's colours, faces and sizes come from one exported file, `web/tokens.css`, with
+  its pin in `web/DESIGN-SOURCE` (the design source's commit and a sha256 per file). The values
+  are ADR 0009's, unchanged, so the page looks the same. `style.css` and `signin.css` hold no
+  colour of their own now; they give their old names (`--bg`, `--text-2`, ...) to the exported
+  ones. The verdict bars and the Trends heatmap use the exported series and heat steps. The
+  contrast test measures `tokens.css`, and fails on a colour written anywhere else.
 - `skill-hall ui service install` runs the web view as a systemd user service that starts at
   boot and again after a crash, with the `--host`, `--port` and `--config` given to it. `status`,
   `print` and `uninstall` go with it. It says when lingering is off, since a user service then

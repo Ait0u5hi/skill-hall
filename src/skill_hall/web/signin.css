@@ -1,18 +1,15 @@
-/* The sign-in page of `skill-hall ui --host`, after agent-workroom's: the app's mark and colours (ADR 0009, the tokens
-   of style.css repeated here), light or dark as the system is, so it reads as the same product.
-   tests/test_ui_contrast.py checks these tokens match style.css and measures the pairs drawn here. */
+/* The sign-in page of `skill-hall ui --host`, after agent-workroom's: the app's mark and colours (ADR 0009, from
+   tokens.css, the same export style.css uses), light or dark as the system is, so it reads as the same product.
+   tests/test_ui_contrast.py checks these names match style.css's and measures the pairs drawn here. */
 
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#fafafa, #0a0a0a);
-  --panel: light-dark(#ffffff, #141414);
-  --border: light-dark(#d4d4d4, #404040);
-  --text: light-dark(#171717, #ededed);
-  --text-2: light-dark(#525252, #a3a3a3);
-  --muted: light-dark(#737373, #8a8a8a);
-  --accent: light-dark(#4f46e5, #818cf8);
-  --accent-strong: light-dark(#4338ca, #a5b4fc);
-  --red: light-dark(#991b1b, #fca5a5);
+  --bg: var(--ground);
+  --border: var(--panelborder);
+  --text: var(--ink);
+  --text-2: var(--secondary);
+  --accent-strong: var(--bright);
+  --red: var(--s-red);
 }
 
 * { box-sizing: border-box; }
