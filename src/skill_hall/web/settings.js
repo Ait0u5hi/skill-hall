@@ -1,0 +1,179 @@
+// The Settings view: what the configuration file says, section by section, after agent-workroom's Settings (sections on
+// the left, rows on the right). The page only reads: every change is shown as the lines to put in the file, with Copy,
+// or as the `skill-hall config` command where one exists. Nothing here writes, and the server takes no write.
+// bundle.settings (bundle.settings_view) is written for the local view only; a published site has none.
+
+import { el, hashLink, setAttr } from "./dom.js";
+import { copyButton } from "./evals.js";
+import {
+  SETTINGS_SECTIONS, agentYaml, configCommand, countOf, forksYaml, ignoreYaml, sourcesYaml, toolName, uiYaml,
+} from "./model.js";
+
+const BANNER = "The page reads only. Each change shows the line to put in the file; Skill Hall picks it up on the next scan.";
+const NO_SETTINGS = "This page was made without the configuration (a published site leaves it out). "
+  + "Run skill-hall ui on this machine to see it.";
+// Names for agent tools the file turns off: the catalog lists only the tools it read.
+const TOOL_NAMES = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", zed: "Zed", opencode: "OpenCode", antigravity: "Antigravity" };
+const LAYOUT_WORDS = { flat: "flat: <name>/SKILL.md", tiers: "tiers: <tier>/<name>/SKILL.md" };
+
+function snippet(text, label) {
+  const pre = el("pre", { class: "command", "aria-label": label }, text);
+  return [pre, copyButton(pre, "Copy")];
+}
+
+// A change the page cannot make: a fold whose summary names it, holding the lines that make it and a Copy button.
+function change(summary, text) {
+  return el("details", { class: "change" }, el("summary", {}, summary), snippet(text, summary));
+}
+
+function block(title, text, help) {
+  return el("div", { class: "setting-extra" },
+    el("h3", { class: "settings-sub" }, title),
+    help ? el("p", { class: "note" }, help) : null,
+    snippet(text, title));
+}
+
+function chip(text, kind) {
+  return el("span", { class: ["badge", kind] }, text);
+}
+
+function gitWords(git) {
+  if (!git) return "not in a git repository";
+  const state = git.dirty === true ? "uncommitted changes" : git.dirty === false ? "no uncommitted changes" : "status unknown";
+  return git.head ? `commit ${git.head.slice(0, 12)}, ${state}` : `no commits, ${state}`;
+}
+
+function sourcesSection(ctx, s) {
+  const found = ctx.idx.catalog.sources;
+  const rows = s.sources.map((entry, i) => ({ ...entry, n: i + 1, scan: found.find((f) => f.index === i + 1) || null }));
+  return [
+    el("p", { class: "setting-help" }, "The skills folders you maintain, in order of precedence: where two hold a skill "
+      + "of the same name, the copy in the earlier one is the reference."),
+    rows.length === 0
+      ? el("p", { class: "note", data: { state: "no-sources" } }, "The file lists no source; only the agent tools' folders are read.")
+      : el("ol", { class: "setting-rows", "aria-label": "Sources" }, rows.map((r) => el("li", { class: "setting", data: { source: String(r.n) } },
+        el("div", {},
+          el("div", { class: "setting-label" }, el("span", { class: "order" }, `${r.n}.`), el("code", {}, r.path),
+            r.scan && r.scan.exists === false ? chip("not found", "k-unreadable") : null),
+          el("div", { class: "setting-help" }, `Layout ${LAYOUT_WORDS[r.layout] || r.layout}`
+            + (r.scan ? ` · ${countOf(r.scan.skills || 0, "skill")} · ${gitWords(r.scan.git)}` : "")),
+          change(`Remove source ${r.n}: copy the change`, sourcesYaml(s.sources, r.n - 1)))))),
+    block("In the file", sourcesYaml(s.sources)),
+    block("Add a source", sourcesYaml([...s.sources, { path: "~/your/skills", layout: "flat" }]),
+      "Replace the last line with your folder; layout: tiers for <tier>/<name>/SKILL.md."),
+  ];
+}
+
+function ignoreSection(s) {
+  return [
+    el("p", { class: "setting-help" }, "Patterns left out of every copy's content hash, on top of git's own ignore rules. "
+      + "A pattern ending in / is a folder name at any depth."),
+    s.ignore.length === 0
+      ? el("p", { class: "note", data: { state: "no-ignore" } }, "The file adds no pattern.")
+      : el("ul", { class: "setting-rows", "aria-label": "Ignore patterns" }, s.ignore.map((p, i) => el("li", { class: "setting" },
+        el("div", {}, el("div", { class: "setting-label" }, el("code", {}, p)),
+          change(`Remove ${p}: copy the change`, ignoreYaml(s.ignore, i)))))),
+    block("In the file", ignoreYaml(s.ignore)),
+    block("Add a pattern", ignoreYaml([...s.ignore, "*.tmp"]), "Replace the last line with your pattern."),
+  ];
+}
+
+function forksSection(s) {
+  return [
+    el("p", { class: "setting-help" }, "Copies meant to differ from the reference, registered by location with the reason."),
+    s.known_forks.length === 0
+      ? el("p", { class: "note", data: { state: "no-forks" } }, "The file registers no fork.")
+      : el("ul", { class: "setting-rows", "aria-label": "Known forks" }, s.known_forks.map((f, i) => el("li", { class: "setting" },
+        el("div", {}, el("div", { class: "setting-label" }, el("code", {}, f.path)),
+          el("div", { class: "setting-help" }, f.reason),
+          change("Remove this fork: copy the change", forksYaml(s.known_forks, i)))))),
+    block("In the file", forksYaml(s.known_forks)),
+    block("Register a fork", forksYaml([...s.known_forks, { path: "~/path/to/the/copy", reason: "why it differs" }]),
+      "Replace the last entry with the copy's folder and why it is meant to differ."),
+  ];
+}
+
+function agentsSection(ctx, s) {
+  const ids = Object.keys(s.agents);
+  return [
+    el("p", { class: "setting-help" }, "Each agent tool is read at its documented folders unless the file turns it off "
+      + "or replaces its folders."),
+    el("ul", { class: "setting-rows", "aria-label": "Agent tools" }, ids.map((id) => {
+      const a = s.agents[id];
+      const tool = ctx.idx.tools.get(id);
+      const folders = Array.isArray(a.folders)
+        ? `Folders from the file: ${a.folders.join(", ") || "none"}`
+        : tool ? `Documented folders: ${countOf(tool.folders.length, "folder")}` : "Documented folders";
+      return el("li", { class: "setting", data: { agent: id } },
+        el("div", {},
+          el("div", { class: "setting-label" }, tool ? tool.name : TOOL_NAMES[id] || toolName(ctx.idx, id),
+            a.enabled ? chip("on", "check-pass") : chip("off", "check-none")),
+          el("div", { class: "setting-help" }, a.enabled ? folders : "Not read: the file turns it off."),
+          a.listed ? el("pre", { class: "command", "aria-label": `${id} in the file` }, agentYaml(id, a)) : null,
+          change(`${a.enabled ? "Turn it off" : "Turn it on"}: copy the change`, agentYaml(id, { ...a, enabled: !a.enabled }))));
+    })),
+  ];
+}
+
+function accessSection(s) {
+  const ui = s.ui || {};
+  const pw = ui.password_set === true ? "on" : ui.password_set === false ? "off" : "-";
+  const commands = [
+    ["Listen on every address", configCommand("ui.host", "0.0.0.0")],
+    ["Back to this machine only", configCommand("ui.host", null)],
+    ["Another port", configCommand("ui.port", ui.port || 8765)],
+  ];
+  return [
+    el("p", { class: "setting-help" }, "Where skill-hall ui listens. Any address but 127.0.0.1 asks for the page password."),
+    el("dl", { class: "facts", data: { access: "facts" } },
+      el("dt", {}, "Address in the file"), el("dd", {}, ui.host ? el("code", {}, ui.host) : "not set (127.0.0.1)"),
+      el("dt", {}, "Port in the file"), el("dd", {}, ui.port ? String(ui.port) : "not set (8765)"),
+      el("dt", {}, "Served now at"), el("dd", {}, ui.served_host ? el("code", {}, `${ui.served_host}:${ui.served_port}`) : "-"),
+      el("dt", {}, "Page password"), el("dd", { data: { password: pw } }, pw === "on" ? "on (kept as a hash beside the file)" : pw)),
+    block("In the file", uiYaml(ui)),
+    el("div", { class: "setting-extra" }, el("h3", { class: "settings-sub" }, "Commands"),
+      commands.map(([what, cmd]) => [el("p", { class: "note" }, what), snippet(cmd, what)]),
+      el("p", { class: "note" }, pw === "on" ? "Change or remove the page password" : "Choose a page password"),
+      snippet(pw === "on" ? "skill-hall ui password set\nskill-hall ui password clear" : "skill-hall ui password set", "Page password")),
+  ];
+}
+
+function otherSection() {
+  return [
+    el("p", { class: "setting-help", data: { state: "not-in-file" } }, "Usage, cost and the checks have no keys in the "
+      + "file in this version: skill-hall usage hook and skill-hall usage collect record use and cost, and the checks take no options."),
+  ];
+}
+
+export function settingsView(ctx) {
+  const s = ctx.bundle.settings;
+  const head = el("h1", { tabindex: "-1" }, "Settings");
+  if (!s) return { title: "Settings", node: el("div", {}, head, el("p", {}, NO_SETTINGS)) };
+  const current = ctx.route.section;
+  const nav = el("nav", { class: "settings-nav", "aria-label": "Settings sections" }, SETTINGS_SECTIONS.map(([key, label]) => {
+    const link = hashLink({ view: "settings", section: key }, label);
+    if (key === current) setAttr(link, "aria-current", "page");
+    return link;
+  }));
+  const label = (SETTINGS_SECTIONS.find(([key]) => key === current) || SETTINGS_SECTIONS[0])[1];
+  const body = {
+    sources: () => sourcesSection(ctx, s),
+    ignore: () => ignoreSection(s),
+    forks: () => forksSection(s),
+    agents: () => agentsSection(ctx, s),
+    access: () => accessSection(s),
+    other: () => otherSection(),
+  }[current] || (() => sourcesSection(ctx, s));
+  return {
+    title: `Settings: ${label}`,
+    node: el("div", {},
+      head,
+      el("p", { class: "lede" }, "Configuration file: ", el("code", { data: { config: "path" } }, s.path),
+        s.found ? "" : " (no file yet: every key is optional)"),
+      el("p", { class: "banner info", role: "note" }, BANNER),
+      el("div", { class: "card settings" },
+        el("div", { class: "settings-grid" }, nav,
+          el("section", { class: "settings-body", "aria-labelledby": "settings-section", data: { section: current } },
+            el("h2", { id: "settings-section" }, label), body())))),
+  };
+}

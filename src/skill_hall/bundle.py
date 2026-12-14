@@ -38,14 +38,14 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from .catalog import TOO_LARGE, Catalog, _clean, tokens
-from .config import Config
+from .config import AGENT_TOOL_IDS, Config
 from .paths import NAME_ENDS, HomeScrubber, expand_user_path
 from .scan import LARGE_FILE_BYTES, body_of, file_set, variant_of
 
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
-WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "icon.svg", "i-shield.svg",
-             "i-theme.svg", "i-search.svg")
+WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "settings.js", "icon.svg",
+             "i-shield.svg", "i-theme.svg", "i-search.svg", "i-settings.svg")
 TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
 DIFF_READ_CAP = 256 * 1024  # a file larger than this is compared by size, not by lines
 DIFF_LINES_CAP = 4000  # lines of one fork's diff
@@ -241,8 +241,34 @@ def _release_signals(held) -> None:
         pass
 
 
+def settings_view(cfg: Config, home: Path, served_host: str | None = None, served_port: int | None = None,
+                  password_set: bool | None = None) -> dict:
+    """What the configuration file says, section by section, for the local view's Settings page: the file's own
+    values (paths from ~), not what the scan made of them. Page access says whether a page password is set, never the
+    password or its hash. The local view only: `site` and `ui --as-published` leave it out."""
+    scrub = HomeScrubber(home)
+    agents = {}
+    for tool in AGENT_TOOL_IDS:
+        over = cfg.agents.get(tool)
+        agents[tool] = {"enabled": True if over is None else over.enabled,
+                        "folders": None if over is None or over.folders is None
+                        else [scrub.path(f) for f in over.folders],
+                        "listed": over is not None}
+    return {
+        "path": scrub.path(cfg.path),
+        "found": cfg.found,
+        "sources": [{"path": scrub.path(s.path), "layout": s.layout} for s in cfg.sources],
+        "known_forks": [{"path": scrub.path(f.path), "reason": f.reason} for f in cfg.known_forks],
+        "agents": agents,
+        "ignore": list(cfg.ignore),
+        "ui": {"host": cfg.ui_host, "port": cfg.ui_port, "served_host": served_host, "served_port": served_port,
+               "password_set": password_set},
+    }
+
+
 def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: bool = True,
-                 notes: list[str] | None = None, measures: dict | None = None, signin: bool = False) -> dict[str, dict]:
+                 notes: list[str] | None = None, measures: dict | None = None, signin: bool = False,
+                 settings: dict | None = None) -> dict[str, dict]:
     """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
     manifest.json, written last, holds it under "files", with this tool's schema.
 
@@ -251,7 +277,8 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     shown as they are; the home folder is still ~. When publishing, notes (if given) receives one line for each
     path outside the home folder that a skill's text names and no label covers: it is published as written.
     measures (the local view only) is the scorecard and eval summary the page shows under each skill. signin marks a
-    bundle served behind the page password (`ui --host`), so the page offers a sign-out."""
+    bundle served behind the page password (`ui --host`), so the page offers a sign-out. settings (the local view
+    only) is settings_view(): what the configuration file says, for the Settings page."""
     external = _external_paths(catalog, HomeScrubber(home)) if publish else []
     scrub = ExportScrubber(home, external, withhold_links=publish)
     out.mkdir(exist_ok=True)
@@ -319,6 +346,8 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     extra = {"measures": measures} if measures is not None else {}
     if signin:
         extra["signin"] = True
+    if settings is not None:
+        extra["settings"] = settings
     write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
                                 "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
                                                          "files": FILES_CAP},

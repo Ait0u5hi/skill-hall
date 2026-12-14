@@ -3,11 +3,12 @@
 
 import { append, el, fill, hashLink, setAttr } from "./dom.js";
 import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip, when as whenEl } from "./evals.js";
+import { settingsView } from "./settings.js";
 import {
   KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
   estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
-  searchedFolders, sharedBy, skillRows, sortRows, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
+  searchedFolders, sharedBy, skillRows, sortRows, sourcesYaml, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
   verdictCounts, verdictKind, hurtSentence, knownForkSnippet, skillActions, skillTiles,
 } from "./model.js";
 
@@ -48,6 +49,7 @@ export function render(ctx) {
     case "evals": return evalsView(ctx);
     case "result": return evalView(ctx);
     case "setup": return setupView(ctx);
+    case "settings": return settingsView(ctx);
     default: return notFound();
   }
 }
@@ -932,8 +934,22 @@ function sourcesView(ctx) {
         ? "The skills folders named in the configuration, in order of precedence: the first one holds the reference copy."
         : "The configuration names no source; only the agent tools' folders were read."),
       el("p", { class: "note" }, `Configuration: ${idx.catalog.config.path}${idx.catalog.config.found ? "" : " (not found)"}`),
-      list.length ? table({ caption: "Sources", columns, rows: list }) : null),
+      list.length ? table({ caption: "Sources", columns, rows: list }) : null,
+      fileSays(ctx)),
   };
+}
+
+// What the configuration file says about sources, beside what the scan found; the Settings page has the rest.
+function fileSays(ctx) {
+  const s = ctx.bundle.settings;
+  if (!s) return null;
+  const pre = el("pre", { class: "command", "aria-label": "The sources in the file", data: { snippet: "file-sources" } },
+    sourcesYaml(s.sources));
+  return el("section", { class: "card", "aria-labelledby": "file-says" },
+    el("h2", { id: "file-says" }, "What the file says"),
+    pre, copyButton(pre, "Copy"),
+    el("p", { class: "note" }, hashLink({ view: "settings", section: "sources" }, "Settings: Sources"),
+      " shows each line with the change to add or remove it."));
 }
 
 function gitCell(git) {

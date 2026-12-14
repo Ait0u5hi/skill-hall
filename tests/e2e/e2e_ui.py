@@ -480,6 +480,110 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
 RESULT_SKILL = "tidy"
 
 
+
+
+def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bool) -> None:
+    """The Settings view: what the configuration file says, section by section, with no control that writes. The local
+    view carries the file; an export says it was made without it."""
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/settings")
+        r.check(h1(w) == "Settings", f"{label}: the settings view opens")
+        r.check(p.locator('#top [data-view="settings"][aria-current="page"]').first.text_content() == "Settings",
+                f"{label}: the Settings nav item is current")
+        if not local:
+            text = p.locator("main").text_content() or ""
+            r.check("made without the configuration" in text, f"{label}: an export says it has no configuration", text[:200])
+            return
+        banner = (p.locator(".banner").first.text_content() or "").strip()
+        r.check(banner.startswith("The page reads only."), f"{label}: the settings banner says the page only reads", banner)
+        r.check((p.locator('[data-config="path"]').text_content() or "") == "~/.config/skill-hall/config.yaml",
+                f"{label}: the file's path is shown from ~")
+        rows = p.locator("[data-source]")
+        r.check(rows.count() == len(catalog["sources"]), f"{label}: one row per source in the file", str(rows.count()))
+        missing = [x["index"] for x in catalog["sources"] if x.get("exists") is False]
+        flagged = [int(rows.nth(i).get_attribute("data-source")) for i in range(rows.count())
+                   if rows.nth(i).locator(".k-unreadable").count()]
+        r.check(missing and flagged == missing, f"{label}: a source not on this machine carries a not found chip",
+                f"{flagged} vs {missing}")
+        r.check(p.locator("main form, main input:not([type=search]), main textarea").count() == 0,
+                f"{label}: the settings view holds no field that would write")
+        p.locator("details.change > summary").first.click()
+        shown = p.locator("details.change[open] pre").first.text_content() or ""
+        r.check(shown.startswith("sources:") and catalog["sources"][0]["path"] not in shown.split("\n")[1],
+                f"{label}: the remove change is the sources block without that source", shown[:120])
+        w.go(base + "#/settings/access")
+        r.check(p.locator('[data-password="off"]').count() == 1, f"{label}: page access says no password is set")
+        cmds = [t.strip() for t in p.locator("main pre.command").all_text_contents()]
+        r.check("skill-hall config set ui.host 0.0.0.0" in cmds, f"{label}: page access offers the config command", str(cmds))
+        r.check(p.locator("button:not([data-copy])", has_text="Save").count() == 0,
+                f"{label}: no button pretends to save")
+        w.go(base + "#/settings/other")
+        r.check(p.locator('[data-state="not-in-file"]').count() == 1, f"{label}: usage and checks say they are not in the file")
+        w.go(base + "#/sources")
+        r.check(p.locator('[data-snippet="file-sources"]').count() == 1, f"{label}: the sources view shows what the file says")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation in settings",
+                str(w.errors + w.violations()))
+    finally:
+        w.close()
+
+
+def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> None:
+    """The sign-in page of `ui --host`: a wrong page password reads as a sentence, the right one brings the page, and
+    its Settings say the page password is on. 127.0.0.2 is a loopback address other than 127.0.0.1, so a browser there
+    signs in as any other machine would."""
+    python = Path(skill_hall).parent / "python"
+    config = home / ".config" / "skill-hall" / "config.yaml"
+    subprocess.run([str(python), "-c", "import sys; from pathlib import Path; from skill_hall import server as s; "
+                    "s.write_password(s.password_file(Path(sys.argv[1])), sys.argv[2])", str(config), SIGN_IN_WORD],
+                   check=True, env=clean_env(home))
+    env = {**clean_env(home), "PYTHONUNBUFFERED": "1"}
+    proc = subprocess.Popen([skill_hall, "ui", "--host", "127.0.0.2", "--port", "0", "--cache", str(cache)], cwd=str(home),
+                            env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    w = None
+    try:
+        url = None
+        for _ in range(40):
+            m = re.match(r"^Open (http://127\.0\.0\.2:\d+/)$", (proc.stdout.readline() or "").strip())
+            if m:
+                url = m.group(1)
+                break
+        r.check(url is not None, "sign-in: ui --host 127.0.0.2 prints its address")
+        if not url:
+            return
+        w = Watched(browser, DESKTOP)
+        p = w.page
+        p.goto(url, wait_until="load")
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        r.check(p.locator("h1.brand .logo").count() == 1, "sign-in: the page shows the app's mark")
+        p.fill("#current", "not the right one at all")
+        p.click("#signin button")
+        p.wait_for_function("() => document.getElementById('signin-error').textContent !== ''", timeout=10000)
+        said = p.locator("#signin-error").text_content()
+        r.check(said == "That isn't the page password.", "sign-in: a wrong password reads as a sentence", said)
+        p.fill("#current", SIGN_IN_WORD)
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click("#signin button")
+        p.wait_for_selector("#top .nav", timeout=20000)
+        r.check(p.locator("#signin-part").count() == 0, "sign-in: the right password brings the page itself")
+        p.goto("about:blank")
+        p.goto(url + "#/settings/access", wait_until="load")
+        p.wait_for_selector("main [data-password]", timeout=20000)
+        r.check(p.locator('main [data-password="on"]').count() == 1, "sign-in: settings say the page password is on")
+        r.check(w.violations() == [], "sign-in: no policy violation", str(w.violations()))
+    finally:
+        if w is not None:
+            w.close()
+        proc.terminate()
+        proc.wait(timeout=20)
+        if proc.stdout:
+            proc.stdout.close()
+
+
+SIGN_IN_WORD = "e2e only " + "x" * 12
+
+
 def eval_records(home: Path) -> None:
     """Made-up eval records in the home's state folder: helps, hurts, not loaded, no effect, and an accepted new
     version, so the Evals list has something under each filter chip."""
@@ -643,7 +747,8 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new"]
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/settings", "#/settings/agents",
+          "#/settings/access"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:
@@ -848,6 +953,7 @@ def fixture_run(args, r: Report) -> None:
                 for label, base in targets:
                     print(f"----  {label}: {base.rstrip('/')}", flush=True)
                     stage(r, label, "walkthrough", walkthrough, r, browser, base, catalog, label, names)
+                    stage(r, label, "settings", settings, r, browser, base, catalog, label, label == "ui")
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
@@ -892,6 +998,9 @@ def fixture_run(args, r: Report) -> None:
                           ["#/evals", "#/evals/new"])
                 finally:
                     rated_ui.stop()
+                if args.plant is None:
+                    print("----  ui --host 127.0.0.2: the sign-in page", flush=True)
+                    stage(r, "sign-in", "sign in", sign_in, r, browser, args.skill_hall, h.home, h.root / "cache-signin")
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()

@@ -199,6 +199,12 @@ a.check:hover .badge { text-decoration: underline; }
 .icon-button::before { content: ""; width: 18px; height: 18px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 .i-theme { --icon: url("i-theme.svg"); }
 .i-search { --icon: url("i-search.svg"); }
+.i-settings { --icon: url("i-settings.svg"); }
+a.icon-button[aria-current="page"] { color: var(--accent); border-color: var(--accent); background: var(--tint); }
+/* Between a phone and a wide window the brand keeps its mark and drops its name, so brand, views and controls fit one row. */
+@media (min-width: 601px) and (max-width: 1360px) {
+  .brand { font-size: 0; gap: 0; }
+}
 a.icon-button { min-height: var(--target); border: 1px solid var(--muted); border-radius: var(--radius-md); background: var(--panel); }
 
 .chip {
@@ -614,6 +620,42 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
   .facts dd { margin-bottom: 6px; }
 }
 
+/* ---------- A card's first heading sits at its top edge (no empty band above it) ---------- */
+
+.card > h2:first-child, .card > h3:first-child { margin-top: 0; }
+
+/* ---------- Settings: what the configuration file says, after agent-workroom's Settings (sections on the left) ---------- */
+
+.banner { border-radius: var(--radius-md); padding: 10px 12px; margin: 0 0 12px; }
+.banner.info { color: var(--text); background: var(--tint); border: 1px solid var(--accent); }
+.card.settings { padding: 0; overflow: hidden; }
+.settings-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 360px; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-right: 1px solid var(--line); }
+.settings-nav a {
+  display: flex; align-items: center; min-height: var(--target); padding: 0 10px;
+  border-radius: var(--radius-md); color: var(--text-2); text-decoration: none;
+}
+.settings-nav a:hover { background: var(--tint); color: var(--text); }
+.settings-nav a[aria-current="page"] { background: var(--tint); color: var(--accent-strong); font-weight: 600; }
+.settings-body { padding: 14px 20px 18px; min-width: 0; }
+.settings-body > h2 { margin-top: 0; }
+.setting-help { color: var(--text-2); font-size: var(--text-sm); margin: 2px 0 6px; }
+.setting-rows { list-style: none; margin: 0 0 8px; padding: 0; }
+.setting { padding: 12px 0; border-top: 1px solid var(--line); }
+.setting:first-child { border-top: 0; }
+.setting-label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.setting-label .order { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.setting-extra { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 8px; }
+.settings-sub { margin: 4px 0 6px; font-size: var(--text-sm); color: var(--text-2); text-transform: uppercase; letter-spacing: .05em; }
+.change { margin: 6px 0 0; }
+.change > summary { display: inline-flex; align-items: center; min-height: 24px; color: var(--accent); cursor: pointer; font-size: var(--text-sm); }
+.change[open] > summary { margin-bottom: 6px; }
+
+@media (max-width: 760px) {
+  .settings-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .settings-nav { flex-direction: row; overflow-x: auto; gap: 2px; padding: 6px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .settings-nav a { flex: none; white-space: nowrap; }
+  .settings-body { padding: 12px; }
 /* ---------- The Evals list: filter chips with counts, and a small interval track per result ---------- */
 
 .chips button .n { color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -693,7 +735,7 @@ table.copies-table td .sub + .sub { margin-top: 2px; }
   .bar { flex-wrap: nowrap; gap: 8px; }
   .brand { font-size: 0; margin: 0; gap: 0; }
   .page-title { display: block; flex: 1 1 auto; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .top-nav, .controls .status, .controls .shield, .controls #theme { display: none; }
+  .top-nav, .controls .status, .controls .shield, .controls #theme, .controls .settings-link { display: none; }
   .controls { flex-wrap: nowrap; margin-left: 0; gap: 6px; min-width: 0; }
   #agent-tool { max-width: 11em; }
   .phone-only { display: inline-flex; }

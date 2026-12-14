@@ -20,7 +20,7 @@ const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], 
   ["tools", "Agent tools"], ["sources", "Sources"]];
 const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab bar; the rest sit under More
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
-  sources: "sources", evals: "evals", result: "evals", setup: "evals" };
+  sources: "sources", evals: "evals", result: "evals", setup: "evals", settings: "settings" };
 
 const state = { route: null, idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [], focusSearch: false };
 const main = document.getElementById("main");
@@ -180,6 +180,14 @@ function navLink(view, label, cls) {
   return link;
 }
 
+// Settings sits beside the theme as an icon, as agent-workroom keeps it apart from the views, so the bar stays one row.
+function settingsLink() {
+  const link = navLink("settings", el("span", { class: "visually-hidden" }, "Settings"), "icon-button");
+  link.classList.add("i-settings", "settings-link");
+  setAttr(link, "title", "Settings");
+  return link;
+}
+
 async function buildTop(catalog) {
   state.navLinks = [];
   const s = catalog.summary;
@@ -200,12 +208,13 @@ async function buildTop(catalog) {
     }
   });
   const controls = el("div", { class: "controls" }, el("span", { class: "status" }, scanned, checkChip(s)),
-    toolPicker(catalog), search, shield, themeButton);
+    toolPicker(catalog), search, shield, settingsLink(), themeButton);
   const morePop = el("div", { id: "more-pop", class: ["pop", "more-pop"], popover: "auto", role: "dialog", "aria-label": "More" },
     el("p", { class: "pop-title" }, "More"),
     el("ul", { class: "more-list" },
       el("li", {}, navLink("tools", "Agent tools")),
       el("li", {}, navLink("sources", "Sources")),
+      el("li", {}, navLink("settings", "Settings")),
       el("li", {}, el("button", { type: "button", popovertarget: "trust-pop", class: ["shield", exposed ? "warn" : null] }, "Local, read-only")),
       el("li", {}, el("button", { type: "button", popovertarget: "theme-pop" }, "Theme"))),
     el("p", { class: "note" }, scanned.cloneNode(true), " · ", checkChip(s, false)));
@@ -265,7 +274,7 @@ function draw(focus) {
   for (const link of state.navLinks) setAttr(link, "aria-current", link.dataset.view === section ? "page" : null);
   state.route = route;
   const more = document.getElementById("more");
-  if (more) more.classList.toggle("current", section === "tools" || section === "sources");
+  if (more) more.classList.toggle("current", section === "tools" || section === "sources" || section === "settings");
   for (const pop of top.querySelectorAll(".pop")) if (pop.matches(":popover-open")) pop.hidePopover();
   const search = state.focusSearch && route.view === "skills" ? document.getElementById("f-q") : null;
   state.focusSearch = false;

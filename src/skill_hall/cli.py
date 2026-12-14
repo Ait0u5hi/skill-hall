@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .bundle import BundleError, build_bundle, remove_marked_folder, write_bundle
+from .bundle import BundleError, build_bundle, remove_marked_folder, settings_view, write_bundle
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
@@ -349,8 +349,11 @@ def _ui(args: argparse.Namespace) -> int:
         try:
             run = start_run_folder(root)
             measures = None if args.as_published else ui_measures(catalog, state_dir(os.environ, home))
+            settings = None if args.as_published else settings_view(
+                cfg, home, served_host=host, served_port=server.port,
+                password_set=read_password(password_file(cfg.path)) is not None)
             manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published,
-                                    measures=measures, signin=True)
+                                    measures=measures, signin=True, settings=settings)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
