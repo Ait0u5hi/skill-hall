@@ -10,9 +10,12 @@ import getpass
 import json
 import os
 import re
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__, service
@@ -20,6 +23,7 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, settings_vi
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
+from .jobs import Jobs
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
     load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
 from .output import check_word, summary_lines, write_outputs
@@ -377,6 +381,45 @@ def _ui_place(args: argparse.Namespace, cfg: Config) -> tuple[str, int] | None:
     return host, port
 
 
+def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, published: bool, n: int) -> dict:
+    """Read the skills again, write the page's files into a new folder of the run (export, export-1, ...) and serve
+    them; returns the catalog. The folder served before is removed once the new one is in place."""
+    catalog = build_catalog(cfg, home)
+    measures = None if published else ui_measures(catalog, state_dir(os.environ, home))
+    settings = None if published else settings_view(
+        cfg, home, served_host=host, served_port=server.port,
+        password_set=read_password(password_file(cfg.path)) is not None)
+    out = run / ("export" if n == 0 else f"export-{n}")
+    manifest = write_bundle(catalog, cfg, home, out, publish=published, measures=measures, signin=True,
+                            settings=settings)
+    before = server.bundle_dir
+    server.load(out, manifest)
+    if before is not None and before != out and before.parent == run:
+        shutil.rmtree(before, ignore_errors=True)
+    return catalog
+
+
+def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, catalog: dict) -> Jobs:
+    """The rescan and eval jobs the page can start (the local view only: a published view starts nothing)."""
+    lock = threading.Lock()
+    state = {"n": 0, "skills": {s["name"] for s in catalog.get("skills", []) if isinstance(s.get("name"), str)}}
+
+    def rescan() -> str:
+        with lock:
+            state["n"] += 1
+            umask = os.umask(0o077)
+            try:
+                fresh = _ui_build(load_config(cfg.path, home), home, run, server,
+                                  host, False, state["n"])
+            finally:
+                os.umask(umask)
+            state["skills"] = {s["name"] for s in fresh.get("skills", []) if isinstance(s.get("name"), str)}
+            s = fresh["summary"]
+            return f"{s['skills']} skills, check {check_word(s)}"
+
+    return Jobs(home, run / "jobs", rescan, shlex.split(hook_command(home=None)), lambda: set(state["skills"]))
+
+
 def _ui(args: argparse.Namespace) -> int:
     home = _home()
     if args.action == "password":
@@ -407,24 +450,19 @@ def _ui(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, _stop)
     run = None
     try:
-        catalog = build_catalog(cfg, home)
         root = _user_path(args.cache, home) if args.cache else default_cache_dir(os.environ, home)
         umask = os.umask(0o077)  # the run's files hold the skills' text: readable by this user only
         try:
             run = start_run_folder(root)
-            measures = None if args.as_published else ui_measures(catalog, state_dir(os.environ, home))
-            settings = None if args.as_published else settings_view(
-                cfg, home, served_host=host, served_port=server.port,
-                password_set=read_password(password_file(cfg.path)) is not None)
-            manifest = write_bundle(catalog, cfg, home, run / "export", publish=args.as_published,
-                                    measures=measures, signin=True, settings=settings)
+            catalog = _ui_build(cfg, home, run, server, host, args.as_published, 0)
         except (BundleError, OSError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
             print(f"skill-hall: cannot write to {scrub.path(root)}: {scrub.text(reason)}", file=sys.stderr)
             return 2
         finally:
             os.umask(umask)
-        server.load(run / "export", manifest)
+        if not args.as_published:
+            server.jobs = _ui_jobs(cfg, home, run, server, host, catalog)
         s = catalog["summary"]
         print(f"skill-hall ui: {s['skills']} skills, check {check_word(s)}")
         print(f"Open {server.url}")

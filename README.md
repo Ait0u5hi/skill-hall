@@ -63,7 +63,8 @@ searchable list; a page per skill with its copies, diffs between them, its SKILL
 measures; the agent tools and the sources. Evals lists every `skill-hall eval` record and opens
 each one: the verdict, the win rate with its interval and noise band, the checks behind it, cost
 per arm and per-prompt scores, or a new version's decision with the gate's checks. A form builds
-an eval command to copy; the page itself only reads. A switch narrows every view to one agent
+an eval command to copy, and the server can start that eval or a rescan for your own or a
+signed-in browser (`POST /api/evals`, `/api/rescan`; see docs/ui.md). A switch narrows every view to one agent
 tool. A value nothing measured shows as "-", "not measured yet" or "unchecked", never as zero.
 `skill-hall site --out DIR` writes the same page as static files, without usage or eval results.
 
