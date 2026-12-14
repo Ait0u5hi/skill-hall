@@ -44,6 +44,9 @@ with log.open("a") as fh:
     fh.write(json.dumps({"arm": arm, "args": args, "cwd": os.getcwd(), "spec": spec_path.name, "skills": skills,
                          "sandbox": spec.get("sandbox"), "stage": sorted(os.listdir(spec_path.parent)),
                          "home": os.environ.get("HOME"),
+                         "config": os.environ.get("CLAUDE_CONFIG_DIR"),
+                         "token": os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"),
+                         "isolated": os.environ.get("SKILL_HALL_EVAL_ISOLATED"),
                          "finds_body": os.environ.get("FAKE_SCAN") == "1" and any(
                              "Step one" in f.read_text(errors="ignore")
                              for f in Path(os.environ["HOME"]).parent.rglob("*") if f.is_file()),
@@ -98,6 +101,9 @@ b = re.search(r"<answer_b>\n(.*?)\n</answer_b>", text, re.S).group(1)
 prompt = re.search(r"<request>\n(.*?)\n</request>", text, re.S).group(1)
 inputs = re.search(r"<inputs>\n(.*?)\n</inputs>", text, re.S).group(1)
 expect = re.search(r"<expected_outcome>\n(.*?)\n</expected_outcome>", text, re.S)
+if os.environ.get("FAKE_JUDGE_ENV_LOG"):
+    with open(os.environ["FAKE_JUDGE_ENV_LOG"], "a") as fh:
+        fh.write(" ".join(f"{k}={v}" for k, v in sorted(os.environ.items())) + "\n")
 if os.environ.get("FAKE_JUDGE_LOG"):
     with open(os.environ["FAKE_JUDGE_LOG"], "a") as fh:
         fh.write(json.dumps({"prompt": prompt, "inputs": inputs, "expect": expect and expect.group(1)}) + "\n")
@@ -160,6 +166,10 @@ sys.exit(subprocess.run(args[i + 1:], cwd=cwd, env=env).returncode)
 '''
 
 
+FAKE_SIGN_IN = "-".join(("made", "up", "token"))  # never a real sign-in
+SIGN_IN_VAR = ev._CREDENTIAL_VARS[1]  # the setup-token variable, named once
+
+
 def _script(path: Path, body: str) -> None:
     path.write_text(f"#!{sys.executable}\n" + textwrap.dedent(body), encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -203,7 +213,7 @@ class Eval(unittest.TestCase):
 
     def run_eval(self, *args: str, code: int = 0, **env: str):
         full = {"PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONPATH": str(self.site),
-                "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", **env}
+                "FAKE_LOG": str(self.log), "FAKE_SKILL": "tidy", SIGN_IN_VAR: FAKE_SIGN_IN, **env}
         done = self.h.run("eval", *args, env=full)
         self.assertEqual(done.returncode, code, done.stderr + done.stdout)
         self.done = done
@@ -596,10 +606,18 @@ class Eval(unittest.TestCase):
     def docker_calls(self) -> list[dict]:
         return [json.loads(line) for line in self.docker_log.read_text().splitlines()]
 
-    def test_container_sees_only_a_staged_copy(self):
+    def creds(self, minutes: float = 600) -> Path:
+        """A made-up Claude Code credentials file: an access token, a refresh token and an MCP server's token."""
         creds = self.h.home / ".claude" / ".credentials.json"
         creds.parent.mkdir(parents=True, exist_ok=True)
-        creds.write_text("{}")
+        access, refresh = "accessToken", "refreshToken"  # the file's own key names
+        oauth = {access: "ACCESS-made-up", refresh: "REFRESH-made-up",
+                 "expiresAt": int((ev.time.time() + minutes * 60) * 1000)}
+        creds.write_text(json.dumps({"claudeAiOauth": oauth, "mcpOAuth": {"server|1": {access: "MCP-made-up"}}}))
+        return creds
+
+    def test_container_sees_only_a_staged_copy(self):
+        creds = self.creds()
         (self.project / "history.jsonl").write_text("{}\n")
         (self.project / "other.eval.yaml").write_text("tasks: []\n")
         (self.project / ".caliper").mkdir()
@@ -613,8 +631,10 @@ class Eval(unittest.TestCase):
             mounts = [a[i + 1] for i, x in enumerate(a) if x == "-v"]
             work = mounts[0].split(":")[0]
             self.assertEqual(mounts[0], f"{work}:{work}")
-            self.assertEqual(mounts[1:], [f"{creds}:{work}/home/.claude/.credentials.json:ro"],
-                             "the scratch folder and the sign-in, read-only; never the home folder")
+            self.assertEqual(mounts[1:], [], "the scratch folder only: never the home folder or the credentials")
+            self.assertNotIn(str(creds), " ".join(a))
+            self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", [a[i + 1] for i, x in enumerate(a) if x == "-e"])
+            self.assertNotIn("ACCESS-made-up", " ".join(a), "the token goes by name, never on the command line")
             self.assertIn(f"HOME={work}/home", a)
             self.assertIn(f"{os.getuid()}:{os.getgid()}", a)
             self.assertNotIn("--network", a)
@@ -652,6 +672,34 @@ class Eval(unittest.TestCase):
         a = run["args"]
         self.assertIn("ANTHROPIC_API_KEY", [a[i + 1] for i, x in enumerate(a) if x == "-e"])
         self.assertEqual([x for x in a if x == "-v"], ["-v"], "a key, so no credentials file is mounted")
+
+    def test_runs_start_from_a_scratch_home_with_the_access_token_only(self):
+        self.creds()
+        (self.h.home / ".claude" / "CLAUDE.md").write_text("the user's own rules")
+        judge_log = self.h.root / "judge-env.log"
+        self.run_eval(str(self.spec()), CLAUDE_CODE_OAUTH_TOKEN="", FAKE_JUDGE_ENV_LOG=str(judge_log))
+        for c in self.calls():
+            self.assertFalse(Path(c["home"]).is_relative_to(self.h.home), "never the user's home")
+            self.assertEqual(c["config"], str(Path(c["home"]) / ".claude"))
+            self.assertEqual(c["token"], "ACCESS-made-up", "the access token alone, by variable")
+            self.assertEqual(c["isolated"], "1")
+            self.assertFalse(Path(c["home"]).exists(), "the scratch home is removed afterwards")
+        seen = judge_log.read_text()
+        self.assertNotIn("REFRESH-made-up", seen)
+        self.assertNotIn("MCP-made-up", seen)
+        self.assertNotIn(str(self.h.home), seen.split("HOME=")[1].split()[0], "the judge runs from the scratch home")
+        self.assertEqual(self.record()["method"]["home"], "scratch")
+        self.assertFalse((self.h.home / ".claude" / "projects").exists(), "nothing lands in the user's history")
+
+    def test_a_sign_in_about_to_renew_is_refused(self):
+        self.creds(minutes=20)
+        self.run_eval(str(self.spec()), code=2, CLAUDE_CODE_OAUTH_TOKEN="")
+        self.assertIn("renews in 20 minutes", self.done.stderr)
+        self.assertFalse(self.log.exists(), "nothing ran")
+
+    def test_no_sign_in_is_refused(self):
+        self.run_eval(str(self.spec()), code=2, CLAUDE_CODE_OAUTH_TOKEN="")
+        self.assertIn("no sign-in", self.done.stderr)
 
     def test_host_runs_say_so(self):
         self.run_eval(str(self.spec()))

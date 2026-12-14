@@ -647,6 +647,10 @@ export function trustChecks(rec) {
   add(rec.method.sandbox ? "info" : "unchecked", "Sandbox", rec.method.sandbox === "container"
     ? "container: the agent saw a staged copy of the task files"
     : rec.method.sandbox === "host" ? "host: the user's whole file system, with caliper's cheat check alone" : "not recorded");
+  add(rec.method.home ? (rec.method.home === "scratch" ? "ok" : "fail") : "unchecked", "Home",
+    rec.method.home === "scratch" ? "scratch: none of the user's settings, memory or history reached the run"
+      : rec.method.home === "user" ? "the user's own: their settings and history could reach the agent and grader"
+        : "not recorded");
   add("unchecked", "Judge against a person's labels", "not built yet");
   if (main && main.verdict_note) add("info", "Verdict withdrawn", main.verdict_note);
   return checks;

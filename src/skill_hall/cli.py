@@ -21,7 +21,7 @@ from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
-    load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
+    isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -685,14 +685,15 @@ def _eval(args: argparse.Namespace) -> int:
         if args.held_out and not args.candidate:
             print("skill-hall eval: --held-out goes with --candidate", file=sys.stderr)
             return 2
-        if args.candidate:
-            held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
-            record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
-                                   dict(os.environ), workers=args.judge_workers, grader=args.grader_model,
-                                   state=state_dir(os.environ, home), held_out=held, container=box)
-        else:
-            record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, dict(os.environ),
-                              workers=args.judge_workers, grader=args.grader_model, container=box)
+        held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
+        with isolated_env(dict(os.environ)) as env:
+            if args.candidate:
+                record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
+                                       env, workers=args.judge_workers, grader=args.grader_model,
+                                       state=state_dir(os.environ, home), held_out=held, container=box)
+            else:
+                record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, env,
+                                  workers=args.judge_workers, grader=args.grader_model, container=box)
     except EvalError as exc:
         print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
         return 2

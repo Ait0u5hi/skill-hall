@@ -20,6 +20,7 @@ the prompts or a path. caliper keeps its own full results, transcripts included,
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -30,11 +31,12 @@ from fractions import Fraction
 import shutil
 import subprocess
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Iterator
 
 import yaml
 
@@ -474,18 +476,67 @@ def stage_spec(spec: Spec, work: Path, keep_skill: bool = True) -> Spec:
                 inputs=spec.inputs, expects=spec.expects)
 
 
+# Isolation from the user's own home: every eval runs caliper, its grader and the judge from a scratch home.
+
+ISOLATED_VAR = "SKILL_HALL_EVAL_ISOLATED"  # set in the scratch environment, so the record can say how it ran
+SIGN_IN_MINUTES = 60  # a borrowed sign-in must stay good this long: it cannot be renewed inside the run
+_XDG = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
+
+
 def _credentials_file(env: dict[str, str]) -> Path:
     config = env.get("CLAUDE_CONFIG_DIR", "").strip()
     return (Path(config).expanduser() if config else Path(env.get("HOME") or Path.home()) / ".claude") / \
         ".credentials.json"
 
 
+def borrowed_sign_in(env: dict[str, str], minutes: int = SIGN_IN_MINUTES, now: float | None = None) -> dict[str, str]:
+    """The sign-in an isolated run uses, as environment variables: an API key or a `claude setup-token` token the user
+    set, else the access token alone from the user's Claude Code credentials file. Never the file itself, which also
+    holds the refresh token and every MCP server's tokens, and never the refresh token: nothing in the run can renew
+    the sign-in, so nothing in it can rotate the user's own. The access token must stay good for `minutes`."""
+    for var in _CREDENTIAL_VARS:
+        if env.get(var, "").strip():
+            return {var: env[var]}
+    creds = _credentials_file(env)
+    try:
+        oauth = json.loads(creds.read_text(encoding="utf-8")).get("claudeAiOauth")
+    except (OSError, ValueError, AttributeError):
+        oauth = None
+    token = oauth.get("accessToken") if isinstance(oauth, dict) else None
+    if not isinstance(token, str) or not token:
+        raise EvalError("no sign-in for the eval: sign in to Claude Code (`claude`), or set ANTHROPIC_API_KEY or "
+                        "CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)")
+    expires = oauth.get("expiresAt")
+    left = (expires / 1000 - (time.time() if now is None else now)) / 60 if isinstance(expires, (int, float)) else None
+    if left is not None and left < minutes:
+        raise EvalError(f"your Claude Code sign-in renews in {max(0, round(left))} minutes, and an eval cannot renew "
+                        f"it (it gets the access token only). Run again after it renews, or set "
+                        f"CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`")
+    return {"CLAUDE_CODE_OAUTH_TOKEN": token}
+
+
+@contextlib.contextmanager
+def isolated_env(env: dict[str, str], minutes: int = SIGN_IN_MINUTES) -> Iterator[dict[str, str]]:
+    """The environment for one eval: HOME, CLAUDE_CONFIG_DIR and the XDG folders in a new scratch folder, removed
+    afterwards, and the sign-in by variable (borrowed_sign_in). caliper copies its agents' homes from the user's
+    config folder and runs its grader there; with this, both start from the scratch folder: no CLAUDE.md, hooks,
+    settings, MCP servers, plugins or memory of the user's, and no session left in the user's history."""
+    sign_in = borrowed_sign_in(env, minutes)
+    with tempfile.TemporaryDirectory(prefix="skill-hall-home.") as tmp:
+        home = Path(tmp).resolve()
+        (home / ".claude").mkdir(mode=0o700)
+        scratch = {k: v for k, v in env.items() if k not in (*_CREDENTIAL_VARS, *_XDG)}
+        scratch.update(sign_in)
+        scratch.update({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude"), ISOLATED_VAR: "1",
+                        **{var: str(home / f".{var.lower()}") for var in _XDG}})
+        yield scratch
+
+
 def container_command(container: Container, runtime: Path, work: Path, cwd: Path, args: list[str],
                       env: dict[str, str], name: str) -> list[str]:
     """`<runtime> run` for one arm: the scratch folder `work` mounted at its own path and nothing else of the
-    user's, the user's own uid (files it writes stay theirs), HOME inside `work`, and the sign-in: an API key or a
-    `claude setup-token` token passed by name, else the user's Claude Code credentials file mounted read-only (it
-    is never copied out, and a refresh inside cannot change it)."""
+    user's, the user's own uid (files it writes stay theirs), HOME inside `work`, and the sign-in passed by name as
+    an environment variable (borrowed_sign_in): never the user's credentials file."""
     home = work / "home"
     cmd = [str(runtime), "run", "--rm", "--init", "--name", name, "-v", f"{work}:{work}", "-w", str(cwd),
            "-e", f"HOME={home}", "-e", "CALIPER_TELEMETRY_DISABLED=1", "-e", "LANG=C.UTF-8"]
@@ -495,17 +546,9 @@ def container_command(container: Container, runtime: Path, work: Path, cwd: Path
         cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
     if container.network:
         cmd += ["--network", container.network]
-    keys = [v for v in _CREDENTIAL_VARS if env.get(v)]
-    for var in keys:
-        cmd += ["-e", var]
-    creds = _credentials_file(env)
-    if not keys and creds.is_file():
-        inside = home / ".claude" / ".credentials.json"
-        inside.parent.mkdir(parents=True, exist_ok=True)
-        inside.touch()  # the mount point, owned by the user, so the runtime need not make one
-        cmd += ["-v", f"{creds}:{inside}:ro"]
-    else:
-        (home / ".claude").mkdir(parents=True, exist_ok=True)
+    for var in borrowed_sign_in(env, minutes=0):
+        cmd += ["-e", var]  # by name: the value comes from the environment, never the command line
+    (home / ".claude").mkdir(parents=True, exist_ok=True)
     return [*cmd, container.image, "caliper", *args]
 
 
@@ -1124,6 +1167,7 @@ def ui_record(stem: str, rec: dict) -> dict:
         "generated_at": rec["generated_at"],
         "method": {"k": _num(method.get("k")), "min_prompts": _num(method.get("min_prompts")),
                    "sandbox": method.get("sandbox") if method.get("sandbox") in ("container", "host") else None,
+                   "home": method.get("home") if method.get("home") in ("scratch", "user") else None,
                    "judge_model": judge.get("model") if isinstance(judge.get("model"), str) else None,
                    "max_dev_tries": _num(method.get("max_dev_tries"))},
         "runner": {k: runner.get(k) if isinstance(runner.get(k), str) else None
@@ -1319,8 +1363,15 @@ def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, pla
     record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers,
                           inputs=spec.inputs, expects=spec.expects)
     record["method"]["sandbox"] = _sandbox(container)
+    record["method"]["home"] = _home_kind(env)
     _judge_worked(record["comparisons"]["vs_without"])
     return record
+
+
+def _home_kind(env: dict[str, str]) -> str:
+    """Whose home caliper, its grader and the judge started from, for the record: `scratch` (isolated_env: no
+    configuration, memory or history of the user's) or `user` (the environment as given)."""
+    return "scratch" if env.get(ISOLATED_VAR) == "1" else "user"
 
 
 def _sandbox(container: Container | None) -> str:
@@ -1535,6 +1586,7 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
                     "a cheat or an empty answer loses its pair and fails its task",
             "max_dev_tries": MAX_DEV_TRIES,
             "sandbox": _sandbox(container),
+            "home": _home_kind(env),
         },
         "runner": {"name": CALIPER_PACKAGE, "version": version, "backend": meta.get("backend"),
                    "model": meta.get("model"), "cli_version": meta.get("cli_version")},

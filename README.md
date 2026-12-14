@@ -105,6 +105,14 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 20 prompts for a reported result, and two control skills check the setup first
 ([docs/eval-controls/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/eval-controls/)).
 
+Every eval runs caliper, its grader and the judge from a scratch home that is removed afterwards:
+none of your CLAUDE.md, hooks, settings, MCP servers or memory reach them, and no session lands in
+your Claude Code history. They sign in with an API key or `claude setup-token` token you set
+(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`), else with the access token alone from your Claude
+Code sign-in: never the refresh token, so nothing in a run can renew or rotate your sign-in, and an
+eval refuses to start when that token renews within the hour. `--container IMAGE` also keeps the
+agent away from your files: it sees a staged copy of the task files and nothing else.
+
 ## Commands
 
 | Command | Status | What it does |
