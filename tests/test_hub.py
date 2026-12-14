@@ -1,0 +1,187 @@
+"""The team view (hub.py): machine keys kept as hashes, POST /api/events with a key and never from a browser, events
+written again from their schema's fields with the key's machine name, and `hub push` sending each event once."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from skill_hall import hub as hubmod
+from skill_hall.hub import Hub, HubError, Keys, clean_event, join, joined, push, send
+from skill_hall.usage import COST_SCHEMA, END_SCHEMA, SCHEMA, append_event, cost_dir, read_events, usage_dir
+from test_ui_network import _Served, request, session_of
+
+USE = {"schema": SCHEMA, "ts": "2026-12-14T10:00:00Z", "skill": "alpha", "skill_sha256": "a" * 64,
+       "invoked_by": "model", "tool": "claude-code", "session": "0123456789abcdef"}
+END = {"schema": END_SCHEMA, "ts": "2026-12-14T10:01:00Z", "skill": "alpha", "started": "2026-12-14T10:00:00Z",
+       "invoked_by": "model", "tool": "claude-code", "session": "0123456789abcdef", "outcome": "done",
+       "duration_ms": 60000, "tool_failures": 1, "failed_tools": {"bash": 1}}
+COST = {"schema": COST_SCHEMA, "ts": "2026-12-14T10:00:30Z", "skill": "alpha", "plugin": None, "tool": "claude-code",
+        "model": "claude-x", "outcome": "ok", "status_code": None, "duration_ms": 900, "cost_usd": 0.0123,
+        "input_tokens": 10, "output_tokens": 20, "cache_read_tokens": 0, "cache_creation_tokens": 0,
+        "session": "0123456789abcdef"}
+
+
+class Temp(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+
+class KeysTest(Temp):
+    def test_a_key_is_shown_once_and_kept_as_a_hash_readable_by_this_user_only(self):
+        keys = Keys(self.root / "hub-keys.json")
+        key = keys.add("laptop-1")
+        self.assertRegex(key, r"^shk_[0-9a-f]{64}$")
+        text = keys.path.read_text()
+        self.assertNotIn(key, text)
+        self.assertNotIn(key[4:], text)
+        self.assertEqual(keys.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(keys.machine_of(f"Bearer {key}"), "laptop-1")
+        for header in (None, key, f"Basic {key}", f"Bearer {key[:-1]}0", "Bearer shk_" + "0" * 64):
+            self.assertIsNone(keys.machine_of(header), header)
+
+    def test_a_new_key_replaces_the_old_and_revoke_stops_it(self):
+        keys = Keys(self.root / "hub-keys.json")
+        old = keys.add("laptop")
+        new = keys.add("laptop")
+        self.assertIsNone(keys.machine_of(f"Bearer {old}"))
+        self.assertEqual(keys.machine_of(f"Bearer {new}"), "laptop")
+        self.assertTrue(keys.revoke("laptop"))
+        self.assertIsNone(keys.machine_of(f"Bearer {new}"))
+        self.assertFalse(keys.revoke("laptop"))
+
+    def test_bad_machine_names_are_refused(self):
+        keys = Keys(self.root / "hub-keys.json")
+        for name in ("", "Laptop", "-x", "a/b", "a b", "x" * 64, "../x"):
+            with self.subTest(name=name), self.assertRaises(HubError):
+                keys.add(name)
+
+
+class CleanTest(unittest.TestCase):
+    def test_each_schema_keeps_its_fields_and_gains_the_keys_machine(self):
+        for given in (USE, END, COST):
+            with self.subTest(schema=given["schema"]):
+                out = clean_event({**given, "prompt": "secret words", "machine": "someone-else", "cwd": "/x"},
+                                  "laptop")
+                self.assertEqual(out["machine"], "laptop")
+                self.assertNotIn("prompt", out)
+                self.assertNotIn("cwd", out)
+                self.assertEqual({k: v for k, v in out.items() if k != "machine"}, given)
+
+    def test_bad_values_are_cleared_and_bad_events_dropped(self):
+        out = clean_event({**USE, "session": "not hex!", "invoked_by": "root", "skill_sha256": "z"}, "m")
+        self.assertEqual((out["session"], out["invoked_by"], out["skill_sha256"]), (None, None, None))
+        out = clean_event({**END, "failed_tools": {"bash": 1, "a b": 2, "x": -1}, "duration_ms": "9"}, "m")
+        self.assertEqual((out["failed_tools"], out["duration_ms"]), ({"bash": 1}, None))
+        for given in ({**USE, "schema": "other/0"}, {**USE, "ts": "yesterday"}, {**USE, "skill": "../etc"},
+                      [USE], "x", {**END, "skill": None}):
+            self.assertIsNone(clean_event(given, "m"), given)
+
+
+class Served(_Served):
+    def setUp(self) -> None:
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+
+    def hub_server(self):
+        server = self.serve(protected=True)
+        self.state = self.work / "state"
+        keys = Keys(self.work / "hub-keys.json")
+        self.key = keys.add("laptop")
+        server.hub = Hub(keys, self.state)
+        return server
+
+    def post_events(self, server, events, key=None, headers=None):
+        body = json.dumps({"events": events}).encode()
+        h = {"Content-Type": "application/json", **(headers or {})}
+        if key is not False:
+            h["Authorization"] = f"Bearer {key or self.key}"
+        return request(server.port, "POST", "/api/events", headers=h, body=body)
+
+    def test_events_with_the_key_land_under_the_keys_machine(self):
+        server = self.hub_server()
+        status, _, body = self.post_events(server, [USE, END, COST, {"schema": "nope", "ts": USE["ts"]}])
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body), {"machine": "laptop", "taken": 3, "dropped": 1})
+        uses = list(read_events(usage_dir(self.state), SCHEMA))
+        costs = list(read_events(cost_dir(self.state), COST_SCHEMA))
+        self.assertEqual([e["machine"] for e in uses + costs], ["laptop", "laptop"])
+        self.assertEqual(len(list(read_events(usage_dir(self.state), END_SCHEMA))), 1)
+        session = session_of(self.sign_in(server)[1])
+        listed = json.loads(request(server.port, "GET", "/api/machines", cookie=session)[2])["machines"]
+        self.assertEqual((listed[0]["name"], listed[0]["events"]), ("laptop", 3))
+        self.assertEqual(request(server.port, "GET", "/api/machines")[0], 401, "machines need a sign-in")
+
+    def test_no_key_a_wrong_key_a_browser_or_a_get_is_refused(self):
+        server = self.hub_server()
+        self.assertEqual(self.post_events(server, [USE], key=False)[0], 401)
+        self.assertEqual(self.post_events(server, [USE], key="shk_" + "0" * 64)[0], 401)
+        self.assertEqual(self.post_events(server, [USE], headers={"Origin": "http://skills.example"})[0], 403)
+        self.assertEqual(self.post_events(server, [USE], headers={"Cookie": "x=1"})[0], 403)
+        self.assertEqual(self.post_events(server, [USE] * 2001)[0], 400)
+        self.assertEqual(request(server.port, "GET", "/api/events")[0], 405)
+        self.assertFalse(usage_dir(self.state).exists(), "nothing was written")
+
+    def test_a_revoked_key_stops_at_once(self):
+        server = self.hub_server()
+        server.hub.keys.revoke("laptop")
+        self.assertEqual(self.post_events(server, [USE])[0], 401)
+
+    def test_a_server_that_is_not_a_hub_answers_404(self):
+        server = self.serve(protected=True)
+        self.assertEqual(request(server.port, "POST", "/api/events", body=b"{}",
+                                 headers={"Content-Type": "application/json"})[0], 404)
+
+    def test_push_sends_each_event_once_and_never_what_the_hub_itself_was_sent(self):
+        server = self.hub_server()
+        client = self.work / "client-state"
+        for event in (USE, END):
+            append_event(usage_dir(client), event, hubmod.datetime(2026, 12, 14))
+        append_event(cost_dir(client), COST, hubmod.datetime(2026, 12, 14))
+        append_event(usage_dir(client), {**USE, "machine": "elsewhere"}, hubmod.datetime(2026, 12, 14))
+        url = f"http://127.0.0.1:{server.port}/"
+
+        def to_test_server(u, key, body):  # the real sender, with the Host header the test server expects
+            return send(u, key, body)
+        self.assertEqual(push(client, url, self.key, to_test_server), (3, 0))
+        self.assertEqual(push(client, url, self.key, to_test_server), (0, 0), "nothing new")
+        append_event(usage_dir(client), {**USE, "ts": "2026-12-14T11:00:00Z"}, hubmod.datetime(2026, 12, 14))
+        self.assertEqual(push(client, url, self.key, to_test_server), (1, 0))
+        self.assertEqual(len(list(read_events(usage_dir(self.state), SCHEMA))), 2)
+
+    def test_a_failed_push_is_sent_again_next_time(self):
+        client = self.work / "client-state"
+        append_event(usage_dir(client), USE, hubmod.datetime(2026, 12, 14))
+        with self.assertRaises(HubError):
+            push(client, "http://x/", "k", lambda u, k, b: (401, {"error": "no"}))
+        sent = []
+        push(client, "http://x/", "k", lambda u, k, b: (sent.append(b), (200, {"taken": 1}))[1])
+        self.assertEqual(len(sent), 1)
+
+
+class JoinTest(Temp):
+    def test_join_keeps_the_address_and_key_privately_and_the_variables_win(self):
+        config = self.root / "cfg" / "config.yaml"
+        key = "shk_" + "1" * 64
+        join(config, "http://hub.example:8765", key)
+        self.assertEqual(joined(config, {}), ("http://hub.example:8765/", key))
+        for name in ("hub.json", "hub-key"):
+            self.assertEqual((config.parent / name).stat().st_mode & 0o777, 0o600)
+        self.assertEqual(joined(config, {"SKILL_HALL_HUB_URL": "https://other.example/", "SKILL_HALL_HUB_KEY": "k"}),
+                         ("https://other.example/", "k"))
+        for url, k in (("ftp://x", key), ("http://x", "nope")):
+            with self.assertRaises(HubError):
+                join(config, url, k)
+        with self.assertRaises(HubError):
+            joined(self.root / "none" / "config.yaml", {})
+
+
+if __name__ == "__main__":
+    unittest.main()

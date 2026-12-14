@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 from . import __version__, service
@@ -23,6 +24,7 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, settings_vi
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
+from .hub import Hub, HubError, Keys, join, joined, keys_file, push
 from .jobs import Jobs
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
     claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
@@ -285,6 +287,37 @@ def _parser() -> argparse.ArgumentParser:
                                 "on PATH)")
     lib_check.add_argument("--no-frozen", action="store_true",
                            help="skip the frozen-evaluator rule (for a folder that is not a git repository yet)")
+    hub = sub.add_parser(
+        "hub",
+        help="the team view: give machines keys to send their usage to this one, or send this machine's",
+        description="One machine runs `skill-hall ui --host` as the hub; each other machine gets a key there "
+                    "(`hub keys add NAME`), joins once (`hub join URL`) and sends its usage events with `hub push`. "
+                    "The hub names each event by the key's machine, keeps only the fields each event's schema "
+                    "allows, and counts them in its scorecard and page with its own. Keys are shown once and kept "
+                    "on the hub only as hashes.",
+    )
+    hub_sub = hub.add_subparsers(dest="hub_command", metavar="ACTION")
+    keys = hub_sub.add_parser("keys", help="on the hub: add NAME | list | revoke NAME",
+                              description="add prints a new key for the machine (once; a key it had before stops "
+                                          "working); revoke stops a machine's key; list shows each machine, when it "
+                                          "last sent and how many events.")
+    keys.add_argument("op", choices=["add", "list", "revoke"])
+    keys.add_argument("name", nargs="?", help="the machine's name: lowercase letters, digits, dots and hyphens")
+    keys.add_argument("--config", metavar="PATH", help=config_help)
+    join_p = hub_sub.add_parser("join", help="on another machine: keep the hub's address and this machine's key",
+                                description="Reads the key `hub keys add` printed on the hub, twice from the "
+                                            "terminal or once from standard input, and keeps it with the address "
+                                            "beside the configuration file, readable by you only. "
+                                            "SKILL_HALL_HUB_URL and SKILL_HALL_HUB_KEY override both.")
+    join_p.add_argument("url", help="the hub's address, as `skill-hall ui --host` prints it")
+    join_p.add_argument("--config", metavar="PATH", help=config_help)
+    push_p = hub_sub.add_parser("push", help="on another machine: send the usage events written since the last push",
+                                description="Sends this machine's skill-use, skill-end and skill-cost events written "
+                                            "since the last push, and remembers how far it got. Prompt text was "
+                                            "never recorded, and the hub keeps only each schema's fields.")
+    push_p.add_argument("--every", type=int, metavar="SECONDS",
+                        help="keep running and push again every SECONDS (60 or more), as a service would")
+    push_p.add_argument("--config", metavar="PATH", help=config_help)
     return parser
 
 
@@ -312,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
             "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check,
-            "improve": _improve}[args.command](args)
+            "improve": _improve, "hub": _hub}[args.command](args)
 
 
 def _home() -> Path:
@@ -461,6 +494,77 @@ def _ui_service(args: argparse.Namespace, home: Path) -> int:
         return 2
     print(f"skill-hall ui service: {enabled}, {active} ({shown}{'' if target.exists() else ' is not there'})")
     return 0
+def _hub(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    if args.hub_command is None:
+        print("skill-hall hub: choose keys, join or push (see skill-hall hub --help)", file=sys.stderr)
+        return 2
+    config_file = _config_file(args, home)
+    if args.hub_command == "keys":
+        keys = Keys(keys_file(config_file))
+        if args.op == "list":
+            listed = keys.listing()
+            if not listed:
+                print("skill-hall hub: no machine has a key yet; add one with `skill-hall hub keys add NAME`")
+            for m in listed:
+                print(f"{m['name']}  {m['events']} event{'' if m['events'] == 1 else 's'}  last sent {m['last_push'] or 'never'}  "
+                      f"key made {m['created']}")
+            return 0
+        if not args.name:
+            print(f"skill-hall hub keys {args.op}: name the machine", file=sys.stderr)
+            return 2
+        if args.op == "revoke":
+            if not keys.revoke(args.name):
+                print(f"skill-hall hub: no key for {args.name}", file=sys.stderr)
+                return 2
+            print(f"skill-hall hub: {args.name}'s key stops working now; what it sent stays")
+            return 0
+        try:
+            key = keys.add(args.name)
+        except (HubError, OSError) as exc:
+            print(f"skill-hall hub: {scrub.text(str(exc))}", file=sys.stderr)
+            return 2
+        print(f"Key for {args.name} (shown once; only its hash is kept in {scrub.path(keys.path)}):\n  {key}\n"
+              f"On {args.name}, run `skill-hall hub join <this hub's address>` and paste it, then "
+              "`skill-hall hub push`. The hub takes events at /api/events whenever `skill-hall ui --host` runs.")
+        return 0
+    if args.hub_command == "join":
+        try:
+            if sys.stdin.isatty():
+                key = getpass.getpass("This machine's hub key: ")
+            else:
+                key = sys.stdin.readline().strip()
+            join(config_file, args.url, key)
+        except (EOFError, KeyboardInterrupt):
+            print("\nskill-hall hub: stopped; nothing was changed", file=sys.stderr)
+            return 2
+        except (HubError, OSError) as exc:
+            print(f"skill-hall hub join: {scrub.text(str(exc))}", file=sys.stderr)
+            return 2
+        print(f"skill-hall hub: joined {args.url}; send this machine's usage with `skill-hall hub push`")
+        return 0
+    if args.every is not None and args.every < 60:
+        print("skill-hall hub push: --every is 60 seconds or more", file=sys.stderr)
+        return 2
+    state = state_dir(os.environ, home)
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        while True:
+            try:
+                url, key = joined(config_file, dict(os.environ))
+                taken, dropped = push(state, url, key)
+                print(f"skill-hall hub push: the hub took {taken} event{'' if taken == 1 else 's'}"
+                      + (f" and dropped {dropped} it could not read" if dropped else ""), flush=True)
+            except (HubError, OSError, ValueError) as exc:
+                print(f"skill-hall hub push: {scrub.text(str(exc))}", file=sys.stderr, flush=True)
+                if args.every is None:
+                    return 1
+            if args.every is None:
+                return 0
+            time.sleep(args.every)
+    except KeyboardInterrupt:
+        return 0
 
 
 def _ui_place(args: argparse.Namespace, cfg: Config) -> tuple[str, int] | None:
@@ -568,6 +672,8 @@ def _ui(args: argparse.Namespace) -> int:
             os.umask(umask)
         if not args.as_published:
             server.jobs = _ui_jobs(cfg, home, run, server, host, catalog)
+            if server.network:
+                server.hub = Hub(Keys(keys_file(cfg.path)), state_dir(os.environ, home))
         s = catalog["summary"]
         print(f"skill-hall ui: {s['skills']} skills, check {check_word(s)}")
         print(f"Open {server.url}")

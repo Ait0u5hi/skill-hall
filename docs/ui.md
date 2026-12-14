@@ -180,6 +180,48 @@ page, and its record lands under Evals as one run from a terminal would; the pag
 again when it ends. Stopping `skill-hall ui`, or its service, stops a running eval. A view started
 with `--as-published` starts nothing (503).
 
+## Team view
+
+One machine runs the view for everyone with `--host` (or as a service, see above) and is the
+hub. The others send it their usage events, so its scorecard and page count every machine's runs.
+
+On the hub, give each machine its own key. The key is printed once, and the hub keeps only its
+SHA-256 hash, in `hub-keys.json` beside the configuration file (mode 0600):
+
+```
+skill-hall hub keys add laptop-2     # prints shk_..., once; a second add replaces it
+skill-hall hub keys list             # each machine, when it last sent, how many events
+skill-hall hub keys revoke laptop-2  # its key stops working at once; what it sent stays
+```
+
+On each other machine, join once, then push:
+
+```
+skill-hall hub join http://hub.example:8765/   # asks for the key; keeps both, readable by you only
+skill-hall hub push                            # sends what was written since the last push
+skill-hall hub push --every 300                # or keep running and push every five minutes
+```
+
+`SKILL_HALL_HUB_URL` and `SKILL_HALL_HUB_KEY` override what `join` kept. `push` sends the
+skill-use, skill-end and skill-cost lines written since the last push, and moves its place in
+`hub-push.json` (in the state folder) only past lines the hub took. A push that fails is sent
+again the next time.
+
+The hub takes them at `POST /api/events`, with `Authorization: Bearer <key>` and a JSON body
+`{"events": [...]}` (at most 2,000 events and 1 MiB). There:
+
+- The machine's name comes from the key, never from the body, so one machine cannot write under
+  another's name.
+- Each event is written again from the fields its schema allows, with `"machine"` added. Any
+  other field is dropped before it reaches the disk, prompt text included, and so is an event of
+  another schema.
+- A request with an `Origin` or a `Cookie` header comes from a browser and is refused (403):
+  keys are for machines.
+- A missing, wrong or revoked key gets 401. A hub started on 127.0.0.1 only takes no events (404).
+
+The events land in the hub's own usage and cost files. A rescan, or the next start, shows them
+on the page. `GET /api/machines` lists the machines for a signed-in browser.
+
 ## What it shows
 
 - **Overview**: the counts (skills, copies, variants and each kind of finding), the one next step,
