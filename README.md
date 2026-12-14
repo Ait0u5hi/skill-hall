@@ -11,19 +11,31 @@ SkillSpector, caliper); skill-hall reads and joins what they produce.
 
 ## Install
 
-Python 3.11 or newer, on Linux or macOS:
+Python 3.11 or newer, on Linux or macOS. skill-hall is not on PyPI yet, so install it from a clone:
 
 ```
-pipx install skill-hall        # or: uv tool install skill-hall
+git clone https://github.com/Ait0u5hi/skill-hall
+cd skill-hall
+pipx install .                 # or: uv tool install .
 skill-hall --version
 ```
 
-PyYAML is the one dependency. To run from a clone instead, see Contributing below.
+Both put `skill-hall` on your PATH, which the usage hook below needs. Once 0.1.0 is released,
+`pipx install skill-hall` (or `uv tool install skill-hall`) will do the same without a clone.
+PyYAML and argon2-cffi (for the page password) are its dependencies. To work on skill-hall itself, see Contributing below.
+
+To see it working, list your skills and open the web view:
+
+```
+skill-hall catalog             # writes catalog.json and CATALOG.md under ~/.local/state/skill-hall/
+skill-hall ui                  # prints http://127.0.0.1:8765/; open it in a browser on this machine
+```
 
 ## Status
 
-Early development (0.1). The read-only skill catalog and its web view work today, and so do the
-usage log and the scorecard for Claude Code (below); lint, scan and with/without tests are planned.
+Early development (0.1, not released yet). The read-only skill catalog and its web view work
+today, and so do the usage log, the scorecard and with/without tests for Claude Code (below);
+lint and a security scan are planned.
 
 ## What works today
 
@@ -73,7 +85,7 @@ projects, weeks used and cost per run. A value nobody
 measured shows as -, never as zero.
 
 ```
-skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json
+skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (it runs `skill-hall` from PATH)
 skill-hall usage collect               # optional: prints the four variables to start Claude Code with
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
@@ -101,8 +113,8 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 ## Contributing
 
 From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
-package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML is the one
-run-time dependency, installed as a hash-pinned wheel), checks that the text reads for an outside reader
+package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML and argon2-cffi are
+the run-time dependencies, installed as hash-pinned wheels), checks that the text reads for an outside reader
 (`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
 same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs
