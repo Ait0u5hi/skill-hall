@@ -22,13 +22,13 @@ skill-hall --version
 
 Both put `skill-hall` on your PATH, which the usage hook below needs. Once 0.1.0 is released,
 `pipx install skill-hall` (or `uv tool install skill-hall`) will do the same without a clone.
-PyYAML is the one dependency. To work on skill-hall itself, see Contributing below.
+PyYAML and argon2-cffi (for the page password) are its dependencies. To work on skill-hall itself, see Contributing below.
 
 To see it working, list your skills and open the web view:
 
 ```
 skill-hall catalog             # writes catalog.json and CATALOG.md under ~/.local/state/skill-hall/
-skill-hall ui                  # prints a 127.0.0.1 address with this run's token; open it in a browser
+skill-hall ui                  # prints http://127.0.0.1:8765/; open it in a browser on this machine
 ```
 
 ## Status
@@ -113,8 +113,8 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 ## Contributing
 
 From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
-package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML is the one
-run-time dependency, installed as a hash-pinned wheel), checks that the text reads for an outside reader
+package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML and argon2-cffi are
+the run-time dependencies, installed as hash-pinned wheels), checks that the text reads for an outside reader
 (`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
 same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs
