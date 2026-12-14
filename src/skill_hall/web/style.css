@@ -656,7 +656,7 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 
 @media (max-width: 760px) {
   .settings-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .settings-nav { flex-direction: row; overflow-x: auto; gap: 2px; padding: 6px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .settings-nav { flex-direction: row; flex-wrap: wrap; gap: 2px; padding: 6px; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings-nav a { flex: none; white-space: nowrap; }
   .settings-body { padding: 12px; }
 }
@@ -775,7 +775,11 @@ table.scorecard .unit { display: none; }
     font-weight: 700;
     box-shadow: inset 0 3px 0 var(--accent);
   }
-  .more-pop { top: auto; right: 8px; bottom: calc(56px + env(safe-area-inset-bottom)); }
+  /* On a phone every popover is one sheet above the tab bar, at full width; only one is open at a time. */
+  .pop, .pop:not(.more-pop) {
+    top: auto; left: 8px; right: 8px; bottom: calc(56px + env(safe-area-inset-bottom));
+    width: auto; max-height: calc(100vh - 140px); position-area: none; margin: 0;
+  }
 
   /* The cockpit: next step, the strip, then "Does each skill help?" and the rest. */
   .cockpit { display: flex; flex-direction: column; }
@@ -1055,6 +1059,4 @@ button.more-text {
   .measures table.stack td { display: block; padding: 0; }
   .measures table.stack td::before { content: none; }
   .measures table.stack td:first-child { color: var(--text-2); }
-  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .tabs a { flex: none; }
 }
