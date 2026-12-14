@@ -56,7 +56,7 @@ tool. A value nothing measured shows as "-", "not measured yet" or "unchecked", 
 `skill-hall site --out DIR` writes the same page as static files, without usage or eval results.
 
 ```
-skill-hall ui                  # prints the address to open, with this run's token
+skill-hall ui                  # prints the address to open: http://127.0.0.1:8765/
 skill-hall site --out ./site   # static files for any web host
 ```
 

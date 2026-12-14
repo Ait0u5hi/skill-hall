@@ -67,6 +67,29 @@ function setTheme(theme) {
   remember(KEYS.theme, state.theme);
 }
 
+// ---------- Sign-out (only behind the page password of `skill-hall ui --host`) ----------
+
+async function offerSignOut(controls) {
+  if (!state.bundle || state.bundle.signin !== true) return;
+  try {
+    const answer = await fetch("api/signin", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+    const said = answer.ok ? await answer.json() : null;
+    if (!said || said.signed_in !== true) return; // your own browser on the machine needs no sign-in, and has none
+  } catch {
+    return;
+  }
+  const button = el("button", { type: "button", id: "sign-out", on: { click: async () => {
+    button.disabled = true;
+    try {
+      await fetch("api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+        cache: "no-store", credentials: "same-origin", redirect: "error" });
+    } finally {
+      window.location.reload();
+    }
+  } } }, "Sign out");
+  controls.append(button);
+}
+
 // ---------- Top bar ----------
 
 function buildTop(catalog) {
@@ -83,13 +106,15 @@ function buildTop(catalog) {
   el("option", { value: "", selected: !state.tool }, "All agent tools"),
   catalog.agent_tools.map((t) => el("option", { value: t.id, selected: t.id === state.tool }, t.name)));
   const s = catalog.summary;
-  fill(top, 
+  const controls = el("div", { class: "controls" },
+    el("label", { class: "field", for: "agent-tool" }, el("span", {}, "Agent tool"), toolSelect),
+    themeButton);
+  offerSignOut(controls);
+  fill(top,
     el("div", { class: "bar" },
       el("span", { class: "brand" }, "skill-hall"),
       el("nav", { "aria-label": "Views" }, el("ul", { class: "nav" }, state.navLinks.map((a) => el("li", {}, a)))),
-      el("div", { class: "controls" },
-        el("label", { class: "field", for: "agent-tool" }, el("span", {}, "Agent tool"), toolSelect),
-        themeButton)),
+      controls),
     el("div", { class: "status" },
       el("span", {}, `Scanned ${formatTime(catalog.generated_at)}`),
       el("span", {}, `${countOf(s.skills, "skill")}, ${countOf(s.instances, "copy", "copies")}`),

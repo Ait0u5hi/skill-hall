@@ -111,7 +111,7 @@ class UiProcess:
             line = self.proc.stdout.readline()
             if not line:
                 break
-            m = re.match(r"^Open (http://127\.0\.0\.1:\d+/s/[A-Za-z0-9_-]+/)$", line.strip())
+            m = re.match(r"^Open (http://127\.0\.0\.1:\d+/)$", line.strip())
             if m:
                 self.url = m.group(1)
                 break
@@ -567,7 +567,7 @@ def fixture_run(args, r: Report) -> None:
                 if args.plant == "no-meta":
                     targets = [("export", static.url)]
                 for label, base in targets:
-                    print(f"----  {label}: {base.split('/s/')[0]}", flush=True)
+                    print(f"----  {label}: {base.rstrip('/')}", flush=True)
                     stage(r, label, "walkthrough", walkthrough, r, browser, base, catalog, label, names)
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
