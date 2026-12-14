@@ -143,6 +143,19 @@ on a copy of a skill without its evals, and keeps what it proposes. Only `skill-
 --candidate` accepts a new version, and `improve apply` copies one over the skill only when an eval
 accepted exactly those files ([docs/improve.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/improve.md)).
 
+Tasks can come from real use. `skill-hall harvest SKILL` reads Claude Code's session files on
+your machine and adds each prompt that led to the skill running (the agent chose it, or you typed
+`/SKILL` with a request) as a task in a private spec,
+`$XDG_STATE_HOME/skill-hall/private-evals/SKILL.eval.yaml`, readable by you only. It leaves out
+prompts that look like they hold a secret and prompts that point at a file on your machine, which
+the eval's empty folder would not have, and it refuses to write inside a git repository. Read the
+tasks before you run them: a prompt that leaned on the conversation before it may need rewording.
+`skill-hall papercut SKILL --problem "what went wrong"` turns a problem you hit into a task in the
+same spec: the request (by default the last one that ran the skill) and an expected outcome that
+says the answer must not have that problem. Every later with/without or new-version test on that
+spec checks for it. Eval records keep numbers and task names only, so a result can be shared and
+the prompts stay on your machine.
+
 ## Commands
 
 | Command | Status | What it does |
@@ -154,6 +167,7 @@ accepted exactly those files ([docs/improve.md](https://github.com/Ait0u5hi/skil
 | `skill-hall init`, `check` | Work today | Write a skill library with tier folders, and check one: layout, reference validator, tier policy, CODEOWNERS, frozen evals |
 | `skill-hall improve` | Works today | Runs a proposer (SkillOpt, your own loop, a file) on a copy of a skill without its evals, keeps the candidate, and hands it to `eval --candidate`, the only acceptor; `apply` copies only an accepted candidate |
 | `skill-hall hub` | Works today | One `ui --host` collects the usage events of every machine that holds one of its keys (`hub keys add`, `hub join`, `hub push`); see docs/ui.md |
+| `skill-hall harvest`, `skill-hall papercut` | Works today for Claude Code sessions | Turn real prompts, and problems you hit, into eval tasks in a private spec that never goes into a repository |
 | `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
 | `skill-hall judge-check` | Works today for Claude Code | Runs the eval's judge on answer pairs you labelled (A, B or tie) and reports how often it agreed with you, with a 95% interval; every eval judged the same way shows that number |
 
