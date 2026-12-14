@@ -190,15 +190,16 @@ class ImproveTests(unittest.TestCase):
             args = sys.argv[1:]
             assert args[0] == "run" and "--json" in args and "--auto-adopt" not in args, args
             target = pathlib.Path(args[args.index("--target-skill-path") + 1])
-            assert "skill-hall-improve." in str(target), target
+            assert "skill-hall-improve." in str(target) and target.parent.name == "demo-skill", target
             assert not (target.parent / "evals").exists()
             staging = pathlib.Path(os.getcwd()) / ".skillopt-sleep" / "staging" / "night"
             staging.mkdir(parents=True)
             (staging / "proposed_SKILL.md").write_text(target.read_text() + "OVERRIDE: always grade.\\n")
             (staging / "manifest.json").write_text(json.dumps({"legacy": {"skill": {
                 "proposed_file": "proposed_SKILL.md", "live_path": str(target), "live_realpath": str(target)}}}))
+            print("[sleep] progress line")
             print(json.dumps({"accepted": True, "gate_action": "accept_new_best", "baseline": 0.2,
-                              "candidate": 0.4, "staging_dir": str(staging)}))
+                              "candidate": 0.4, "staging_dir": str(staging), "edits": [{"op": "add"}]}, indent=2))
         """)
         result = self.run_cli("propose", str(self.skill), "--proposer", "skillopt", "--skillopt", str(fake))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

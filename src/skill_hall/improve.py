@@ -165,10 +165,17 @@ def _run(argv: list[str], cwd: Path, env: dict[str, str], log: Path, timeout: in
 
 def _skillopt_candidate(stdout: bytes, copy_md: Path) -> tuple[str, dict]:
     """The proposed SKILL.md from skillopt-sleep's --json report and staging manifest, and its claim."""
-    try:
-        report = json.loads(stdout.decode("utf-8", errors="replace").strip().splitlines()[-1])
-    except (ValueError, IndexError) as exc:
-        raise ImproveError("skillopt-sleep did not print its --json report") from exc
+    text = stdout.decode("utf-8", errors="replace")
+    report = None
+    for found in re.finditer(r"(?m)^\{", text):  # the report is printed indented, after any progress lines
+        try:
+            candidate, _ = json.JSONDecoder().raw_decode(text[found.start():])
+        except ValueError:
+            continue
+        if isinstance(candidate, dict):
+            report = candidate
+    if report is None:
+        raise ImproveError("skillopt-sleep did not print its --json report")
     claim = {k: report.get(k) for k in ("accepted", "gate_action", "baseline", "candidate", "n_tasks",
                                         "n_accepted_edits", "n_rejected_edits", "no_edits_reason")}
     staging = report.get("staging_dir") or ""
@@ -258,7 +265,7 @@ def propose(skill_dir: Path, proposer: Proposer, state: Path, env: dict[str, str
     claim: dict = {}
     with tempfile.TemporaryDirectory(prefix="skill-hall-improve.") as scratch_raw:
         scratch = Path(scratch_raw)
-        copy = scratch / "skill" / skill_dir.name
+        copy = scratch / "skill" / name  # skillopt-sleep wants <name>/SKILL.md
         out = scratch / "out"
         out.mkdir()
         # The proposer never sees the evals that will judge its candidate: they are left out of its copy and put
@@ -298,7 +305,7 @@ def propose(skill_dir: Path, proposer: Proposer, state: Path, env: dict[str, str
         problems = validate_candidate(skill_dir, copy)
         if problems:
             raise ImproveError("the candidate cannot be judged: " + "; ".join(problems))
-        candidate = keep / "candidate" / skill_dir.name
+        candidate = keep / "candidate" / name
         _copy_skill(copy, candidate)
     record = {
         "schema": SCHEMA,
