@@ -487,3 +487,43 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: 6px; }
 }
+
+/* ---------- One skill's page: four tiles, the action callout, tabs ---------- */
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; min-width: 0; }
+.tile dt { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+.tile dd { margin: 2px 0 0; }
+.tile .big { font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile .badge { vertical-align: middle; }
+.tile-hurts { background: var(--orange-bg); border: 2px solid var(--orange); }
+.tile-hurts dt, .tile-hurts .big, .tile-hurts .sub { color: var(--orange); }
+.tile-helps { border-left: 4px solid var(--blue); }
+
+.callout.act { color: var(--text); background: var(--tint); border: 1px solid var(--accent); }
+.callout .links a { display: inline-flex; align-items: center; min-height: 24px; font-weight: 600; }
+.callout ul { margin: 4px 0; padding-left: 20px; }
+.callout.bad .links a { color: var(--red); }
+.register { margin: 6px 0 0; }
+.register summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 24px; }
+.register[open] summary { margin-bottom: 6px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 2px 4px; border-bottom: 1px solid var(--border); margin: 16px 0 12px; }
+.tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  text-decoration: none;
+  font-weight: 600;
+}
+.tabs a:hover { color: var(--text); background: var(--tint); }
+.tabs a[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+#skill-panel:focus { outline: none; }
+#skill-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#skill-panel > h2:first-child { margin-top: 0; }
+
+.differs { color: var(--amber); background: var(--amber-bg); border-style: dashed; }
+table.copies-table td .sub + .sub { margin-top: 2px; }

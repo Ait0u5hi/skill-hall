@@ -16,7 +16,7 @@ const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], 
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
   sources: "sources", evals: "evals", result: "evals", setup: "evals" };
 
-const state = { idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [] };
+const state = { route: null, idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [] };
 const main = document.getElementById("main");
 const top = document.getElementById("top");
 
@@ -129,11 +129,13 @@ function buildTop(catalog) {
 function draw(focus) {
   const id = ++state.renderId;
   const route = parseRoute(window.location.hash);
+  const previous = state.route;
   const ctx = {
     idx: state.idx,
     bundle: state.bundle,
     tool: state.tool,
     route,
+    previous,
     getText,
     getJSON,
     current: () => id === state.renderId,
@@ -150,7 +152,12 @@ function draw(focus) {
   document.title = `${view.title} - skill-hall`;
   const section = NAV_OF[route.view] || "";
   for (const link of state.navLinks) setAttr(link, "aria-current", link.dataset.view === section ? "page" : null);
-  if (focus) {
+  state.route = route;
+  // A view may ask to keep the place (a skill page moving between its tabs): focus goes to the element it names and
+  // the page does not scroll. Otherwise a new view starts at the top with focus on its heading.
+  const kept = focus && view.keep ? main.querySelector(view.keep) : null;
+  if (kept) kept.focus({ preventScroll: true });
+  else if (focus) {
     window.scrollTo(0, 0);
     const h1 = main.querySelector("h1");
     if (h1) h1.focus({ preventScroll: true });

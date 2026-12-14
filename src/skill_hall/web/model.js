@@ -22,6 +22,10 @@ function cmp(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// The tabs of a skill's page, in order; each has its own address (#/skill/<name>/<tab>, overview at #/skill/<name>).
+export const SKILL_TABS = ["overview", "copies", "text", "evals", "files"];
+export const SKILL_TAB_LABELS = { overview: "Overview", copies: "Copies", text: "SKILL.md", evals: "Evals", files: "Files" };
+
 // ---------- Routes: #/, #/skills?..., #/skill/<name>, #/skill/<name>/diff/<hex>, #/tools, #/sources ----------
 
 export function emptyQuery() {
@@ -76,6 +80,9 @@ export function parseRoute(hash) {
   const [head, ...rest] = parts;
   if (head === "skills" && rest.length === 0) return { view: "skills", query: readQuery(new URLSearchParams(query)) };
   if (head === "skill" && rest.length === 1 && rest[0] !== "") return { view: "skill", name: rest[0] };
+  if (head === "skill" && rest.length === 2 && rest[0] !== "" && SKILL_TABS.includes(rest[1])) {
+    return rest[1] === "overview" ? { view: "skill", name: rest[0] } : { view: "skill", name: rest[0], tab: rest[1] };
+  }
   if (head === "skill" && rest.length === 3 && rest[0] !== "" && rest[1] === "diff" && /^[0-9a-f]{64}$/.test(rest[2])) {
     return { view: "diff", name: rest[0], variant: `sha256:${rest[2]}` };
   }
@@ -101,7 +108,8 @@ export function formatRoute(route) {
       return q ? `#/skills?${q}` : "#/skills";
     }
     case "skill":
-      return `#/skill/${enc(route.name)}`;
+      return route.tab && route.tab !== "overview" && SKILL_TABS.includes(route.tab)
+        ? `#/skill/${enc(route.name)}/${route.tab}` : `#/skill/${enc(route.name)}`;
     case "diff":
       return `#/skill/${enc(route.name)}/diff/${enc(String(route.variant).replace(/^sha256:/, ""))}`;
     case "tools":
@@ -766,4 +774,63 @@ export async function copyText(text, { clipboard, legacy }) {
     ok = false;
   }
   return ok ? "copied" : "selected";
+}
+
+// ---------- One skill's page ----------
+
+// The four numbers at the top of a skill's page. measures is the local scorecard, or null on a published site (which
+// then shows Size alone, with one note that use, cost and results are measured on the machine itself). A value no
+// run recorded is "-", never 0: runs are "-" when no usage event was read at all.
+export function skillTiles(measures, name, reference) {
+  const size = reference
+    ? { key: "size", label: "Size", value: reference.not_counted ? "-" : `~${reference.body_tokens_estimate} tokens`,
+      sub: reference.not_counted ? "not counted: a link out of the skill's folder" : `body, an estimate; ${countOf(reference.files, "file")}` }
+    : { key: "size", label: "Size", value: "-", sub: "no copy to measure" };
+  if (!measures) return { tiles: [size], measured: false };
+  const row = own(measures.skills, name) || null;
+  const help = helpState(row ? row.with_without : null);
+  const ww = row ? row.with_without : null;
+  const usage = measures.sources && typeof measures.sources.usage_events === "number" ? measures.sources.usage_events : null;
+  const runs = row && typeof row.runs === "number" && usage !== 0 ? row.runs : null;
+  const cost = row && typeof row.cost_usd === "number" ? row.cost_usd : null;
+  return {
+    measured: true,
+    tiles: [
+      { key: "help", label: "Does it help?", kind: help.kind, word: help.word,
+        value: ww ? pctText(ww.win_rate) : "-", sub: ww ? `${rangeText(ww.interval)} · ${typeof ww.prompts === "number" ? countOf(ww.prompts, "prompt") : "- prompts"}` : "no with/without test yet" },
+      { key: "runs", label: `Runs, ${measures.days} days`, value: runs === null ? "-" : String(runs),
+        sub: runs === null ? "no usage recorded" : row.last_used ? `last ${formatTime(row.last_used)}` : "not used" },
+      { key: "cost", label: "Cost", value: moneyText(cost),
+        sub: cost === null ? "not measured" : `${moneyText(row.cost_per_run_usd)} a run, ${measures.days} days` },
+      size,
+    ],
+  };
+}
+
+export function moneyText(x) {
+  if (typeof x !== "number") return "-";
+  return "$" + (x >= 0.01 || x === 0 ? x.toFixed(2) : x.toFixed(4));
+}
+
+// The sentence for a skill that makes answers worse: from the per-prompt tally of its latest with/without record when
+// there is one ("in 13 of 20 prompts"), else from the win rate of its scorecard cell.
+export function hurtSentence(cell, record) {
+  const rows = record ? promptRows(record.comparisons && record.comparisons.vs_without) : null;
+  if (rows && rows.rows.length) {
+    return `Answers were worse with this skill in ${rows.tally.lost} of ${countOf(rows.rows.length, "prompt")}: `
+      + `the blind judge preferred the answer without it (${helpNumbers(cell)}).`;
+  }
+  return `Answers were worse with this skill: the blind judge preferred the answer without it (${helpNumbers(cell)}).`;
+}
+
+// Everything to act on for one skill, the worst first: a loaded skill that hurts, then its catalog findings ranked.
+export function skillActions(idx, toolId, measures, name) {
+  return [...hurtingSkills(idx, toolId, measures).filter((f) => f.name === name),
+    ...rankFindings(findingsFor(idx, toolId).filter((f) => f.name === name))];
+}
+
+// The lines to add to the configuration to register one copy as a known fork; the page cannot write the file.
+export function knownForkSnippet(path) {
+  const p = /^[~/A-Za-z0-9._@+-][A-Za-z0-9._@+/~-]*$/.test(String(path)) ? String(path) : JSON.stringify(String(path));
+  return `known_forks:\n  - path: ${p}\n    reason: why this copy is meant to differ`;
 }

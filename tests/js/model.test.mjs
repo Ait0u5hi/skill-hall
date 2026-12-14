@@ -254,7 +254,7 @@ test("offered keeps a chosen value the list no longer holds, so the control show
 });
 
 test("el builds only the elements on its list", () => {
-  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section"]) {
+  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section", "details", "summary"]) {
     assert.equal(allowedTag(tag), true, tag);
   }
   for (const tag of ["script", "style", "iframe", "object", "embed", "base", "meta", "link", "form", "frame", "img",
@@ -507,4 +507,66 @@ test("copy uses the clipboard API, else the legacy copy, else leaves the text se
   assert.deepEqual(calls, ["legacy"]);
   assert.equal(await m.copyText("x", { clipboard: undefined, legacy: () => false }), "selected");
   assert.equal(await m.copyText("x", { clipboard: refuses, legacy: () => { throw new Error("no"); } }), "selected");
+});
+
+// ---------- One skill's page ----------
+
+test("a skill page's tab is in its address, and the overview has none", () => {
+  for (const tab of ["copies", "text", "evals", "files"]) {
+    const route = { view: "skill", name: "a b/c", tab };
+    assert.equal(m.formatRoute(route), `#/skill/a%20b%2Fc/${tab}`);
+    assert.deepEqual(m.parseRoute(m.formatRoute(route)), route);
+  }
+  assert.equal(m.formatRoute({ view: "skill", name: "x", tab: "overview" }), "#/skill/x");
+  assert.equal(m.formatRoute({ view: "skill", name: "x", tab: "evil" }), "#/skill/x");
+  assert.deepEqual(m.parseRoute("#/skill/x/overview"), { view: "skill", name: "x" });
+  assert.deepEqual(m.parseRoute("#/skill/copies"), { view: "skill", name: "copies" });
+  for (const hash of ["#/skill/x/y", "#/skill/x/diff", "#/skill//copies", "#/skill/x/copies/more"]) {
+    assert.equal(m.parseRoute(hash).view, "notfound", hash);
+  }
+  assert.equal(m.parseRoute(`#/skill/x/diff/${HEX}`).view, "diff");
+});
+
+test("the tiles: the verdict and its numbers, runs, cost and size; - for what nobody measured", () => {
+  const ref = { body_tokens_estimate: 410, files: 3, not_counted: false };
+  const meas = { days: 30, sources: { usage_events: 12 }, skills: {
+    bad: { runs: 7, last_used: "2026-12-10T08:00:00Z", cost_usd: 1.5, cost_per_run_usd: 0.2143, with_without: HURTS },
+    idle: { runs: 0, last_used: null, cost_usd: null, cost_per_run_usd: null, with_without: null },
+  } };
+  const bad = m.skillTiles(meas, "bad", ref);
+  assert.equal(bad.measured, true);
+  assert.deepEqual(bad.tiles.map((t) => [t.key, t.value]), [["help", "40%"], ["runs", "7"], ["cost", "$1.50"], ["size", "~410 tokens"]]);
+  assert.equal(bad.tiles[0].kind, "hurts");
+  assert.equal(bad.tiles[0].sub, "29 to 51% · 20 prompts");
+  assert.equal(bad.tiles[1].label, "Runs, 30 days");
+  const idle = m.skillTiles(meas, "idle", ref).tiles;
+  assert.deepEqual(idle.map((t) => t.value), ["-", "0", "-", "~410 tokens"]);
+  assert.equal(idle[0].kind, "untested");
+  const missing = m.skillTiles(meas, "never-seen", ref).tiles;
+  assert.deepEqual(missing.map((t) => t.value), ["-", "-", "-", "~410 tokens"]);
+  const noHook = m.skillTiles({ ...meas, sources: { usage_events: 0 } }, "idle", ref).tiles;
+  assert.equal(noHook[1].value, "-", "no usage event read at all: runs are not measured, not zero");
+  const published = m.skillTiles(null, "bad", ref);
+  assert.equal(published.measured, false);
+  assert.deepEqual(published.tiles.map((t) => t.key), ["size"]);
+  assert.equal(m.skillTiles(meas, "bad", { ...ref, not_counted: true }).tiles[3].value, "-");
+});
+
+test("a skill that hurts is said in prompts when the record has them, else by its win rate", () => {
+  const rec = withWithout();
+  rec.comparisons.vs_without.per_prompt = [0.2, 0.3, 0.4, 0.5, 0.9].map((score, i) => ({ label: `P${i + 1}`, score }));
+  assert.equal(m.hurtSentence(HURTS, rec), "Answers were worse with this skill in 3 of 5 prompts: the blind judge "
+    + "preferred the answer without it (40% win · 29 to 51% · 20 prompts).");
+  assert.equal(m.hurtSentence(HURTS, null), "Answers were worse with this skill: the blind judge preferred the answer "
+    + "without it (40% win · 29 to 51% · 20 prompts).");
+});
+
+test("a skill's actions: hurting first, then its own findings ranked; a known fork's lines to add", () => {
+  const idx = m.indexCatalog(catalog());
+  assert.deepEqual(m.skillActions(idx, "", measures({ alpha: HURTS }), "alpha").map((f) => f.kind), ["HURTS", "FORK"]);
+  assert.deepEqual(m.skillActions(idx, "", null, "beta").map((f) => f.kind), ["DUPLICATE"]);
+  assert.deepEqual(m.skillActions(idx, "codex", null, "beta"), []);
+  assert.equal(m.knownForkSnippet("~/forks/alpha"),
+    "known_forks:\n  - path: ~/forks/alpha\n    reason: why this copy is meant to differ");
+  assert.equal(m.knownForkSnippet("~/my forks/a: b").split("\n")[1], '  - path: "~/my forks/a: b"');
 });
