@@ -96,6 +96,14 @@ class Scorecard(unittest.TestCase):
         self.assertIn("$0.60", md)
         self.assertIn("alpha", self.done.stdout)
 
+    def test_use_events_are_counted_per_agent_tool(self):
+        other = {**use("alpha", 1), "tool": "not-a-tool"}
+        self.write("usage", [use("alpha", 1), use("beta", 2), use("alpha", 40), other])
+        by_tool = self.card()["sources"]["by_tool"]
+        self.assertEqual(by_tool["claude-code"], 2, "within the window only")
+        self.assertNotIn("not-a-tool", by_tool, "a tool id the catalog does not know is not counted")
+        self.assertTrue(all(n == 0 for t, n in by_tool.items() if t != "claude-code"), by_tool)
+
     def test_window_leaves_out_older_events(self):
         self.write("usage", [use("alpha", 1), use("alpha", 40)])
         self.write("cost", [cost("alpha", 40, 9.0)])
