@@ -11,10 +11,11 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, service
 from .bundle import BundleError, build_bundle, remove_marked_folder, settings_view, write_bundle
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
@@ -63,12 +64,15 @@ def _parser() -> argparse.ArgumentParser:
                     "SKILL_HALL_HOST and SKILL_HALL_PORT, or from `skill-hall config set ui.host` and `ui.port` (a "
                     "flag wins over a variable, a variable over the file). " + TRUST_LINE,
     )
-    ui.add_argument("action", nargs="?", choices=["password"],
+    ui.add_argument("action", nargs="?", choices=["password", "service"],
                     help="password set | clear | status: choose the page password (read twice from the terminal, "
                          "or once from standard input), remove it, or say whether one is set; only an Argon2id "
                          "hash is kept, in page-password beside the configuration file. A new password or none "
-                         "signs every browser out")
-    ui.add_argument("what", nargs="?", choices=["set", "clear", "status"], help=argparse.SUPPRESS)
+                         "signs every browser out. service install | uninstall | status | print: run this view as "
+                         "a systemd user service that starts at boot and again after a crash, with the --host, "
+                         "--port and --config given here")
+    ui.add_argument("what", nargs="?", choices=["set", "clear", "status", "install", "uninstall", "print"],
+                    help=argparse.SUPPRESS)
     ui.add_argument("--config", metavar="PATH", help=config_help)
     ui.add_argument("--host", "--bind", dest="host", default=None,
                     help="the address to listen on (default 127.0.0.1); any other, such as 0.0.0.0 for every "
@@ -295,6 +299,61 @@ def _ui_password(home: Path, what: str, config_file: Path) -> int:
     return 0
 
 
+def _ui_service(args: argparse.Namespace, home: Path) -> int:
+    what = args.what or "status"
+    if what not in ("install", "uninstall", "status", "print"):
+        print(f"skill-hall ui service: choose install, uninstall, status or print, not {what}", file=sys.stderr)
+        return 2
+    target = service.unit_dir(os.environ, home) / service.UNIT
+    shown = HomeScrubber(home).path(target)
+    if what in ("install", "print"):
+        if args.port is not None and not 0 < args.port <= 65535:
+            print(f"skill-hall ui service: --port {args.port} must be a fixed port from 1 to 65535",
+                  file=sys.stderr)
+            return 2
+        config = _user_path(args.config, home).absolute() if args.config else None
+        text = service.unit_text(service.command_parts(hook_command(home=None)), home, args.host, args.port, config)
+        if what == "print":
+            print(text, end="")
+            return 0
+        try:
+            problems = service.install(target, text)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"skill-hall ui service: cannot install {shown}: {exc}", file=sys.stderr)
+            return 2
+        if problems:
+            print("skill-hall ui service: wrote " + shown + ", but " + "; ".join(problems), file=sys.stderr)
+            return 2
+        print(f"skill-hall ui service: installed {shown}, enabled and started. Its output, a setup link included: "
+              f"journalctl --user -u {service.UNIT}")
+        linger = service.lingering(getpass.getuser())
+        if linger is False:
+            print("It starts when you sign in and stops at your last sign-out. To start it at boot, run once: "
+                  "loginctl enable-linger", file=sys.stderr)
+        elif linger is None:
+            print("loginctl did not say whether your services run without a sign-in; if it should start at boot, "
+                  "run once: loginctl enable-linger", file=sys.stderr)
+        return 0
+    if what == "uninstall":
+        try:
+            problems = service.uninstall(target)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"skill-hall ui service: cannot uninstall: {exc}", file=sys.stderr)
+            return 2
+        if problems:
+            print("skill-hall ui service: " + "; ".join(problems), file=sys.stderr)
+            return 2
+        print(f"skill-hall ui service: stopped, disabled and removed {shown}")
+        return 0
+    try:
+        enabled, active = service.status()
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"skill-hall ui service: systemctl --user did not answer ({exc})", file=sys.stderr)
+        return 2
+    print(f"skill-hall ui service: {enabled}, {active} ({shown}{'' if target.exists() else ' is not there'})")
+    return 0
+
+
 def _ui_place(args: argparse.Namespace, cfg: Config) -> tuple[str, int] | None:
     """Where to listen: a flag, else SKILL_HALL_HOST / SKILL_HALL_PORT, else the configuration file, else the
     default (agent-workroom's order)."""
@@ -321,7 +380,12 @@ def _ui_place(args: argparse.Namespace, cfg: Config) -> tuple[str, int] | None:
 def _ui(args: argparse.Namespace) -> int:
     home = _home()
     if args.action == "password":
+        if args.what not in (None, "set", "clear", "status"):
+            print(f"skill-hall ui password: choose set, clear or status, not {args.what}", file=sys.stderr)
+            return 2
         return _ui_password(home, args.what or "set", _config_file(args, home))
+    if args.action == "service":
+        return _ui_service(args, home)
     if args.what:
         print(f"skill-hall ui: `{args.what}` goes after `password`: skill-hall ui password {args.what}",
               file=sys.stderr)
