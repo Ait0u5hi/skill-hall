@@ -243,7 +243,81 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
         }
     return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
             "sources": card["sources"], "skills": skills,
-            "evals": [ui_record(stem, rec) for stem, rec in all_records(state)]}
+            "evals": [ui_record(stem, rec) for stem, rec in all_records(state)],
+            "trends": trends_from_state(catalog, state, now=now)}
+
+
+TREND_RANGES = (4, 12, 26)  # the ranges, in weeks, that the Trends page offers
+TREND_WEEKS = TREND_RANGES[-1]
+
+
+def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], weeks: int = TREND_WEEKS,
+                 now: datetime | None = None) -> dict:
+    """Runs per ISO week for each catalogued skill, and per week how runs ended (skill-end/0), over the last `weeks`
+    weeks, this one included (it is still under way: "partial"), and for each skill how its runs ended over each range
+    the page offers. Only what the events record: counts, wall times and
+    failed tool calls. A skill with no run in the range is left out; a week with no ended run has no time (null), not
+    a time of zero. Names the catalog does not know are counted together, as the scorecard does."""
+    now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
+    today = now.astimezone(timezone.utc).date()
+    first = today - timedelta(days=today.weekday()) - timedelta(weeks=weeks - 1)
+    since = datetime(first.year, first.month, first.day, tzinfo=timezone.utc)
+    labels = [_week(iso(since + timedelta(weeks=i))) for i in range(weeks)]
+    slot = {label: i for i, label in enumerate(labels)}
+    known = {s["name"] for s in catalog["skills"]}
+
+    runs: dict[str, list[int]] = {}
+    other = [0] * weeks
+    used = 0
+    for event in within(uses, since):
+        i = slot.get(_week(event["ts"]))
+        if i is None:
+            continue
+        used += 1
+        name = _match(event.get("skill"), known)
+        if name is None:
+            other[i] += 1
+        else:
+            runs.setdefault(name, [0] * weeks)[i] += 1
+
+    per_week = [_blank_ends() for _ in range(weeks)]
+    ranges = [r for r in TREND_RANGES if r <= weeks]
+    per_skill: dict[int, dict[str, dict]] = {r: {} for r in ranges}
+    ended = 0
+    for event in within(ends, since):
+        i = slot.get(_week(event["ts"]))
+        name = _match(event.get("skill"), known)
+        if i is None or name is None:
+            continue
+        ended += 1
+        _add_end(per_week[i], event)
+        for r in ranges:
+            if i >= weeks - r:
+                _add_end(per_skill[r].setdefault(name, _blank_ends()), event)
+
+    week_ends = [_ends_out(acc) for acc in per_week]
+    return {
+        "weeks": [{"week": label, "start": (first + timedelta(weeks=i)).isoformat()} for i, label in enumerate(labels)],
+        "partial": labels[-1],
+        "since": iso(since),
+        "events": {"usage": used, "end": ended},
+        "runs": dict(sorted(runs.items())),
+        "other_runs": other,
+        "ends": {
+            "ended": [e["ended"] if e else 0 for e in week_ends],
+            "median_ms": [e["median_ms"] if e else None for e in week_ends],
+            "runs_with_tool_failures": [e["runs_with_tool_failures"] if e else 0 for e in week_ends],
+            "interrupted": [e["outcomes"]["interrupted"] if e else 0 for e in week_ends],
+            "api_error": [e["outcomes"]["api-error"] if e else 0 for e in week_ends],
+        },
+        # Per range, since a median over weeks cannot be made from weekly medians.
+        "skill_ends": {str(r): {name: _ends_out(acc) for name, acc in sorted(per_skill[r].items())} for r in ranges},
+    }
+
+
+def trends_from_state(catalog: dict, state: Path, weeks: int = TREND_WEEKS, now: datetime | None = None) -> dict:
+    return build_trends(catalog, read_events(usage_dir(state), SCHEMA), read_events(usage_dir(state), END_SCHEMA),
+                        weeks, now)
 
 
 # Output.

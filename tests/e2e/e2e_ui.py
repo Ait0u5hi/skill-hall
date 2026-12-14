@@ -698,6 +698,18 @@ def eval_home(h) -> str:
     folder = h.home / ".local" / "state" / "skill-hall" / "eval" / RESULT_SKILL
     folder.mkdir(parents=True)
     (folder / "tidy-1.json").write_text(json.dumps(record), encoding="utf-8")
+    # A few weeks of runs and their ends, so the Trends page draws its charts.
+    events = []
+    for days in (1, 3, 9, 10, 16, 30, 45):
+        ts = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        events.append({"schema": "skill-use/0", "ts": ts, "skill": RESULT_SKILL, "invoked_by": "model",
+                       "tool": "claude-code", "session": f"s{days}"})
+        events.append({"schema": "skill-end/0", "ts": ts, "skill": RESULT_SKILL, "started": ts, "invoked_by": "model",
+                       "tool": "claude-code", "session": f"s{days}", "outcome": "done", "duration_ms": 4000 + days * 100,
+                       "tool_failures": 1 if days == 9 else 0, "failed_tools": {"Bash": 1} if days == 9 else {}})
+    usage = h.home / ".local" / "state" / "skill-hall" / "usage"
+    usage.mkdir(parents=True)
+    (usage / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     return "tidy-1"
 
 
@@ -968,7 +980,7 @@ def fixture_run(args, r: Report) -> None:
                     print("----  ui on an empty home: the first-run state", flush=True)
                     stage(r, "empty", "first run", first_run, r, browser, empty_ui.url, "empty")
                     stage(r, "empty", "copy", copy_without_clipboard, r, browser, empty_ui.url, "empty")
-                    stage(r, "empty", "accessibility", accessibility, r, browser, empty_ui.url, "empty", axe, ["#/"])
+                    stage(r, "empty", "accessibility", accessibility, r, browser, empty_ui.url, "empty", axe, ["#/", "#/trends"])
                 finally:
                     empty_ui.stop()
                 results = Home(cleanups)
@@ -978,9 +990,9 @@ def fixture_run(args, r: Report) -> None:
                     print("----  ui with one recorded result", flush=True)
                     stage(r, "result", "result page", result_page, r, browser, results_ui.url, "result", record_id)
                     stage(r, "result", "390 px", phone_width, r, browser, results_ui.url, "result",
-                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", f"#/skill/{RESULT_SKILL}"])
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends", f"#/skill/{RESULT_SKILL}"])
                     stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe,
-                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}"])
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/trends"])
                 finally:
                     results_ui.stop()
                 rated = Home(cleanups)

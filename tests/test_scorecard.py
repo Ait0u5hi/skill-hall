@@ -169,5 +169,50 @@ class Scorecard(unittest.TestCase):
         self.assertNotIn(self.h.token, self.done.stdout.replace(str(self.h.out), ""))
 
 
+class Trends(unittest.TestCase):
+    """The Trends page's weekly series: runs per ISO week per catalogued skill, and how runs ended, from the events."""
+
+    NOW = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)  # a Wednesday in 2026-W51
+
+    def test_weekly_runs_and_ends(self):
+        from skill_hall.scorecard import build_trends
+        catalog = {"skills": [{"name": "alpha"}, {"name": "beta"}, {"name": "idle"}]}
+        uses = [{"ts": "2026-12-15T09:00:00Z", "skill": "alpha"}, {"ts": "2026-12-14T00:00:00Z", "skill": "kit:alpha"},
+                {"ts": "2026-12-13T23:59:59Z", "skill": "beta"}, {"ts": "2026-12-01T10:00:00Z", "skill": "elsewhere"},
+                {"ts": "2026-01-01T00:00:00Z", "skill": "alpha"}]
+        ends = [{"ts": "2026-12-15T09:01:00Z", "skill": "alpha", "duration_ms": 60000, "outcome": "done",
+                 "tool_failures": 2, "failed_tools": {"Bash": 2}},
+                {"ts": "2026-12-14T00:00:30Z", "skill": "alpha", "duration_ms": 1000, "outcome": "interrupted"},
+                {"ts": "2026-11-02T00:00:30Z", "skill": "beta", "duration_ms": 5000, "outcome": "api-error"}]
+        t = build_trends(catalog, uses, ends, weeks=12, now=self.NOW)
+        self.assertEqual(len(t["weeks"]), 12)
+        self.assertEqual(t["weeks"][-1], {"week": "2026-W51", "start": "2026-12-14"})
+        self.assertEqual(t["partial"], "2026-W51")
+        self.assertEqual(t["since"], "2026-09-28T00:00:00Z")
+        self.assertEqual(t["runs"]["alpha"][-1], 2, "a plugin's prefix is matched; the January run is outside")
+        self.assertEqual(t["runs"]["beta"][-2], 1, "Sunday 23:59 belongs to the week before")
+        self.assertNotIn("idle", t["runs"], "a skill with no run is left out, not listed as zeros")
+        self.assertEqual(sum(t["other_runs"]), 1)
+        self.assertEqual(t["events"], {"usage": 4, "end": 3})
+        self.assertEqual(t["ends"]["ended"][-1], 2)
+        self.assertEqual(t["ends"]["median_ms"][-1], 1000)
+        self.assertIsNone(t["ends"]["median_ms"][-2], "a week with no ended run has no time, not zero")
+        self.assertEqual(t["ends"]["runs_with_tool_failures"][-1], 1)
+        self.assertEqual(t["ends"]["interrupted"][-1], 1)
+        self.assertEqual(list(t["skill_ends"]), ["4", "12"], "only ranges the data covers")
+        self.assertNotIn("beta", t["skill_ends"]["4"], "the beta run ended six weeks ago")
+        self.assertEqual(t["skill_ends"]["12"]["beta"]["outcomes"]["api-error"], 1)
+        self.assertEqual(t["skill_ends"]["4"]["alpha"]["failed_tools"], {"Bash": 2})
+        self.assertEqual(json.loads(json.dumps(t)), t)
+
+    def test_nothing_recorded(self):
+        from skill_hall.scorecard import build_trends
+        t = build_trends({"skills": [{"name": "alpha"}]}, [], [], now=self.NOW)
+        self.assertEqual(len(t["weeks"]), 26)
+        self.assertEqual(t["runs"], {})
+        self.assertEqual(t["ends"]["median_ms"], [None] * 26)
+        self.assertEqual(t["skill_ends"], {"4": {}, "12": {}, "26": {}})
+
+
 if __name__ == "__main__":
     unittest.main()
