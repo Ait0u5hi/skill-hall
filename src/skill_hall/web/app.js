@@ -17,7 +17,7 @@ const CATALOG_SCHEMA = "skill-hall/catalog@0";
 const THEMES = [["", "System"], ["light", "Light"], ["dark", "Dark"]];
 const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
 const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], ["scorecard", "Scorecard"],
-  ["tools", "Agent tools"], ["sources", "Sources"], ["settings", "Settings"]];
+  ["tools", "Agent tools"], ["sources", "Sources"]];
 const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab bar; the rest sit under More
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", tools: "tools",
   sources: "sources", evals: "evals", result: "evals", setup: "evals", settings: "settings" };
@@ -180,6 +180,14 @@ function navLink(view, label, cls) {
   return link;
 }
 
+// Settings sits beside the theme as an icon, as agent-workroom keeps it apart from the views, so the bar stays one row.
+function settingsLink() {
+  const link = navLink("settings", el("span", { class: "visually-hidden" }, "Settings"), "icon-button");
+  link.classList.add("i-settings", "settings-link");
+  setAttr(link, "title", "Settings");
+  return link;
+}
+
 async function buildTop(catalog) {
   state.navLinks = [];
   const s = catalog.summary;
@@ -200,7 +208,7 @@ async function buildTop(catalog) {
     }
   });
   const controls = el("div", { class: "controls" }, el("span", { class: "status" }, scanned, checkChip(s)),
-    toolPicker(catalog), search, shield, themeButton);
+    toolPicker(catalog), search, shield, settingsLink(), themeButton);
   const morePop = el("div", { id: "more-pop", class: ["pop", "more-pop"], popover: "auto", role: "dialog", "aria-label": "More" },
     el("p", { class: "pop-title" }, "More"),
     el("ul", { class: "more-list" },

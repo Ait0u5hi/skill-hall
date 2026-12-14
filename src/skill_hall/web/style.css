@@ -199,6 +199,12 @@ a.check:hover .badge { text-decoration: underline; }
 .icon-button::before { content: ""; width: 18px; height: 18px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 .i-theme { --icon: url("i-theme.svg"); }
 .i-search { --icon: url("i-search.svg"); }
+.i-settings { --icon: url("i-settings.svg"); }
+a.icon-button[aria-current="page"] { color: var(--accent); border-color: var(--accent); background: var(--tint); }
+/* Between a phone and a wide window the brand keeps its mark and drops its name, so brand, views and controls fit one row. */
+@media (min-width: 601px) and (max-width: 1360px) {
+  .brand { font-size: 0; gap: 0; }
+}
 a.icon-button { min-height: var(--target); border: 1px solid var(--muted); border-radius: var(--radius-md); background: var(--panel); }
 
 .chip {
@@ -729,7 +735,7 @@ table.copies-table td .sub + .sub { margin-top: 2px; }
   .bar { flex-wrap: nowrap; gap: 8px; }
   .brand { font-size: 0; margin: 0; gap: 0; }
   .page-title { display: block; flex: 1 1 auto; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .top-nav, .controls .status, .controls .shield, .controls #theme { display: none; }
+  .top-nav, .controls .status, .controls .shield, .controls #theme, .controls .settings-link { display: none; }
   .controls { flex-wrap: nowrap; margin-left: 0; gap: 6px; min-width: 0; }
   #agent-tool { max-width: 11em; }
   .phone-only { display: inline-flex; }

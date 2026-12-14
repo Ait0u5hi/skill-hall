@@ -490,7 +490,7 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
     try:
         w.go(base + "#/settings")
         r.check(h1(w) == "Settings", f"{label}: the settings view opens")
-        r.check(p.locator('.nav a[aria-current="page"]').first.text_content() == "Settings",
+        r.check(p.locator('#top [data-view="settings"][aria-current="page"]').first.text_content() == "Settings",
                 f"{label}: the Settings nav item is current")
         if not local:
             text = p.locator("main").text_content() or ""
@@ -569,8 +569,8 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
         r.check(p.locator("#signin-part").count() == 0, "sign-in: the right password brings the page itself")
         p.goto("about:blank")
         p.goto(url + "#/settings/access", wait_until="load")
-        p.wait_for_selector('[data-password]', timeout=20000)
-        r.check(p.locator('[data-password="on"]').count() == 1, "sign-in: settings say the page password is on")
+        p.wait_for_selector("main [data-password]", timeout=20000)
+        r.check(p.locator('main [data-password="on"]').count() == 1, "sign-in: settings say the page password is on")
         r.check(w.violations() == [], "sign-in: no policy violation", str(w.violations()))
     finally:
         if w is not None:
@@ -582,6 +582,8 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
 
 
 SIGN_IN_WORD = "e2e only " + "x" * 12
+
+
 def eval_records(home: Path) -> None:
     """Made-up eval records in the home's state folder: helps, hurts, not loaded, no effect, and an accepted new
     version, so the Evals list has something under each filter chip."""
