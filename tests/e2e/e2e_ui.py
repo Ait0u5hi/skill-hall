@@ -205,8 +205,30 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check("Next step" in step and "Claude Code lists beta twice" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
         r.check(p.locator("ol.attention > li").count() == len(catalog["findings"]), f"{label}: every finding is listed")
-        r.check("Runs on this machine; nothing is uploaded." in (p.locator('[data-trust="line"]').text_content() or ""),
-                f"{label}: the trust line shows")
+        r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
+                f"{label}: the shield shows in the top bar")
+        p.click("#trust")
+        pop = p.locator("#trust-pop")
+        pop.wait_for(state="visible")
+        said = pop.text_content() or ""
+        r.check("Runs on this machine; nothing is uploaded." in said and "skill-hall ui" in said and "Scanned" in said,
+                f"{label}: the shield's popover says where the page runs and how to rescan", said[:200])
+        p.wait_for_function("() => !document.querySelector('[data-password=\"line\"]').textContent.includes('checking')")
+        line = p.locator('[data-password="line"]').text_content() or ""
+        r.check(line.startswith("off") if label == "ui" else line.startswith("none"),
+                f"{label}: the popover says whether a page password is on", line)
+        r.check(pop.locator('[data-copy="button"]').count() == 1, f"{label}: the rescan command has a Copy button")
+        p.keyboard.press("Escape")
+        r.check(not pop.is_visible(), f"{label}: Esc closes the shield's popover")
+        bar = p.locator("#top .bar").bounding_box()
+        r.check(bool(bar) and bar["height"] <= 48, f"{label}: the top bar is one row at 1280 px", str(bar))
+        r.check("ago" in (p.locator("#top .controls .scanned").text_content() or "") or "just now" in (p.locator("#top .controls .scanned").text_content() or ""),
+                f"{label}: the scan time reads relative", p.locator("#top .controls .scanned").text_content() or "")
+        r.check(bool(p.locator("#top .controls .scanned").get_attribute("title")), f"{label}: the exact scan time is in its title")
+        p.locator("#top .controls a.check").click()
+        p.wait_for_function("() => document.activeElement && document.activeElement.id === 'attention'")
+        r.check("at=attention" in p.url, f"{label}: a failed check links to Needs attention, which takes focus", p.url)
+        w.go(base + "#/")
 
         p.get_by_role("link", name="Open alpha").first.click()
         p.wait_for_selector("pre.lines > span", timeout=10000)
@@ -317,18 +339,24 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check(p.locator("#agent-tool").input_value() == "claude-code", f"{label}: the switch is remembered")
         p.select_option("#agent-tool", "")
 
-        # The theme button: system, light, dark, remembered.
+        # The theme control: System, Light, Dark in a popover behind the theme icon, remembered.
         themes = []
-        for _ in range(3):
+        for choice in ("light", "dark", "system"):
             p.click("#theme")
+            p.click(f'[data-theme-choice="{choice}"]')
             themes.append(p.evaluate("() => document.documentElement.dataset.theme || ''"))
-        r.check(themes == ["light", "dark", ""], f"{label}: the theme button cycles", str(themes))
+            pressed = p.locator('[data-theme-choice][aria-pressed="true"]').get_attribute("data-theme-choice")
+            r.check(pressed == choice, f"{label}: the theme control marks {choice} as chosen", str(pressed))
+            p.keyboard.press("Escape")
+        r.check(themes == ["light", "dark", ""], f"{label}: the theme control sets each theme", str(themes))
         p.click("#theme")
+        p.click('[data-theme-choice="light"]')
         p.reload()
         p.wait_for_selector("main h1")
         r.check(p.evaluate("() => document.documentElement.dataset.theme") == "light", f"{label}: the theme is remembered")
         p.click("#theme")
-        p.click("#theme")
+        p.click('[data-theme-choice="system"]')
+        p.keyboard.press("Escape")
 
         w.go(base + "#/skills")
         p.mouse.wheel(0, 4000)
@@ -386,18 +414,18 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
         w.go(base + "#/")
         r.check(p.evaluate("() => navigator.clipboard === undefined"), f"{label}: the page has no clipboard API, as over a LAN address")
         snippet = (p.locator('[data-snippet="sources"]').text_content() or "")
-        button = p.locator('[data-copy="button"]').first
+        button = p.locator('main [data-copy="button"]').first
         button.click()
         p.wait_for_function("() => window.__copies.length === 1")
         copies = p.evaluate("() => window.__copies")
         r.check(copies == [["copy", snippet]], f"{label}: Copy selects the text and copies it the legacy way", str(copies))
         r.check(button.text_content() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
-        p.wait_for_function("() => document.querySelector('[data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
+        p.wait_for_function("() => document.querySelector('main [data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
         r.check(True, f"{label}: the button reads Copy again after 2 s")
         p.evaluate("() => { window.__refuseCopy = true; window.getSelection().removeAllRanges(); }")
         button.click()
         p.wait_for_function("() => window.__copies.length === 2")
-        hint = (p.locator('[data-copy="hint"]').first.text_content() or "").strip()
+        hint = (p.locator('main [data-copy="hint"]').first.text_content() or "").strip()
         r.check(hint == "Selected. Press Ctrl+C (Cmd+C on a Mac).", f"{label}: a refused copy says what to press", hint)
         r.check(p.evaluate("() => String(window.getSelection())") == snippet, f"{label}: a refused copy leaves the text selected")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
@@ -462,6 +490,47 @@ def header_and_focus(r: Report, browser, base: str, label: str) -> None:
                     str(w.errors[:3]))
         finally:
             w.close()
+
+
+def phone_bars(r: Report, browser, base: str, label: str) -> None:
+    """At 390 px: a one-line top bar (page title, the tool picker, search), a tab bar at the bottom with 48 px targets,
+    More holding the other views, the cockpit led by its next step, and one-line scorecard rows that open the skill."""
+    w = Watched(browser, PHONE)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        bar = p.locator("#top .bar").bounding_box()
+        r.check(bool(bar) and bar["height"] <= 48, f"{label}: the phone's top bar is one line", str(bar))
+        r.check((p.locator("#top .page-title").text_content() or "") == "Cockpit", f"{label}: the top bar names the page")
+        r.check(not p.locator("#top .top-nav").is_visible() and not p.locator("#top .controls .shield").is_visible(),
+                f"{label}: the desktop navigation and shield leave the phone's top bar")
+        tabs = p.locator("#tabbar .tab")
+        heights = [tabs.nth(i).bounding_box()["height"] for i in range(tabs.count())]
+        r.check(tabs.count() == 5 and min(heights) >= 48, f"{label}: five tabs of at least 48 px", str(heights))
+        r.check(p.locator('#tabbar a[aria-current="page"]').text_content() == "Cockpit", f"{label}: the tab bar marks the page")
+        order = p.evaluate("""() => ['section.next', 'dl.strip', 'section[aria-labelledby=helps]', 'dl.counts']
+          .map((s) => { const e = document.querySelector('main ' + s); return e ? Math.round(e.getBoundingClientRect().top) : null; })""")
+        r.check(order[0] is not None and order[1] is not None and order[0] < order[1],
+                f"{label}: on a phone the next step comes before the counts", str(order))
+        r.check(p.locator("main dl.counts").is_visible() is False and p.locator("main dl.strip").is_visible(),
+                f"{label}: on a phone three counts replace the grid")
+        p.click("#more")
+        p.locator("#more-pop").wait_for(state="visible")
+        p.locator("#more-pop").get_by_role("link", name="Sources").click()
+        p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Sources'")
+        r.check(h1(w) == "Sources" and not p.locator("#more-pop").is_visible(), f"{label}: More opens the other views and closes")
+        r.check("current" in (p.locator("#more").get_attribute("class") or ""), f"{label}: More is marked while one of its views shows")
+        p.locator("#top .i-search").click()
+        p.wait_for_function("() => document.activeElement && document.activeElement.id === 'f-q'")
+        r.check(h1(w) == "Skills", f"{label}: search opens the skills with the search box focused")
+        tab_top = p.locator("#tabbar").bounding_box()["y"]
+        p.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+        p.wait_for_timeout(200)
+        last = p.locator("main > *").last.bounding_box()
+        r.check(last["y"] + last["height"] <= tab_top + 1, f"{label}: the end of the page clears the tab bar", f"{last} {tab_top}")
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the phone bars", str(w.errors[:3]))
+    finally:
+        w.close()
 
 
 def accessibility(r: Report, browser, base: str, label: str, axe: str, routes: list[str]) -> None:
@@ -572,6 +641,7 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
+                    stage(r, label, "phone bars", phone_bars, r, browser, base, label)
                     stage(r, label, "accessibility", accessibility, r, browser, base, label, axe,
                           ROUTES + ["#/skill/alpha/diff/" + _diff_hex(catalog, "alpha")])
                 empty = Home(cleanups)
