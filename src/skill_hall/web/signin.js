@@ -6,15 +6,24 @@
 
 const code = (/^#setup=([0-9a-f]{32})$/.exec(window.location.hash) || ["", ""])[1];
 
+// The server's reason as a sentence a person reads: a wrong password in the page's own words, anything else with a
+// capital and a full stop.
+function sentence(to, status, said) {
+  if (status === 401 && to === "/api/signin") return "That isn't the page password.";
+  const text = String(said || `refused (HTTP ${status})`).trim();
+  const first = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(first) ? first : `${first}.`;
+}
+
 function part(id) {
   return document.getElementById(id);
 }
 
-async function send(path, payload, error, button) {
+async function send(to, payload, error, button) {
   error.textContent = "";
   button.disabled = true;
   try {
-    const answer = await fetch(path, {
+    const answer = await fetch(to, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
@@ -28,9 +37,9 @@ async function send(path, payload, error, button) {
       return;
     }
     const said = await answer.json().catch(() => ({}));
-    error.textContent = (said && typeof said.error === "string") ? said.error : `refused (HTTP ${answer.status})`;
+    error.textContent = sentence(to, answer.status, said && typeof said.error === "string" ? said.error : "");
   } catch (err) {
-    error.textContent = `cannot reach skill-hall: ${(err && err.message) || err}`;
+    error.textContent = `Cannot reach skill-hall: ${(err && err.message) || err}.`;
   } finally {
     button.disabled = false;
   }
@@ -48,7 +57,7 @@ part("setup").addEventListener("submit", (event) => {
   const error = part("setup-error");
   const chosen = part("chosen").value;
   if (chosen !== part("again").value) {
-    error.textContent = "the two differ";
+    error.textContent = "The two passwords differ.";
     return;
   }
   send("/api/setup", { code, password: chosen }, error, form.querySelector("button"));
