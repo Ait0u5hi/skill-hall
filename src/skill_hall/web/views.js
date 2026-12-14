@@ -62,17 +62,26 @@ function heading(text) {
   return el("h1", { tabindex: "-1" }, text);
 }
 
+// Findings are named in plain words on the page; the catalog's own kind (DUPLICATE, FORK...) stays in the class.
+const KIND_WORDS = { DUPLICATE: "Duplicate", FORK: "Fork", PARSE: "Parse error", UNREADABLE: "Unreadable", HURTS: "Hurts" };
+
 function badge(kind) {
-  return el("span", { class: ["badge", `k-${String(kind).toLowerCase()}`] }, kind);
+  return el("span", { class: ["badge", `k-${String(kind).toLowerCase()}`] }, KIND_WORDS[kind] || kind);
 }
 
 function sharedTag(n) {
   return el("span", { class: "badge shared" }, `shared by ${n} agent tools`);
 }
 
+// A long list of folders shows its first three; the rest open from "N more".
+const PATHS_SHOWN = 3;
 function codeList(paths) {
   if (!paths || paths.length === 0) return null;
-  return el("ul", {}, paths.map((p) => el("li", {}, el("code", {}, p))));
+  const item = (p) => el("li", {}, el("code", {}, p));
+  if (paths.length <= PATHS_SHOWN + 1) return el("ul", { class: "paths" }, paths.map(item));
+  return [el("ul", { class: "paths" }, paths.slice(0, PATHS_SHOWN).map(item)),
+    el("details", { class: "more-paths" }, el("summary", {}, `${paths.length - PATHS_SHOWN} more`),
+      el("ul", { class: "paths" }, paths.slice(PATHS_SHOWN).map(item)))];
 }
 
 function shownFor(ctx) {
@@ -146,7 +155,7 @@ function overview(ctx) {
       ? `What ${who} loads, read from the folders it uses on this machine.`
       : "Every skill copy in the configured sources and in the folders each agent tool reads."),
     strip,
-    el("dl", { class: "counts" },
+    el("details", { class: "catalog-details" }, el("summary", {}, "Catalog details"), el("dl", { class: "counts" },
       count("Skills", c.skills, "skills"),
       count(ctx.tool ? `Copies ${who} loads` : "Copies (folders)", c.copies, "copies"),
       count("Variants", c.variants, "variants"),
@@ -155,7 +164,7 @@ function overview(ctx) {
       count("Parse errors", c.parse, "parse"),
       count("Unreadable", c.unreadable, "unreadable"),
       m ? count(`Runs, ${m.days} days`, runs, "runs") : null,
-      v ? count("Evaluated", `${names.length - v.unmeasured} of ${names.length}`, "evaluated") : null),
+      v ? count("Evaluated", `${names.length - v.unmeasured} of ${names.length}`, "evaluated") : null)),
     nextStepCard(ctx),
     el("div", { class: "grid" }, verdictsCard(ctx, names, v), latestCard(ctx), tiersCard(ctx)),
     attention(ctx));
@@ -185,6 +194,14 @@ function verdictsCard(ctx, names, v) {
     card.append(el("p", { class: "note" }, NO_MEASURES));
     return card;
   }
+  if (v.unmeasured === names.length) {
+    card.append(el("div", { class: "empty", data: { state: "no-tests" } },
+      el("p", { class: "empty-title" }, "No skill tested yet"),
+      el("p", { class: "note" }, "A with/without test runs each prompt with the skill, without it and with a placebo, "
+        + "and a blind judge says which answers are better."),
+      el("p", { class: "note" }, hashLink({ view: "setup" }, "Set up the first test"))));
+    return card;
+  }
   const parts = [["helps", "help"], ["hurts", "hurt"], ["none", "no detectable effect"],
     ["noverdict", "no verdict (not loaded or not reportable)"], ["unmeasured", "not measured"]];
   card.append(
@@ -208,7 +225,7 @@ function latestCard(ctx) {
   const records = evalRecords(ctx.bundle);
   const card = el("section", { class: "card", "aria-labelledby": "latest" }, el("h2", { id: "latest" }, "Latest results"));
   if (!records) card.append(el("p", { class: "note" }, NO_MEASURES));
-  else if (records.length === 0) card.append(el("p", { class: "note" }, "Nothing has been evaluated yet."));
+  else if (records.length === 0) card.append(el("p", { class: "note" }, "No results yet: they show here once an evaluation runs."));
   else card.append(el("ul", { class: "rows" }, latestRecords(ctx, 4)));
   card.append(el("p", { class: "note" }, hashLink({ view: "evals" }, "All evals"), " · ",
     hashLink({ view: "setup" }, "Set up an evaluation")));
@@ -300,7 +317,7 @@ function skillsView(ctx) {
     query.page = page.page;
     fill(status, `${page.total} of ${countOf(rows.length, "skill")} shown`);
     fill(results, 
-      page.total === 0 ? noMatch(query) : skillTable(page.items),
+      page.total === 0 ? noMatch(query) : skillCards(ctx, page.items),
       pager(query, page));
   };
   const change = (patch) => {
@@ -311,12 +328,12 @@ function skillsView(ctx) {
 
   const sources = ctx.idx.catalog.sources;
   const filters = el("div", { class: "filters", role: "search", "aria-label": "Filter the skills" },
-    el("label", { for: "f-q" }, "Search names and descriptions",
-      el("input", { id: "f-q", type: "search", value: query.q, autocomplete: "off", spellcheck: "false",
+    el("label", { for: "f-q", class: "search" }, "Search",
+      el("input", { id: "f-q", type: "search", value: query.q, autocomplete: "off", spellcheck: "false", placeholder: "Name or description",
         on: { input: (e) => change({ q: e.target.value }) } })),
     choose("f-source", "Source", [["", "All sources"], ...sources.map((s) => [String(s.index), `${s.index}. ${s.path}`])],
       query.source, (v) => change({ source: v })),
-    choose("f-finding", "Finding", [["", "Any"], ...KIND_ORDER.filter((k) => k !== "UNREADABLE").map((k) => [k, k]), ["none", "No finding"]],
+    choose("f-finding", "Problem", [["", "Any"], ...KIND_ORDER.filter((k) => k !== "UNREADABLE").map((k) => [k, KIND_WORDS[k]]), ["none", "No problem"]],
       query.finding, (v) => change({ finding: v })),
     choose("f-tier", "Tier", [["", "All tiers"], ...tiersOf(rows).map((t) => [t, t])], query.tier, (v) => change({ tier: v })),
     choose("f-sort", "Sort", Object.entries(SORTS), query.sort, (v) => change({ sort: v })),
@@ -329,15 +346,28 @@ function skillsView(ctx) {
       el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, ctx.tool
         ? `Skills ${shownFor(ctx)} loads. The agent tool is chosen with the switch at the top.`
         : "Every skill on this machine. The switch at the top narrows this list to one agent tool."),
+      unmeasuredNote(ctx),
       filters, status, results),
   };
+}
+
+// Nothing is measured yet: one line that says so and how to start, in place of an empty number on every card.
+function unmeasuredNote(ctx) {
+  const has = measured(ctx);
+  if (!ctx.bundle.measures || has.runs || has.tests) return null;
+  return el("div", { class: "banner info", data: { state: "unmeasured" } },
+    el("strong", {}, "No skill has a recorded run or a test yet. "),
+    "Runs appear once the usage hook is on (", el("code", {}, "skill-hall usage install claude-code"), "); ",
+    "which skills help shows after a with/without test: ", hashLink({ view: "setup" }, "set one up"), ".");
 }
 
 // No skill matches: say so, and when a filter is set, offer the way back to every skill.
 function noMatch(query) {
   const filtered = Boolean(query.q || query.source || query.finding || query.tier);
-  return el("p", { data: { state: "no-match" } }, "No skill matches these filters.",
-    filtered ? [" ", hashLink({ view: "skills" }, "Clear filters")] : null);
+  return el("div", { class: "empty", data: { state: "no-match" } },
+    el("p", { class: "empty-title" }, query.q ? `No skill matches "${query.q}"` : "No skill matches these filters"),
+    el("p", { class: "note" }, filtered ? hashLink({ view: "skills" }, "Clear search and filters")
+      : "Try another agent tool with the switch at the top."));
 }
 
 function choose(id, label, options, current, onChange) {
@@ -347,23 +377,44 @@ function choose(id, label, options, current, onChange) {
         el("option", { value, selected: value === current }, text))));
 }
 
-function skillTable(items) {
-  return table({
-    caption: "Skills",
-    columns: [
-      { label: "Skill", cell: (r) => [
+// One card a skill: its name and verdict first, then what it does, then how much it is used, by which agent tools
+// and at what size, in words. Copies, variants and folders are on the skill's own page. The name's link covers the
+// whole card.
+// Which measures any skill on this machine has: a card shows runs only once some skill has a recorded run, and a
+// verdict only once some skill has a with/without result, so an unmeasured catalog is not 55 copies of "0 runs, no test".
+function measured(ctx) {
+  const m = ctx.bundle.measures;
+  if (!m) return { runs: false, tests: false };
+  const rows = Object.values(m.skills || {});
+  return { runs: rows.some((r) => r && r.runs > 0), tests: rows.some((r) => r && r.with_without) };
+}
+
+function skillCards(ctx, items) {
+  const m = ctx.bundle.measures;
+  const has = measured(ctx);
+  return el("ul", { class: "skill-list", "aria-label": "Skills" }, items.map((r) => {
+    const row = m ? own(m.skills, r.name) || null : null;
+    const help = has.tests ? helpState(row ? row.with_without : null) : null;
+    const runs = row && typeof row.runs === "number" ? row.runs : 0;
+    const used = !has.runs ? null : runs ? `used ${countOf(runs, "time")} in ${m.days} days` : `not used in ${m.days} days`;
+    const tools = r.tools.length ? `in ${r.tools.map((id) => toolName(ctx.idx, id)).join(", ")}` : "no agent tool loads it";
+    return el("li", { class: ["skill-card", r.findings.length ? "has-problem" : null], data: { skill: r.name } },
+      el("div", { class: "sc-head" },
         hashLink({ view: "skill", name: r.name }, r.name),
-        r.findings.length || r.shared ? el("span", { class: "tags" }, r.findings.map(badge), r.shared ? sharedTag(r.shared) : null) : null,
-        r.description ? el("span", { class: "sub" }, r.description.length > 160 ? `${r.description.slice(0, 157)}...` : r.description) : null,
-      ] },
-      { label: "Agent tools", num: true, cell: (r) => String(r.tools.length) },
-      { label: "Copies", num: true, cell: (r) => String(r.copies) },
-      { label: "Variants", num: true, cell: (r) => String(r.variants) },
-      { label: "Tier", cell: (r) => r.tiers.join(", ") || "none" },
-      { label: "Body, est. tokens", num: true, cell: (r) => String(r.bodyTokens) },
-    ],
-    rows: items,
-  });
+        help ? verdictChip(help.kind, help.word) : null),
+      r.description ? el("p", { class: "sc-desc" }, r.description) : el("p", { class: "sc-desc none" }, "No description."),
+      r.findings.length ? el("div", { class: "sc-tags" }, r.findings.map(badge)) : null,
+      el("p", { class: "sc-meta" },
+        used ? el("span", { data: { meta: "used" } }, used) : null,
+        el("span", { data: { meta: "tools" } }, tools),
+        el("span", { data: { meta: "size" } }, `~${tokensText(r.bodyTokens)} tokens`),
+        r.copies > 1 ? el("span", { data: { meta: "copies" } }, countOf(r.copies, "copy", "copies")) : null,
+        r.tiers.length ? el("span", { class: "tier", data: { meta: "tier" } }, `${r.tiers.join(", ")} tier`) : null));
+  }));
+}
+
+function tokensText(n) {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 }
 
 function pager(query, page) {
@@ -410,8 +461,8 @@ function skillView(ctx) {
   const node = el("div", { class: "skill-page" },
     el("p", { class: "crumb" }, hashLink({ view: "skills" }, "All skills")),
     heading(skill.name),
-    el("p", { class: "lede" }, reference && reference.withheld ? `No description shown: ${reference.withheld}.`
-      : reference && reference.description ? reference.description : "No description."),
+    longText(el("p", { class: "lede" }, reference && reference.withheld ? `No description shown: ${reference.withheld}.`
+      : reference && reference.description ? reference.description : "No description.")),
     kinds.length || shared
       ? el("div", { class: "tags" }, kinds.map((k) => badge(k)), shared ? sharedTag(shared) : null)
       : null,
@@ -421,6 +472,20 @@ function skillView(ctx) {
     panel);
   return { title: tab === "overview" ? skill.name : `${skill.name}: ${SKILL_TAB_LABELS[tab]}`, node,
     keep: ctx.previous && ctx.previous.view === "skill" && ctx.previous.name === skill.name ? '[role="tab"][aria-selected="true"]' : null };
+}
+
+// A long description shows three lines and a button that opens the rest.
+const LONG_TEXT = 240;
+function longText(p) {
+  if ((p.textContent || "").length <= LONG_TEXT) return p;
+  p.classList.add("clamped");
+  const more = el("button", { type: "button", class: "more-text", "aria-expanded": "false" }, "Show all");
+  more.addEventListener("click", () => {
+    const open = p.classList.toggle("clamped") === false;
+    setAttr(more, "aria-expanded", open ? "true" : "false");
+    fill(more, open ? "Show less" : "Show all");
+  });
+  return [p, more];
 }
 
 // Five tabs, each a link to its own address, so a link or the back button lands on the same tab. The arrow keys,
@@ -664,11 +729,13 @@ function measures(ctx, name) {
       caption: "Measures",
       columns: [
         { label: "Measure", cell: (r) => r[0] },
-        { label: "Value", cell: (r) => (NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days)) },
-        { label: "Filled by", cell: (r) => [r[1], when(r[0]) ? el("span", { class: "sub" }, "Last run ", whenEl(when(r[0]))) : null] },
+        { label: "Value", cell: (r) => [NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days),
+          when(r[0]) ? el("span", { class: "sub" }, "Last run ", whenEl(when(r[0]))) : null] },
       ],
       rows: MEASURES,
-    }));
+    }),
+    el("details", { class: "how" }, el("summary", {}, "Where these numbers come from"),
+      el("dl", { class: "facts" }, MEASURES.map(([name, how]) => [el("dt", {}, name), el("dd", {}, how)]))));
 }
 
 function skillEvals(ctx, name) {
@@ -889,8 +956,7 @@ function toolCard(ctx, tool) {
     ]),
     dups.length ? el("ul", {}, dups.map((f) => el("li", {}, hashLink({ view: "skill", name: f.name }, f.name),
       ` listed as ${(f.listed_as || []).join(", ")}`))) : null,
-    el("h3", {}, "Folders read"),
-    table({
+    el("details", { class: "how" }, el("summary", {}, `Folders read (${tool.folders.length})`), table({
       caption: `Folders ${tool.name} reads`,
       columns: [
         { label: "Folder", cell: (f) => el("code", {}, f.path) },
@@ -900,12 +966,12 @@ function toolCard(ctx, tool) {
         { label: "On this machine", cell: (f) => (f.exists ? "yes" : "no") },
       ],
       rows: tool.folders,
-    }),
+    })),
     el("h3", {}, "Not read from disk"),
     el("ul", {}, tool.not_read.map((n) => el("li", {}, n))),
     tool.notes.length ? [el("h3", {}, "Notes"), el("ul", {}, tool.notes.map((n) => el("li", {}, n)))] : null,
-    el("h3", {}, "Pages followed"),
-    el("ul", {}, tool.docs.map((d) => el("li", {}, el("code", {}, d.url), ` (read ${d.checked}): ${d.says}`))));
+    el("details", { class: "how" }, el("summary", {}, `Pages followed (${tool.docs.length})`),
+      el("ul", {}, tool.docs.map((d) => el("li", {}, el("code", {}, d.url), ` (read ${d.checked}): ${d.says}`)))));
 }
 
 // ---------- Sources ----------

@@ -150,3 +150,27 @@ class Contrast(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StylesheetShapeTest(unittest.TestCase):
+    """An unclosed block swallows every rule after it into one media query, so a desktop page loses its styling while
+    a phone looks right; every block the stylesheet opens is closed, and no rule sits at depth below zero."""
+
+    def test_every_block_is_closed(self):
+        css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+        depth = 0
+        for n, line in enumerate(css.split("\n"), 1):
+            for ch in line:
+                depth += {"{": 1, "}": -1}.get(ch, 0)
+                self.assertGreaterEqual(depth, 0, f"style.css: a closing brace with nothing open, line {n}")
+        self.assertEqual(depth, 0, "style.css: a block is left open")
+
+    def test_media_queries_hold_only_rules(self):
+        # A media query opened at the top level must close before the next top-level section comment.
+        css = CSS.read_text(encoding="utf-8")
+        depth = 0
+        for n, line in enumerate(css.split("\n"), 1):
+            if line.startswith("/* ----------"):
+                self.assertEqual(depth, 0, f"style.css: section at line {n} starts inside an open block")
+            code = re.sub(r"/\*.*?\*/", "", line)
+            depth += code.count("{") - code.count("}")

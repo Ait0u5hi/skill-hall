@@ -549,8 +549,8 @@ test("the latest with/without record of a skill, never a new-version one", () =>
 
 test("with no skill the check reads nothing to check, not pass", () => {
   assert.equal(m.checkWord({ skills: 0, check: "pass" }), "nothing to check");
-  assert.equal(m.checkWord({ skills: 3, check: "pass" }), "pass");
-  assert.equal(m.checkWord({ skills: 3, check: "fail" }), "fail");
+  assert.equal(m.checkWord({ skills: 3, check: "pass" }), "all clear");
+  assert.equal(m.checkWord({ skills: 3, check: "fail" }), "needs attention");
 });
 
 test("the first-run state lists each folder the scan read once, with what it found, and the configuration", () => {

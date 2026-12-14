@@ -16,8 +16,19 @@ change commands or file formats.
   series behind the page (`scorecard.build_trends`).
 - Styles after the Settings page's phone rules applied only on narrow screens, as that block was
   never closed: the Evals list's chips and tracks, the setup form's cards and a skill page's tiles
-  and tabs now look the same on a wide screen as they were meant to.
-
+  and tabs now look the same on a wide screen as they were meant to. A test now fails when a
+  stylesheet block is left open. On a phone, a table cell of several parts (a skill's tags, a
+  source's commit line) no longer lands in the label column over the text beside it.
+- The Skills list is a set of cards: name and verdict first, two lines of description, then in
+  words which agent tools load the skill, its size, its runs once any are recorded, its tier and
+  any problem (Duplicate, Fork, Parse error). Copies and variants stay on the skill's page. When
+  nothing is measured yet, one line says how to start instead of a "0" on every card. Findings
+  are named in plain words everywhere, and the top bar says "needs attention" or "all clear".
+- The cockpit leads with three counts at every width; the full count grid sits under Catalog
+  details. A finding with many folders shows three and "N more". Empty states (no test, no
+  evaluation yet, no search match) say what to do next. A long skill description shows three
+  lines and Show all. The skill page's measures read as name and value, with where each number
+  comes from under a closed section, and an agent tool's folders and pages sit under one too.
 - `skill-hall ui` has a read-only Settings page (`#/settings`) that shows the configuration file
   section by section: sources (order, folder, layout, git state, skills, "not found"), the ignore
   list, known forks, agent tool folders, page access (address, port, whether a page password is

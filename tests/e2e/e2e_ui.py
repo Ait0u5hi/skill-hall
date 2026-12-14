@@ -302,14 +302,15 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         p.get_by_role("link", name="Next page").click()
         p.wait_for_selector('[data-page="2"]', timeout=5000)
         r.check("Page 2 of 2" in p.locator(".pager").text_content(), f"{label}: the second page opens")
-        r.check(p.locator("table tbody tr").count() == total - 200, f"{label}: the second page holds the rest")
+        r.check(p.locator(".skill-list > li").count() == total - 200, f"{label}: the second page holds the rest")
         w.go(base + "#/skills")
         p.fill("#f-q", "gamma")
         r.check(count(w, "skills-list") == f"1 of {total} skills shown", f"{label}: search narrows the list")
         gamma = next(i for i in catalog["instances"] if i["name"] == "gamma")
         n_tools = len({x["agent_tool"] for x in gamma["reached_by"]})
-        r.check(p.get_by_text(f"shared by {n_tools} agent tools").count() == 1 and n_tools >= 2,
-                f"{label}: the shared tag counts the agent tools one folder reaches", str(n_tools))
+        tools_line = (p.locator('.skill-card[data-skill="gamma"] [data-meta="tools"]').text_content() or "")
+        r.check(n_tools >= 2 and tools_line.startswith("in ") and len(tools_line[3:].split(", ")) == n_tools,
+                f"{label}: the card names each agent tool one folder reaches", f"{n_tools} {tools_line}")
         p.fill("#f-q", "")
         p.select_option("#f-finding", "FORK")
         r.check(count(w, "skills-list") == f"1 of {total} skills shown", f"{label}: the finding filter")
@@ -321,7 +322,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check(count(w, "skills-list") == f"2 of {total} skills shown", f"{label}: the source filter")
         p.select_option("#f-source", "")
         p.select_option("#f-sort", "copies")
-        first = p.locator("table tbody tr").first.locator("td").first.locator("a").first.text_content()
+        first = p.locator(".skill-list > li").first.locator("a").first.text_content()
         r.check(first == "alpha", f"{label}: sorting by copies", str(first))
         r.check("sort=copies" in p.url, f"{label}: the filters are kept in the address")
 
@@ -663,7 +664,7 @@ def clear_filters(r: Report, browser, base: str, label: str) -> None:
     try:
         w.go(base + "#/skills?q=zzz-no-such-skill")
         link = p.locator('[data-state="no-match"] a')
-        r.check(link.text_content() == "Clear filters", f"{label}: a search with no match offers Clear filters")
+        r.check(link.text_content() == "Clear search and filters", f"{label}: a search with no match offers Clear filters")
         link.click()
         p.wait_for_function("() => location.hash === '#/skills'")
         p.wait_for_selector('[data-count="skills-list"]')
