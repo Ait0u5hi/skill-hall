@@ -395,6 +395,31 @@ class OwnBrowser(_Served):
         self.assertFalse(same_user_peer(("127.0.0.1", 5000), ("127.0.0.1", 8765), table_path="/nonexistent/tcp"))
 
 
+class ServesLoopback(unittest.TestCase):
+    """The start says 127.0.0.1 needs no sign-in only when the server answers there: on 127.0.0.1, localhost or every
+    address, and not on one other address, where nothing listens at 127.0.0.1."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="skill-hall-lo-"))
+        self.addCleanup(self.folder.rmdir)
+
+    def served(self, host: str) -> bool:
+        try:
+            server = UiServer(port=0, host=host, password_path=self.folder / "page-password")
+        except OSError as exc:
+            self.skipTest(f"cannot listen on {host}: {exc}")
+        self.addCleanup(server.server_close)
+        return server.serves_loopback
+
+    def test_127_0_0_1_localhost_and_every_address_serve_it(self):
+        for host in ("127.0.0.1", "localhost", "0.0.0.0"):
+            with self.subTest(host=host):
+                self.assertTrue(self.served(host))
+
+    def test_one_other_address_does_not(self):
+        self.assertFalse(self.served("127.0.0.2"))  # another address than 127.0.0.1; Linux has the whole 127/8
+
+
 class Settings(unittest.TestCase):
     """Where `skill-hall ui` listens: a flag, else SKILL_HALL_HOST / SKILL_HALL_PORT, else `ui:` in the
     configuration file, else 127.0.0.1:8765 (agent-workroom's order)."""

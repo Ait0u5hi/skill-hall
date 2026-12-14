@@ -7,8 +7,8 @@ change commands or file formats.
 
 - `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
   `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
-  each connection; elsewhere every browser signs in). `--host ADDRESS` also serves it on the
-  network, behind a page password kept as an Argon2id hash in agent-workroom's format: with none
+  each connection; elsewhere every browser signs in). `--host ADDRESS` serves it on that
+  address instead (`0.0.0.0`, every address, keeps 127.0.0.1 too), behind a page password kept as an Argon2id hash in agent-workroom's format: with none
   set yet, the start prints a one-time setup link, and the browser that opens it chooses one.
   `skill-hall ui password set | clear | status` does the same from the terminal. Other browsers
   get a sign-in page and a session cookie (`HttpOnly`, `SameSite=Strict`, `Secure` behind an HTTPS

@@ -294,6 +294,13 @@ class UiServer(ThreadingHTTPServer):
         return f"http://{f'[{name}]' if ':' in name else name}:{self.port}/"
 
     @property
+    def serves_loopback(self) -> bool:
+        """Does this server also answer at 127.0.0.1, where this user's own browser needs no sign-in? Only when it
+        listens there or on every address; --host with one network address leaves 127.0.0.1 unserved."""
+        bound = ipaddress.ip_address(self.server_address[0])
+        return bound.is_unspecified or (getattr(bound, "ipv4_mapped", None) or bound) == ipaddress.ip_address(LOOPBACK)
+
+    @property
     def setup_url(self) -> str | None:
         """The one-time setup link, while no page password is set. The code rides in the fragment, which a browser
         never sends: it stays out of request lines and proxy logs."""

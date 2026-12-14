@@ -87,7 +87,7 @@ No page password yet: open this link once, in the browser you will use, to choos
 Open it on your phone or laptop and choose a password (at least 12 characters): that browser is
 signed in. Every other browser then gets a sign-in page, and a session cookie once it signs in.
 Your own browser on the machine, at `http://127.0.0.1:8765/` or `http://localhost:8765/`, needs
-none. The code rides after the `#`, which a browser never sends, so it stays out of request lines
+none, when that address is served: `0.0.0.0` serves it, one address such as `192.0.2.10` does not. The code rides after the `#`, which a browser never sends, so it stays out of request lines
 and proxy logs; it works once, and a new start prints a new one while no password is set.
 
 ```

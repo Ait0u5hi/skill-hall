@@ -362,10 +362,12 @@ def _ui(args: argparse.Namespace) -> int:
         print(f"skill-hall ui: {s['skills']} skills, check {s['check']}")
         print(f"Open {server.url}")
         if server.network:
-            print(f"Listening on {host}: a browser there signs in with the page password; your own browser on this "
-                  f"machine at http://{LOOPBACK}:{server.port}/ needs none. This is plain HTTP, so the password and "
-                  "the page cross the network unencrypted; beyond a network you trust, reach it through your own "
-                  "VPN or an HTTPS proxy.", file=sys.stderr)
+            own = (f"your own browser on this machine at http://{LOOPBACK}:{server.port}/ needs none"
+                   if server.serves_loopback else
+                   f"{LOOPBACK} is not served, so your own browser signs in too (--host 0.0.0.0 serves it as well)")
+            print(f"Listening on {host}: a browser there signs in with the page password; {own}. This is plain HTTP, "
+                  "so the password and the page cross the network unencrypted; beyond a network you trust, reach it "
+                  "through your own VPN or an HTTPS proxy.", file=sys.stderr)
             if server.setup_url:
                 print("No page password yet: open this link once, in the browser you will use, to choose one\n"
                       "(it works until it is used or skill-hall ui stops; only this terminal shows it):\n"
