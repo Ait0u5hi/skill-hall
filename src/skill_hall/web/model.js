@@ -82,7 +82,10 @@ export function parseRoute(hash) {
   if (head === "tools" && rest.length === 0) return { view: "tools" };
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
-  if (head === "evals" && rest.length === 0) return { view: "evals" };
+  if (head === "evals" && rest.length === 0) {
+    const show = new URLSearchParams(query).get("show") || "all";
+    return { view: "evals", show: EVAL_FILTER_KEYS.has(show) ? show : "all" };
+  }
   if (head === "evals" && rest.length === 1 && rest[0] === "new") {
     const params = new URLSearchParams(query);
     return { view: "setup", skill: params.get("skill") || "", candidate: params.get("candidate") === "1" };
@@ -111,7 +114,8 @@ export function formatRoute(route) {
     case "scorecard":
       return "#/scorecard";
     case "evals":
-      return "#/evals";
+      return route.show && route.show !== "all" && EVAL_FILTER_KEYS.has(route.show)
+        ? `#/evals?show=${route.show}` : "#/evals";
     case "setup": {
       const params = new URLSearchParams();
       if (route.skill) params.set("skill", route.skill);
@@ -454,6 +458,22 @@ export function findRecord(bundle, name, id) {
   return (evalRecords(bundle) || []).find((r) => r.skill === name && r.id === id) || null;
 }
 
+// The filter chips of the Evals list, and the records each one keeps. Helps, Hurts and No verdict are with/without
+// results by their state; New versions is every new-version test. A with/without result of no detectable effect shows
+// under All only.
+export const EVAL_FILTERS = [["all", "All"], ["helps", "Helps"], ["hurts", "Hurts"], ["noverdict", "No verdict"],
+  ["new", "New versions"]];
+const EVAL_FILTER_KEYS = new Set(EVAL_FILTERS.map(([key]) => key));
+
+export function filterRecords(records, show) {
+  const list = records || [];
+  if (show === "new") return list.filter((r) => r.kind === "new-version");
+  if (show === "helps" || show === "hurts" || show === "noverdict") {
+    return list.filter((r) => r.kind !== "new-version" && recordState(r).kind === show);
+  }
+  return list.slice();
+}
+
 // The headline of a with/without record: its verdict, or why there is none.
 export function recordState(rec) {
   if (rec.kind === "new-version") {
@@ -554,6 +574,14 @@ export function intervalRows(rec) {
   return { rows, noise: noise ? { rate: noise.win_rate, interval: noise.interval } : null };
 }
 
+// Where an interval and its point fall on a track of n cells (each 100/n points wide): the first and last cell of
+// the interval and the cell of the point; -1 for a value no run recorded, so nothing is drawn for it.
+export function trackCells(interval, rate, n = 50) {
+  const cell = (x) => Math.min(n - 1, Math.max(0, Math.floor(x * n)));
+  const ok = Array.isArray(interval) && interval.length === 2 && interval.every((x) => typeof x === "number");
+  return { lo: ok ? cell(interval[0]) : -1, hi: ok ? cell(interval[1]) : -1, at: typeof rate === "number" ? cell(rate) : -1 };
+}
+
 export function pctText(x) {
   return typeof x === "number" ? `${Math.round(x * 100)}%` : "-";
 }
@@ -616,7 +644,8 @@ export function evalCommand(form, command) {
   if (f.skill) words.push("--skill", f.skill);
   const k = Number.parseInt(f.k, 10);
   if (Number.isFinite(k) && k !== 3) words.push("--k", String(k));
-  if (f.judge) words.push("--judge-model", f.judge);
+  const judge = judgeOf(f);
+  if (judge) words.push("--judge-model", judge);
   if (f.candidate) {
     words.push("--candidate", f.candidateMd || "SKILL.md");
     if (f.heldOut) words.push("--held-out", f.heldOut);
@@ -625,12 +654,43 @@ export function evalCommand(form, command) {
   return words.map((w, i) => (i < lead.length ? w : shellWord(w))).join(" ");
 }
 
-// What the setup form warns about before a run: settings whose result could not be reported.
-export function setupWarnings(form) {
+// The judge choices of the setup form. "other" (the one chosen first) asks for a model id typed beside it; sonnet, opus
+// and haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes no
+// --judge-model, so the judge runs on Claude Code's default model, which may be the agent's own.
+export const JUDGE_CHOICES = [
+  ["other", "A model other than the agent's (name it)"],
+  ["sonnet", "sonnet (Claude Code alias)"],
+  ["opus", "opus (Claude Code alias)"],
+  ["haiku", "haiku (Claude Code alias)"],
+  ["default", "Claude Code's default (no --judge-model)"],
+];
+export const JUDGE_PLACEHOLDER = "MODEL";
+
+// The --judge-model value a form gives: the typed model id for "other" (MODEL until one is typed, so the command
+// never looks complete when it is not), the alias, or none for "default". A form with no judgePick (older callers)
+// gives its judge as it is.
+export function judgeOf(form) {
+  const f = form || {};
+  if (f.judgePick === undefined) return f.judge || "";
+  if (f.judgePick === "default") return "";
+  if (f.judgePick === "other") return f.judge || JUDGE_PLACEHOLDER;
+  return JUDGE_CHOICES.some(([key]) => key === f.judgePick) ? f.judgePick : "";
+}
+
+// What the setup form warns about before a run: settings whose result could not be reported. known, when given, is
+// the catalog's skill names: a skill not among them is named in a warning (the form still builds the command).
+export function setupWarnings(form, known = null) {
   const out = [];
   const k = Number.parseInt(form.k, 10);
   if (!Number.isFinite(k) || k < MIN_K) out.push(`k under ${MIN_K}: the result will not be reportable (ADR 0006).`);
-  if (!form.judge) out.push("No judge model named: give one other than the agent's, so the judge does not grade its own model.");
+  if (form.judgePick === "other" && !form.judge) {
+    out.push(`Name the judge model: ${JUDGE_PLACEHOLDER} in the command is a placeholder for a model other than the agent's.`);
+  } else if (!judgeOf(form)) {
+    out.push("No judge model named: give one other than the agent's, so the judge does not grade its own model.");
+  }
+  if (form.skill && Array.isArray(known) && !known.includes(form.skill)) {
+    out.push(`No skill named ${form.skill} in this catalog: check the name, or the spec's own skill list.`);
+  }
   if (!form.container) out.push("No container: the agent can reach your whole home folder, and only caliper's cheat check guards the spec.");
   if (!form.spec) out.push("No spec named: write the path of the caliper spec file.");
   return out;

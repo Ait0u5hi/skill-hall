@@ -283,7 +283,7 @@ function skillsView(ctx) {
     query.page = page.page;
     fill(status, `${page.total} of ${countOf(rows.length, "skill")} shown`);
     fill(results, 
-      page.total === 0 ? el("p", {}, "No skill matches these filters.") : skillTable(page.items),
+      page.total === 0 ? noMatch(query) : skillTable(page.items),
       pager(query, page));
   };
   const change = (patch) => {
@@ -314,6 +314,13 @@ function skillsView(ctx) {
         : "Every skill on this machine. The switch at the top narrows this list to one agent tool."),
       filters, status, results),
   };
+}
+
+// No skill matches: say so, and when a filter is set, offer the way back to every skill.
+function noMatch(query) {
+  const filtered = Boolean(query.q || query.source || query.finding || query.tier);
+  return el("p", { data: { state: "no-match" } }, "No skill matches these filters.",
+    filtered ? [" ", hashLink({ view: "skills" }, "Clear filters")] : null);
 }
 
 function choose(id, label, options, current, onChange) {

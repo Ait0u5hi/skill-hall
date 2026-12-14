@@ -5,6 +5,13 @@ change commands or file formats.
 
 ## Unreleased
 
+- The Evals list has filter chips (All, Helps, Hurts, No verdict, New versions), each with its
+  count and kept in the address (`#/evals?show=hurts`), and a small track per result: the 95%
+  interval as a bar, the win rate as a mark, a dashed line at 50%. The setup form asks its question
+  as two radio cards, offers the catalog's skill names as you type (and names a skill the catalog
+  does not hold), and picks the judge from a short list, "a model other than the agent's" first:
+  until one is named the command reads `--judge-model MODEL`. A skills search with no match offers
+  Clear filters. The page still only builds a command to copy.
 - `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
   `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
   each connection; elsewhere every browser signs in). `--host ADDRESS` serves it on that

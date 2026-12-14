@@ -224,7 +224,8 @@ test("dom.js takes no attribute that loads, runs or styles content", () => {
     "formaction", "xlink:href", "aria-label onclick", "data", "poster", "background"]) {
     assert.equal(allowedAttribute(name), false, name);
   }
-  for (const name of ["id", "role", "for", "type", "value", "aria-label", "aria-current", "tabindex", "selected"]) {
+  for (const name of ["id", "role", "for", "type", "value", "aria-label", "aria-current", "tabindex", "selected",
+    "checked", "list"]) {
     assert.equal(allowedAttribute(name), true, name);
   }
 });
@@ -254,7 +255,8 @@ test("offered keeps a chosen value the list no longer holds, so the control show
 });
 
 test("el builds only the elements on its list", () => {
-  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section"]) {
+  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section",
+    "fieldset", "legend", "datalist"]) {
     assert.equal(allowedTag(tag), true, tag);
   }
   for (const tag of ["script", "style", "iframe", "object", "embed", "base", "meta", "link", "form", "frame", "img",
@@ -287,12 +289,41 @@ function withWithout(extra = {}) {
 }
 
 test("eval routes round-trip, and an id must look like a record's file name", () => {
-  for (const route of [{ view: "evals" }, { view: "result", name: "a b/c", id: "2026-12-12T10-00-00Z" },
+  for (const route of [{ view: "evals", show: "all" }, { view: "evals", show: "hurts" }, { view: "evals", show: "new" },
+    { view: "result", name: "a b/c", id: "2026-12-12T10-00-00Z" },
     { view: "setup", skill: "tidy", candidate: true }, { view: "setup", skill: "", candidate: false }]) {
     assert.deepEqual(m.parseRoute(m.formatRoute(route)), route);
   }
   assert.equal(m.parseRoute("#/result/tidy/..%2F..%2Fetc").view, "notfound");
   assert.equal(m.parseRoute("#/result/tidy").view, "notfound");
+  // The Evals filter rides in the hash; All leaves it out, and an unknown value reads as All.
+  assert.equal(m.formatRoute({ view: "evals" }), "#/evals");
+  assert.equal(m.formatRoute({ view: "evals", show: "all" }), "#/evals");
+  assert.equal(m.formatRoute({ view: "evals", show: "noverdict" }), "#/evals?show=noverdict");
+  assert.equal(m.formatRoute({ view: "evals", show: "<x>" }), "#/evals");
+  assert.deepEqual(m.parseRoute("#/evals?show=__proto__"), { view: "evals", show: "all" });
+  assert.deepEqual(m.parseRoute("#/evals"), { view: "evals", show: "all" });
+});
+
+test("the Evals filter chips keep the records of their kind", () => {
+  const nv = (decision) => ({ kind: "new-version", result: { decision } });
+  const recs = [withWithout(), withWithout({ result: { ...withWithout().result, verdict: "hurts" } }),
+    withWithout({ result: { ...withWithout().result, verdict: "not loaded", reportable: false } }),
+    withWithout({ result: { ...withWithout().result, reportable: false, not_reportable_because: ["k under 3"] } }),
+    withWithout({ result: { ...withWithout().result, verdict: "no detectable effect" } }),
+    nv("accept"), nv("reject: worse")];
+  const sizes = Object.fromEntries(m.EVAL_FILTERS.map(([key]) => [key, m.filterRecords(recs, key).length]));
+  assert.deepEqual(sizes, { all: 7, helps: 1, hurts: 1, noverdict: 2, new: 2 });
+  // A rejected new version is not a with/without result that hurts.
+  assert.ok(m.filterRecords(recs, "hurts").every((r) => r.kind !== "new-version"));
+  assert.deepEqual(m.filterRecords(null, "all"), []);
+});
+
+test("the interval track puts the interval and the point on its cells; nothing for a value not recorded", () => {
+  assert.deepEqual(m.trackCells([0.29, 0.51], 0.4, 50), { lo: 14, hi: 25, at: 20 });
+  assert.deepEqual(m.trackCells([0, 1], 1, 50), { lo: 0, hi: 49, at: 49 });
+  assert.deepEqual(m.trackCells(null, null, 50), { lo: -1, hi: -1, at: -1 });
+  assert.deepEqual(m.trackCells([0.2, null], 0.3, 50), { lo: -1, hi: -1, at: 15 });
 });
 
 test("a record's state: the verdict, or why there is none", () => {
@@ -394,6 +425,28 @@ test("the setup form builds a quoted command and warns about settings that canno
   const warn = m.setupWarnings({ k: "2", judge: "", container: "", spec: "" });
   assert.equal(warn.length, 4);
   assert.deepEqual(m.setupWarnings({ k: "3", judge: "sonnet", container: "img", spec: "s.yaml" }), []);
+});
+
+test("the judge list: another model asks for its name, an alias passes through, the default passes none", () => {
+  const RUN = ["skill-hall", "eval"];
+  const base = { spec: "s.yaml", k: "3", container: "img" };
+  assert.equal(m.JUDGE_CHOICES[0][0], "other", "a model other than the agent's comes first");
+  assert.equal(m.evalCommand({ ...base, judgePick: "other", judge: "" }, RUN), "skill-hall eval s.yaml --judge-model MODEL --container img");
+  assert.equal(m.evalCommand({ ...base, judgePick: "other", judge: "my-model" }, RUN), "skill-hall eval s.yaml --judge-model my-model --container img");
+  assert.equal(m.evalCommand({ ...base, judgePick: "opus", judge: "ignored" }, RUN), "skill-hall eval s.yaml --judge-model opus --container img");
+  assert.equal(m.evalCommand({ ...base, judgePick: "default" }, RUN), "skill-hall eval s.yaml --container img");
+  assert.equal(m.evalCommand({ ...base, judgePick: "nonsense" }, RUN), "skill-hall eval s.yaml --container img");
+  assert.match(m.setupWarnings({ ...base, judgePick: "other", judge: "" })[0], /^Name the judge model: MODEL/);
+  assert.deepEqual(m.setupWarnings({ ...base, judgePick: "other", judge: "x" }), []);
+  assert.deepEqual(m.setupWarnings({ ...base, judgePick: "haiku" }), []);
+  assert.match(m.setupWarnings({ ...base, judgePick: "default" })[0], /^No judge model named/);
+});
+
+test("the setup form names a skill the catalog does not hold, and stays quiet for one it does", () => {
+  const base = { spec: "s.yaml", k: "3", judge: "sonnet", container: "img" };
+  assert.deepEqual(m.setupWarnings({ ...base, skill: "tidy" }, ["tidy", "lint"]), []);
+  assert.match(m.setupWarnings({ ...base, skill: "tdy" }, ["tidy"])[0], /^No skill named tdy in this catalog/);
+  assert.deepEqual(m.setupWarnings({ ...base, skill: "tdy" }), [], "no catalog given: no check");
 });
 
 test("tier counts read where copies sit in a tiered source", () => {

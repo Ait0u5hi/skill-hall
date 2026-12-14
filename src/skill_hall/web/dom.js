@@ -8,13 +8,14 @@ import { formatRoute } from "./model.js";
 const ATTRIBUTES = new Set([
   "id", "role", "type", "name", "value", "placeholder", "for", "tabindex", "title", "lang", "dir",
   "colspan", "rowspan", "scope", "start", "autocomplete", "spellcheck", "inputmode", "hidden", "open",
-  "selected", "disabled", "datetime",
+  "selected", "disabled", "datetime", "checked", "list",
 ]);
 
 // No element that runs, loads, styles or submits anything: no script, style, iframe, object, embed, base, meta, link,
 // form, img or svg.
 const TAGS = new Set([
-  "a", "button", "caption", "code", "dd", "div", "dl", "dt", "h1", "h2", "h3", "input", "label", "li", "nav", "ol",
+  "a", "button", "caption", "code", "datalist", "dd", "div", "dl", "dt", "fieldset", "h1", "h2", "h3", "input", "label",
+  "legend", "li", "nav", "ol",
   "option", "p", "pre", "section", "select", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul",
 ]);
 
