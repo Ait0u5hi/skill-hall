@@ -11,19 +11,31 @@ SkillSpector, caliper); skill-hall reads and joins what they produce.
 
 ## Install
 
-Python 3.11 or newer, on Linux or macOS:
+Python 3.11 or newer, on Linux or macOS. skill-hall is not on PyPI yet, so install it from a clone:
 
 ```
-pipx install skill-hall        # or: uv tool install skill-hall
+git clone https://github.com/Ait0u5hi/skill-hall
+cd skill-hall
+pipx install .                 # or: uv tool install .
 skill-hall --version
 ```
 
-PyYAML is the one dependency. To run from a clone instead, see Contributing below.
+Both put `skill-hall` on your PATH, which the usage hook below needs. Once 0.1.0 is released,
+`pipx install skill-hall` (or `uv tool install skill-hall`) will do the same without a clone.
+PyYAML and argon2-cffi (for the page password) are its dependencies. To work on skill-hall itself, see Contributing below.
+
+To see it working, list your skills and open the web view:
+
+```
+skill-hall catalog             # writes catalog.json and CATALOG.md under ~/.local/state/skill-hall/
+skill-hall ui                  # prints http://127.0.0.1:8765/; open it in a browser on this machine
+```
 
 ## Status
 
-Early development (0.1). The read-only skill catalog and its web view work today, and so do the
-usage log and the scorecard for Claude Code (below); lint, scan and with/without tests are planned.
+Early development (0.1, not released yet). The read-only skill catalog and its web view work
+today, and so do the usage log, the scorecard and with/without tests for Claude Code (below);
+lint and a security scan are planned.
 
 ## What works today
 
@@ -64,16 +76,20 @@ skill-hall site --out ./site   # static files for any web host
   each view shows, what keeps a hostile skill's text from running, and how it is tested.
 
 `skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person
-typed it, in which session and repository (both as keyed hashes), from a hook Claude Code runs. It
-never records prompt text, arguments, file contents or paths.
+typed it, in which session and repository (both as keyed hashes), from hooks Claude Code runs. When
+the turn ends it also records how long the skill was active (wall time to the end of its turn, or
+to the next skill), how the turn ended (done, interrupted, API error) and how many tool calls
+failed meanwhile, by tool. It never records prompt text, arguments, error text, file contents or
+paths. The hooks block it prints runs this install by its full path, so it works from a clone's
+`.venv` without `skill-hall` on your PATH.
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
 else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
-projects, weeks used and cost per run. A value nobody
+projects, weeks used, median time, failed tool calls, interrupted runs and cost per run. A value nobody
 measured shows as -, never as zero.
 
 ```
-skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json
+skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (it runs `skill-hall` from PATH)
 skill-hall usage collect               # optional: prints the four variables to start Claude Code with
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
@@ -94,15 +110,15 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 |---|---|---|
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
-| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, and the cost of model calls while it was active; never prompt text |
-| `skill-hall scorecard` | Works today | One row per skill with usage, reach, cost per run and the latest with/without verdict; lint and scan to come |
+| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
+| `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run and the latest with/without verdict; lint and scan to come |
 | `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
 
 ## Contributing
 
 From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
-package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML is the one
-run-time dependency, installed as a hash-pinned wheel), checks that the text reads for an outside reader
+package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML and argon2-cffi are
+the run-time dependencies, installed as hash-pinned wheels), checks that the text reads for an outside reader
 (`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
 same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs

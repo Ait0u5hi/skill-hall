@@ -14,8 +14,9 @@ const ATTRIBUTES = new Set([
 // No element that runs, loads, styles or submits anything: no script, style, iframe, object, embed, base, meta, link,
 // form, img or svg.
 const TAGS = new Set([
-  "a", "button", "caption", "code", "dd", "div", "dl", "dt", "h1", "h2", "h3", "input", "label", "li", "nav", "ol",
-  "option", "p", "pre", "section", "select", "selectedcontent", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul",
+  "a", "button", "caption", "code", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "input", "label", "li", "nav",
+  "ol", "option", "p", "pre", "section", "select", "selectedcontent", "span", "strong", "summary", "table", "tbody", "td",
+  "th", "thead", "time", "tr", "ul",
 ]);
 
 export function allowedAttribute(name) {

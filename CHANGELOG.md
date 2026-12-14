@@ -18,6 +18,25 @@ change commands or file formats.
   Evals, Scorecard and More; the cockpit leads with the next step and three counts, and scorecard
   rows are one line that opens the skill. `scorecard.json` gains `sources.by_tool`, the use events
   of each agent tool in the window.
+- Web view, words and numbers: every count meets its noun through one helper ("1 attempt", "2 copies");
+  a duplicate's next step counts the copies it lists ("Claude Code reads 2 copies of beta"); a
+  new-version try past its limit reads "try 4, past the limit of 3: confirm on held-out prompts";
+  a missing number is said in words ("no win rate · 12 prompts", "no numbers recorded") instead of a
+  "-" inside a sentence. Times show in the browser's own time zone, relative when recent ("2 days
+  ago", "yesterday, 1:00 AM"), with the exact UTC time in a tooltip, and never wrap.
+- Web view, a result page: the prompts are one strip of dots (won, tied, lost; the highest score
+  first) with the per-prompt table behind "Show the numbers". In the trust checks only a pass or a
+  fail is coloured; a row given for information carries a neutral "i".
+- `skill-hall usage` now records when a skill's run ends, as `skill-end/0` events: wall time from
+  the start to the end of its turn (or to the next skill in the session), how the turn ended
+  (done, interrupted, API error with its type, session ended) and the tool calls that failed
+  meanwhile, counted by tool (built-in names; any MCP tool as `mcp`; never error text). The end
+  hooks run in the background. `skill-hall scorecard` adds median and 90th-percentile time,
+  failed tool calls and interrupted or API-error runs per skill. Print the hooks block again
+  (`skill-hall usage install claude-code`) to get the new hooks.
+- The printed hooks block runs skill-hall by its full path (from `"$HOME"` when under the home
+  folder), or as `python -m skill_hall`, never by the bare name, so the hooks work when
+  `skill-hall` is not on PATH.
 - `skill-hall ui` is reached as agent-workroom's page is. Your own browser on the machine opens
   `http://127.0.0.1:8765/` with no sign-in and no token (Linux tells the server which user owns
   each connection; elsewhere every browser signs in). `--host ADDRESS` serves it on that
@@ -56,7 +75,9 @@ change commands or file formats.
 
 ## 0.1.0
 
-The first release, installable with `pipx install skill-hall` or `uv tool install skill-hall`.
+Not released yet. The first release, to be installable with `pipx install skill-hall` or
+`uv tool install skill-hall`; until then, install from a clone (see the README). When it is tagged,
+the entries under Unreleased move into this section.
 
 - `skill-hall catalog`: every skill on one machine, from the folders named in the configuration
   and the folders Claude Code, Codex, Pi, Zed, OpenCode and Antigravity load skills from, written
@@ -66,4 +87,4 @@ The first release, installable with `pipx install skill-hall` or `uv tool instal
 - `skill-hall site --out DIR`: the same page as static files, with paths home-relative and folders
   outside the home folder replaced by labels.
 
-Planned and not in this release: `usage`, `scorecard`, `eval`, `init` and `check`.
+Planned: `init`, `check` (lint) and a security scan.
