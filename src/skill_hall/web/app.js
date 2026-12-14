@@ -3,7 +3,7 @@
 // (theme, agent tool) live in localStorage, read and written inside try/catch so a page without storage works.
 
 import { el, fill, hashLink, setAttr } from "./dom.js";
-import { bundlePath, countOf, formatRoute, formatTime, indexCatalog, parseRoute } from "./model.js";
+import { bundlePath, checkWord, countOf, formatRoute, formatTime, indexCatalog, parseRoute } from "./model.js";
 import { render as renderView } from "./views.js";
 
 const TRUST = "Runs on this machine; nothing is uploaded.";
@@ -118,7 +118,8 @@ function buildTop(catalog) {
     el("div", { class: "status" },
       el("span", {}, `Scanned ${formatTime(catalog.generated_at)}`),
       el("span", {}, `${countOf(s.skills, "skill")}, ${countOf(s.instances, "copy", "copies")}`),
-      el("span", {}, "Check: ", el("span", { class: ["badge", s.check === "pass" ? "check-pass" : "check-fail"] }, s.check)),
+      el("span", {}, "Check: ", el("span", { class: ["badge", s.skills === 0 ? "check-none" : s.check === "pass" ? "check-pass" : "check-fail"],
+        data: { check: s.skills === 0 ? "none" : s.check } }, checkWord(s))),
       el("span", { data: { trust: "line" } }, TRUST),
       el("span", {}, "Read-only: the page never runs a command or changes a file.")));
 }

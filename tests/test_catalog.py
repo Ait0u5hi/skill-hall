@@ -74,6 +74,18 @@ class CommandLine(Base):
         data = self.catalog("--check")
         self.assertFalse(data["config"]["found"])
         self.assertEqual([s["name"] for s in data["skills"]], ["solo"])
+        self.assertIn("| check pass", self.done.stdout)
+        self.assertNotIn("no skills found", self.done.stdout)
+
+    def test_no_skill_found_is_nothing_to_check_not_a_pass(self):
+        data = self.catalog("--check")
+        self.assertEqual(data["summary"]["skills"], 0)
+        self.assertEqual(data["summary"]["check"], "pass", "catalog.json keeps pass or fail")
+        self.assertIn("| check nothing to check", self.done.stdout)
+        self.assertNotIn("check pass", self.done.stdout)
+        self.assertIn("no skills found: add the folder that holds your skills under sources: in "
+                      "~/.config/skill-hall/config.yaml (the file does not exist yet)", self.done.stdout)
+        self.assertNotIn(str(self.h.home), self.done.stdout)
 
 
 class PlantedFaults(Base):

@@ -225,8 +225,21 @@ export function countOf(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-// The one next step: the top-ranked finding, in words, with where it is. null when nothing needs attention.
-export function nextStep(idx, toolId) {
+// The one next step, in words, with where it is: a loaded skill that makes answers worse comes first (the worst one),
+// then the top-ranked catalog finding. measures is the local scorecard, or null on a published site. null when
+// nothing needs attention.
+export function nextStep(idx, toolId, measures = null) {
+  const hurt = hurtingSkills(idx, toolId, measures)[0];
+  if (hurt) {
+    const tools = hurt.agent_tools.map((id) => toolName(idx, id)).join(", ");
+    return {
+      finding: hurt,
+      title: `${hurt.name} makes answers worse`,
+      action: `${hurt.message}. Take it out of the folders ${tools} ${hurt.agent_tools.length === 1 ? "loads" : "load"}, `
+        + "or improve it and test the new version.",
+      where: hurt.paths.slice(),
+    };
+  }
   const top = rankFindings(findingsFor(idx, toolId))[0];
   if (!top) return null;
   const where = (top.paths || []).slice();
@@ -546,7 +559,7 @@ export function pctText(x) {
 }
 
 export function rangeText(pair) {
-  return pair ? `${Math.round(pair[0] * 100)}-${Math.round(pair[1] * 100)}%` : "-";
+  return pair ? `${Math.round(pair[0] * 100)} to ${Math.round(pair[1] * 100)}%` : "-";
 }
 
 // Each prompt's blind score for one comparison: won (above 50%), lost (below) or tied.
@@ -635,4 +648,122 @@ export function tierCounts(idx) {
     for (const t of tiers) counts.set(t, (counts.get(t) || 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => cmp(a[0], b[0]));
+}
+
+// ---------- Leading with the verdict ----------
+
+export const HELP_WORDS = { helps: "helps", hurts: "hurts", none: "no effect", noverdict: "no verdict", untested: "no test" };
+
+// A skill's with/without cell (bundle.measures.skills[name].with_without) as one chip: helps, hurts, no effect, no
+// verdict (the agent never loaded it, or the run is not reportable) or no test (never evaluated). Only a reportable
+// result helps or hurts.
+export function helpState(cell) {
+  if (!cell) return { kind: "untested", word: HELP_WORDS.untested };
+  if (cell.verdict === "not loaded" || cell.reportable !== true) return { kind: "noverdict", word: HELP_WORDS.noverdict };
+  const kind = verdictKind(cell.verdict);
+  return { kind, word: HELP_WORDS[kind] };
+}
+
+// The numbers behind the chip on one line: "40% win · 29 to 51% · 20 prompts". A value no run recorded is "-".
+export function helpNumbers(cell) {
+  if (!cell) return "";
+  const n = typeof cell.prompts === "number" ? countOf(cell.prompts, "prompt") : "- prompts";
+  return `${pctText(cell.win_rate)} win · ${rangeText(cell.interval)} · ${n}`;
+}
+
+export const SCORE_FILTERS = [["all", "All"], ["hurts", "Hurts"], ["untested", "No test"]];
+
+// The scorecard's rows, each with its chip: a skill that hurts first (the lowest win rate first), then by runs, cost
+// and name. filter is one of SCORE_FILTERS.
+export function scorecardRows(rows, filter = "all") {
+  const hurts = (r) => (r.help.kind === "hurts" ? 1 : 0);
+  const rate = (r) => (r.with_without && typeof r.with_without.win_rate === "number" ? r.with_without.win_rate : 1);
+  return rows.map((r) => ({ ...r, help: helpState(r.with_without) }))
+    .filter((r) => (filter === "hurts" ? r.help.kind === "hurts" : filter === "untested" ? r.help.kind === "untested" : true))
+    .sort((a, b) => hurts(b) - hurts(a) || (hurts(a) ? rate(a) - rate(b) : 0)
+      || (b.runs || 0) - (a.runs || 0) || (b.cost_usd || 0) - (a.cost_usd || 0) || cmp(a.name, b.name));
+}
+
+// Skills an agent tool loads (the one chosen, or any) whose with/without result says they make answers worse, the
+// lowest win rate first, each shaped like a catalog finding of kind HURTS so the cockpit can list it with the rest.
+export function hurtingSkills(idx, toolId, measures) {
+  if (!measures) return [];
+  const out = [];
+  for (const skill of idx.catalog.skills) {
+    const tools = toolId ? skill.agent_tools.filter((t) => t === toolId) : skill.agent_tools.slice();
+    if (tools.length === 0) continue;
+    const cell = (own(measures.skills, skill.name) || {}).with_without;
+    if (helpState(cell).kind !== "hurts") continue;
+    const paths = skill.instances.map((id) => idx.instances.get(id))
+      .filter((inst) => inst && tools.some((t) => loadedBy(inst, t))).map((inst) => inst.path);
+    const placebo = verdictKind(cell.vs_placebo) === "hurts" ? ", and against the placebo too" : "";
+    out.push({
+      kind: "HURTS", name: skill.name, agent_tools: tools, paths, cell,
+      message: `Answers were worse with ${skill.name} in its with/without test (${helpNumbers(cell)})${placebo}`,
+    });
+  }
+  const rate = (f) => (typeof f.cell.win_rate === "number" ? f.cell.win_rate : 1);
+  return out.sort((a, b) => rate(a) - rate(b) || cmp(a.name, b.name));
+}
+
+// The latest with/without record of a skill, newest first as the bundle lists them; null when none.
+export function latestHelpRecord(bundle, name) {
+  const records = evalRecords(bundle) || [];
+  return records.find((r) => r.skill === name && r.kind !== "new-version") || null;
+}
+
+// ---------- An empty catalog ----------
+
+// The check word for people: with no skill found there is nothing to check, which is not a pass.
+export function checkWord(summary) {
+  return summary && summary.skills === 0 ? "nothing to check" : summary.check;
+}
+
+export const SOURCE_SNIPPET = "sources:\n  - ~/team-skills/skills";
+
+// Where the scan looked, for the first-run state: each source and each agent tool's folder (once each, home
+// written as ~ by the catalog) with what was found there, and the configuration file.
+export function searchedFolders(catalog) {
+  const seen = new Set();
+  const folders = [];
+  const add = (path, what) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    folders.push({ path, what });
+  };
+  for (const s of catalog.sources) {
+    add(s.path, s.exists === false ? "not on this machine" : s.skills ? countOf(s.skills, "skill") : "empty");
+  }
+  for (const t of catalog.agent_tools) {
+    for (const f of t.folders || []) add(f.path, f.exists ? "empty" : "not on this machine");
+  }
+  const cfg = catalog.config || {};
+  const config = {
+    path: cfg.path,
+    what: !cfg.found ? "no configuration file yet" : catalog.sources.length === 0 ? "no sources listed" : `${countOf(catalog.sources.length, "source")} listed`,
+  };
+  return { folders, config };
+}
+
+// ---------- Copy, with a fallback ----------
+
+// Copies text, and says how: "copied" through the clipboard API, else "copied" through the legacy path (select the
+// text and copy the selection), else "selected" (the text is left selected for the person to copy). The clipboard API
+// exists only in a secure context (https or localhost): over plain http on a LAN address it is undefined.
+export async function copyText(text, { clipboard, legacy }) {
+  if (clipboard && typeof clipboard.writeText === "function") {
+    try {
+      await clipboard.writeText(text);
+      return "copied";
+    } catch {
+      // refused: fall through to the legacy path
+    }
+  }
+  let ok = false;
+  try {
+    ok = Boolean(legacy());
+  } catch {
+    ok = false;
+  }
+  return ok ? "copied" : "selected";
 }
