@@ -14,7 +14,8 @@ from pathlib import Path
 
 from catalog_fixtures import Home, clean_env
 
-from skill_hall.adapters import antigravity_hooks, codex_hooks, gemini_settings, opencode_plugin, skill_read_in
+from skill_hall.adapters import (antigravity_hooks, codex_hooks, gemini_settings, install_text, opencode_plugin,
+                                 skill_read_in)
 
 EVENT_KEYS = {"schema", "ts", "skill", "skill_sha256", "invoked_by", "tool", "session", "project"}
 
@@ -80,6 +81,13 @@ class Adapters(unittest.TestCase):
         self.codex("Interrupt")
         self.assertEqual([(s["skill"], s["invoked_by"]) for s in self.starts()], [("local-y", "model")])
         self.assertEqual([e["outcome"] for e in self.ends()], ["interrupted"])
+        self.assert_no_canary()
+
+    def test_codex_reading_its_own_system_skill_is_a_start(self) -> None:
+        self.h.skill(".codex/skills/.system", "imagegen")
+        self.codex("PreToolUse", tool_name="Bash", tool_input={"command": f"cat ~/.codex/skills/.system/imagegen/SKILL.md # {self.c}"})
+        self.assertEqual([(s["skill"], s["invoked_by"]) for s in self.starts()], [("imagegen", "model")])
+        self.assertIsNotNone(self.starts()[0]["skill_sha256"])
         self.assert_no_canary()
 
     def test_codex_skill_md_outside_skill_folders_is_not_a_start(self) -> None:
@@ -152,6 +160,9 @@ class InstallBlocks(unittest.TestCase):
     def test_blocks_name_the_tool(self) -> None:
         self.assertIn("usage hook codex", json.dumps(codex_hooks("/x/skill-hall")))
         self.assertEqual(gemini_settings("/x/skill-hall")["hooks"]["BeforeTool"][0]["matcher"], "activate_skill")
+
+    def test_codex_install_says_hooks_need_trust(self) -> None:
+        self.assertIn("/hooks", install_text("codex", [Path("/x/skill-hall")], "/x/skill-hall", Path("/srv/u")))
 
     def test_antigravity_command_needs_no_shell(self) -> None:
         home = Path("/srv/u")
