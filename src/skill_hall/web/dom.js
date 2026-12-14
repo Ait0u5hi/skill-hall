@@ -8,14 +8,15 @@ import { formatRoute } from "./model.js";
 const ATTRIBUTES = new Set([
   "id", "role", "type", "name", "value", "placeholder", "for", "tabindex", "title", "lang", "dir",
   "colspan", "rowspan", "scope", "start", "autocomplete", "spellcheck", "inputmode", "hidden", "open",
-  "selected", "disabled", "datetime",
+  "selected", "disabled", "datetime", "popover", "popovertarget", "popovertargetaction",
 ]);
 
 // No element that runs, loads, styles or submits anything: no script, style, iframe, object, embed, base, meta, link,
 // form, img or svg.
 const TAGS = new Set([
-  "a", "button", "caption", "code", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "input", "label", "li", "nav", "ol",
-  "option", "p", "pre", "section", "select", "span", "strong", "summary", "table", "tbody", "td", "th", "thead", "tr", "ul",
+  "a", "button", "caption", "code", "dd", "details", "div", "dl", "dt", "h1", "h2", "h3", "input", "label", "li", "nav",
+  "ol", "option", "p", "pre", "section", "select", "selectedcontent", "span", "strong", "summary", "table", "tbody", "td",
+  "th", "thead", "time", "tr", "ul",
 ]);
 
 export function allowedAttribute(name) {

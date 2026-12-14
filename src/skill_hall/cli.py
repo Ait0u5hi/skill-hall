@@ -26,7 +26,7 @@ from .paths import HomeScrubber, default_cache_dir, default_config_path, default
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
 from .server import LOOPBACK, UiServer, password_file, password_problem, read_password, start_run_folder, \
     write_password
-from .usage import TOOLS, claude_code_settings, cost_dir, run_hook, state_dir, usage_dir
+from .usage import TOOLS, claude_code_settings, cost_dir, hook_command, run_hook, state_dir, usage_dir
 
 TRUST_LINE = "Runs on this machine; nothing is uploaded."
 UI_PORT = 8765
@@ -543,10 +543,12 @@ def _usage(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 2
         print("Add this to ~/.claude/settings.json (merge the \"hooks\" key if you already have one):")
-        print(json.dumps(claude_code_settings("skill-hall"), indent=2))
-        print("Each skill run then appends one line to "
+        print(json.dumps(claude_code_settings(hook_command(home=home)), indent=2))
+        print("The hooks run this install by its full path, so skill-hall need not be on PATH; print the block again "
+              "if you move or reinstall it. Each skill run then appends a start and an end line (wall time, how the "
+              "turn ended, failed tool calls by tool) to "
               f"{HomeScrubber(home).path(usage_dir(state_dir(os.environ, home)))}/. Never prompt text, arguments, "
-              "file contents or paths.")
+              "error text, file contents or paths.")
         return 0
     return _collect(args, home)
 

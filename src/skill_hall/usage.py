@@ -1,4 +1,10 @@
-"""Skill-use events (ADR 0005, schema skill-use/0) and the Claude Code hook adapter that writes them.
+"""Skill-use events (ADR 0005, schemas skill-use/0 and skill-end/0) and the Claude Code hook adapter that writes them.
+
+A skill starts when the agent calls the Skill tool or a person types its command. It ends when that turn ends (Stop,
+StopFailure, Interrupt), when the session ends, or when the next skill starts in the same session. Between the two,
+the hook keeps one small file per open skill in the state folder; tool calls that fail while it is open are counted
+there by tool, never with their error text. The end event carries the skill's wall time, how the turn ended and the
+failed tool calls.
 
 The hook builds a new event from a handful of allowed values; it never forwards the hook input with fields removed,
 so a field an agent tool adds later cannot slip through. Prompt text, command arguments, paths, the transcript and the
@@ -16,17 +22,34 @@ import json
 import os
 import re
 import secrets
+import shlex
+import shutil
+import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
 SCHEMA = "skill-use/0"
+END_SCHEMA = "skill-end/0"
 COST_SCHEMA = "skill-cost/0"
 TOOLS = ("claude-code",)  # agent tools with an adapter; ADR 0005 lists the others
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$")  # a skill or command name, plugin prefix allowed
 _SOURCES = ("userSettings", "projectSettings", "policySettings", "localSettings", "plugin", "builtin", "bundled",
             "managed")
 _HASH_CHARS = 16
+# How a skill's span ended. "next-skill": another skill started in the same session before the turn ended.
+# "unknown": the end was not seen (a hook did not run, or the next prompt's skill started first); no time is given.
+OUTCOMES = ("done", "api-error", "interrupted", "session-ended", "next-skill", "unknown")
+# Claude Code's StopFailure error types (hooks reference); anything else is kept as "unknown".
+_API_ERRORS = ("rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error",
+               "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error",
+               "unknown")
+# Built-in tool names kept as they are on a failed call; an MCP tool is kept as "mcp" and anything else as "other",
+# so a private server or tool name never reaches the file.
+_BUILTIN_TOOLS = ("Bash", "PowerShell", "Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "Glob", "Grep", "LS",
+                  "WebFetch", "WebSearch", "Agent", "Task", "Skill", "TodoWrite", "Monitor")
+_OPEN_MAX_AGE_S = 24 * 3600  # an open skill older than this is stale: its turn ended without a hook running
 
 
 def state_dir(env: Mapping[str, str], home: Path) -> Path:
@@ -41,6 +64,10 @@ def usage_dir(state: Path) -> Path:
 
 def cost_dir(state: Path) -> Path:
     return state / "cost"
+
+
+def open_dir(state: Path) -> Path:
+    return state / "open"
 
 
 def utc_now() -> datetime:
@@ -211,8 +238,151 @@ def claude_code_event(data: Mapping[str, Any], key: bytes, home: Path, now: date
     return event
 
 
+def _tool_class(name: Any) -> str:
+    if isinstance(name, str) and name in _BUILTIN_TOOLS:
+        return name
+    if isinstance(name, str) and name.startswith("mcp__"):
+        return "mcp"
+    return "other"
+
+
+def _open_path(state: Path, session: str) -> Path:
+    return open_dir(state) / f"{session}.json"
+
+
+def _write_atomic(path: Path, data: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        fh.write(json.dumps(data, ensure_ascii=True) + "\n")
+    os.replace(tmp, path)
+
+
+def open_skill(state: Path, start: Mapping[str, Any], prompt: str | None, now_s: float) -> None:
+    """Remember the skill that just started in its session. The session's earlier skill ends here as "next-skill" when
+    it started on the same prompt; from an earlier prompt, its turn ended unseen (the turn-end hooks run in the
+    background and can come after the next prompt's first hook), so it ends as "unknown"."""
+    session = start.get("session")
+    if not isinstance(session, str):
+        return  # no session id: nothing can tie the end to this start
+    close_skill(state, session, "next-skill", None, now_s, prompt, other_prompt="unknown")
+    _write_atomic(_open_path(state, session), {
+        "skill": start["skill"], "started": start["ts"], "t0": now_s, "invoked_by": start.get("invoked_by"),
+        "prompt": prompt, **({"project": start["project"]} if "project" in start else {}),
+    })
+
+
+def note_failure(state: Path, session: str, tool_name: Any) -> None:
+    """Count one failed tool call against the session's open skill, if one is open. One appended line per call, so
+    calls failing at once do not lose counts."""
+    if not _open_path(state, session).exists():
+        return
+    fd = os.open(open_dir(state) / f"{session}.fail", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, (_tool_class(tool_name) + "\n").encode("ascii"))
+    finally:
+        os.close(fd)
+
+
+def close_skill(state: Path, session: str, outcome: str, api_error: str | None, now_s: float,
+                prompt: str | None = None, other_prompt: str | None = None) -> dict | None:
+    """Write the skill-end/0 event for the session's open skill and forget it; None when no skill is open.
+
+    With a prompt (a keyed hash), a skill opened on a different prompt is left open (other_prompt None): a late
+    background Stop from the last turn must not end the skill this turn started. With other_prompt, it ends as that
+    outcome instead, with no time."""
+    path = _open_path(state, session)
+    if prompt is not None and other_prompt is None:
+        try:
+            opened_prompt = json.loads(path.read_text(encoding="ascii")).get("prompt")
+        except (OSError, ValueError, AttributeError):
+            return None
+        if opened_prompt is not None and opened_prompt != prompt:
+            return None
+    fail = open_dir(state) / f"{session}.fail"
+    claimed = path.with_name(f".{path.name}.closing.{os.getpid()}")
+    try:
+        os.replace(path, claimed)  # whoever renames it first closes it: two hooks never write two ends
+    except OSError:
+        return None
+    try:
+        try:
+            opened = json.loads(claimed.read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            return None
+        failures: dict[str, int] = {}
+        try:
+            for line in fail.read_text(encoding="ascii").split():
+                tool = line if line in ("mcp", "other") else _tool_class(line)
+                failures[tool] = failures.get(tool, 0) + 1
+        except OSError:
+            pass
+        t0 = opened.get("t0")
+        name = _name(opened.get("skill"))
+        if name is None or not isinstance(t0, (int, float)):
+            return None
+        if other_prompt is not None and prompt is not None and opened.get("prompt") not in (None, prompt):
+            outcome = other_prompt
+        stale = outcome == "unknown" or now_s - t0 > _OPEN_MAX_AGE_S or now_s < t0
+        now = datetime.fromtimestamp(now_s, timezone.utc).replace(microsecond=0)
+        event: dict[str, Any] = {
+            "schema": END_SCHEMA,
+            "ts": iso(now),
+            "skill": name,
+            "started": opened.get("started") if isinstance(opened.get("started"), str) else None,
+            "invoked_by": opened.get("invoked_by") if opened.get("invoked_by") in ("model", "user") else None,
+            "tool": "claude-code",
+            "session": session,
+            "outcome": "unknown" if stale else outcome,
+            "duration_ms": None if stale else int(round((now_s - t0) * 1000)),
+            "tool_failures": sum(failures.values()),
+            "failed_tools": dict(sorted(failures.items())),
+        }
+        if isinstance(opened.get("project"), str):
+            event["project"] = opened["project"]
+        if outcome == "api-error" and not stale:
+            event["api_error"] = api_error if api_error in _API_ERRORS else "unknown"
+        append_event(usage_dir(state), event, now)
+        return event
+    finally:
+        claimed.unlink(missing_ok=True)
+        fail.unlink(missing_ok=True)
+
+
+def handle_claude_code(data: Mapping[str, Any], state: Path, home: Path) -> None:
+    """Act on one Claude Code hook input: a skill start, a failed tool call, or the end of a turn or session."""
+    event_name = data.get("hook_event_name")
+    now_s = time.time()
+    now = datetime.fromtimestamp(now_s, timezone.utc).replace(microsecond=0)
+    key = load_key(state)
+    raw_prompt = data.get("prompt_id")
+    prompt = keyed_hash(key, raw_prompt) if isinstance(raw_prompt, str) and raw_prompt else None
+    start = claude_code_event(data, key, home, now)
+    if start is not None:
+        append_event(usage_dir(state), start, now)
+        open_skill(state, start, prompt, now_s)
+        return
+    raw = data.get("session_id")
+    if not isinstance(raw, str) or not raw:
+        return
+    session = keyed_hash(key, raw)
+    if event_name == "PostToolUseFailure":
+        if data.get("is_interrupt") is not True:
+            note_failure(state, session, data.get("tool_name"))
+    elif event_name == "Stop":
+        close_skill(state, session, "done", None, now_s, prompt)
+    elif event_name == "StopFailure":
+        error = data.get("error")
+        close_skill(state, session, "api-error", error if isinstance(error, str) else None, now_s, prompt)
+    elif event_name == "Interrupt":
+        close_skill(state, session, "interrupted", None, now_s, prompt)
+    elif event_name == "SessionEnd":
+        close_skill(state, session, "session-ended", None, now_s)
+
+
 def run_hook(tool: str, stdin_text: str, env: Mapping[str, str], home: Path) -> None:
-    """Record one event from a hook's input. Never raises and never prints."""
+    """Record what one hook input says. Never raises and never prints."""
     state = state_dir(env, home)
     try:
         if tool != "claude-code":
@@ -226,20 +396,53 @@ def run_hook(tool: str, stdin_text: str, env: Mapping[str, str], home: Path) -> 
         if not isinstance(data, dict):
             count_error(state, "bad-input")
             return
-        now = utc_now()
-        event = claude_code_event(data, load_key(state), home, now)
-        if event is not None:
-            append_event(usage_dir(state), event, now)
+        handle_claude_code(data, state, home)
     except Exception as exc:  # noqa: BLE001 - the hook must never fail the agent session
         count_error(state, type(exc).__name__)
 
 
+def _shell_path(path: Path, home: Path | None) -> str:
+    """A path for a hook's shell command; one under the home folder is written from "$HOME", so the printed block and
+    the settings file never hold the user's home path."""
+    if home is not None:
+        try:
+            rel = path.relative_to(home)
+            return '"$HOME"/' + shlex.quote(rel.as_posix())
+        except ValueError:
+            pass
+    return shlex.quote(str(path))
+
+
+def hook_command(argv0: str | None = None, executable: str | None = None, home: Path | None = None) -> str:
+    """The command a hook runs to reach this install: the absolute path of the `skill-hall` script that is running, or
+    this Python with `-m skill_hall`. Never the bare name, so the hook works when skill-hall is not on PATH (a clone's
+    .venv, a pipx install outside the agent tool's PATH)."""
+    argv0 = sys.argv[0] if argv0 is None else argv0
+    executable = sys.executable if executable is None else executable
+    if argv0 and Path(argv0).name.startswith("skill-hall"):
+        script = Path(argv0)
+        if not script.is_absolute():
+            found = None if os.sep in argv0 else shutil.which(argv0)
+            script = Path(found) if found else script.absolute()
+        if script.is_file():
+            return _shell_path(script, home)
+    return f"{_shell_path(Path(executable), home)} -m skill_hall"
+
+
 def claude_code_settings(command: str) -> dict:
-    """The hooks block for ~/.claude/settings.json."""
-    hook = [{"type": "command", "command": f"{command} usage hook claude-code", "timeout": 2}]
+    """The hooks block for ~/.claude/settings.json. The start hooks run in line (2 s cap) so the start time is right;
+    the end and failure hooks run in the background, so a turn never waits on them."""
+    run = f"{command} usage hook claude-code"
+    start = [{"type": "command", "command": run, "timeout": 2}]
+    later = [{"type": "command", "command": run, "timeout": 5, "async": True}]
     return {"hooks": {
-        "PreToolUse": [{"matcher": "Skill", "hooks": hook}],
-        "UserPromptExpansion": [{"hooks": hook}],
+        "PreToolUse": [{"matcher": "Skill", "hooks": start}],
+        "UserPromptExpansion": [{"hooks": start}],
+        "PostToolUseFailure": [{"hooks": later}],
+        "Stop": [{"hooks": later}],
+        "StopFailure": [{"hooks": later}],
+        "Interrupt": [{"hooks": later}],
+        "SessionEnd": [{"hooks": later}],
     }}
 
 

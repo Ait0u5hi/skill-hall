@@ -2,9 +2,9 @@
 // reaches the page as a text node through el() (dom.js); links are hash routes made by hashLink.
 
 import { append, el, fill, hashLink, setAttr } from "./dom.js";
-import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip } from "./evals.js";
+import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip, when as whenEl } from "./evals.js";
 import {
-  KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, formatTime, counts, diffRows, diffStats, emptyQuery,
+  KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
   estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
   searchedFolders, sharedBy, skillRows, sortRows, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
@@ -124,11 +124,24 @@ function overview(ctx) {
   const count = (label, value, key) => el("div", {}, el("dt", {}, label), el("dd", { data: { count: key } }, String(value)));
   const runs = m ? names.reduce((n, name) => n + ((own(m.skills, name) || {}).runs || 0), 0) : null;
   const v = m ? verdictCounts(m, names) : null;
-  const node = el("div", {},
+  // On a phone (style.css, 600 px and under) the cockpit reorders: the next step first, then a strip of three counts,
+  // then "Does each skill help?"; the full count grid is left out there.
+  const attentionCount = hurtingSkills(ctx.idx, ctx.tool, m).length + findingsFor(ctx.idx, ctx.tool).length;
+  const hurt = v ? v.hurts : null;
+  const third = v && names.length - v.unmeasured > 0 ? ["Hurts", hurt, "hurts"]
+    : m ? [`Runs, ${m.days} d`, runs, "runs"] : ["Copies", c.copies, "copies"];
+  const strip = el("dl", { class: "strip", "aria-label": "At a glance" },
+    el("div", {}, el("dt", {}, "Skills"), el("dd", { data: { strip: "skills" } }, String(c.skills))),
+    el("div", {}, el("dt", {}, hashLink({ view: "overview", at: "attention" }, "Needs attention")),
+      el("dd", { data: { strip: "attention" } }, String(attentionCount))),
+    el("div", { class: third[2] === "hurts" && third[1] > 0 ? "strip-hurts" : null }, el("dt", {}, third[0]),
+      el("dd", { data: { strip: third[2] } }, String(third[1]))));
+  const node = el("div", { class: "cockpit" },
     heading("Cockpit"),
     el("p", { class: "lede", data: { shown: ctx.tool || "all" } }, ctx.tool
       ? `What ${who} loads, read from the folders it uses on this machine.`
       : "Every skill copy in the configured sources and in the folders each agent tool reads."),
+    strip,
     el("dl", { class: "counts" },
       count("Skills", c.skills, "skills"),
       count(ctx.tool ? `Copies ${who} loads` : "Copies (folders)", c.copies, "copies"),
@@ -256,7 +269,7 @@ function nextStepCard(ctx) {
 function attention(ctx) {
   const ranked = [...hurtingSkills(ctx.idx, ctx.tool, ctx.bundle.measures), ...rankFindings(findingsFor(ctx.idx, ctx.tool))];
   const section = el("section", { "aria-labelledby": "attention" },
-    el("h2", { id: "attention" }, `Needs attention (${ranked.length})`));
+    el("h2", { id: "attention", tabindex: "-1" }, `Needs attention (${ranked.length})`));
   if (ranked.length === 0) {
     section.append(el("p", { class: "all-clear" }, "Nothing needs attention."));
     return section;
@@ -616,10 +629,11 @@ function measureValue(name, row, days) {
   if (!row) return "not measured yet";
   switch (name) {
     case "Usage": return row.runs
-      ? `${countOf(row.runs, "run")} in ${row.sessions} sessions over ${days} days; last ${formatTime(row.last_used)}`
-      : `no runs in the last ${days} days`;
+      ? [`${countOf(row.runs, "run")} in ${countOf(row.sessions, "session")} over ${countOf(days, "day")}; last `,
+        whenEl(row.last_used)]
+      : `no runs in the last ${countOf(days, "day")}`;
     case "Cost": return row.cost_usd === null || row.cost_usd === undefined ? "not measured"
-      : `${money(row.cost_usd)} over ${days} days, ${money(row.cost_per_run_usd)} a run`;
+      : `${money(row.cost_usd)} over ${countOf(days, "day")}, ${money(row.cost_per_run_usd)} a run`;
     case "Does it help": return helpsText(row.with_without);
     case "Latest new version": return versionText(row.new_version);
     default: return "not measured yet";
@@ -631,7 +645,7 @@ function measures(ctx, name) {
   const row = m ? own(m.skills, name) : null;
   const when = (key) => {
     const cell = row && (key === "Does it help" ? row.with_without : key === "Latest new version" ? row.new_version : null);
-    return cell && cell.evaluated_at ? formatTime(cell.evaluated_at) : "";
+    return cell && cell.evaluated_at ? cell.evaluated_at : "";
   };
   return el("div", { class: "measures" },
     m ? null : el("p", { class: "note" }, NO_MEASURES),
@@ -640,7 +654,7 @@ function measures(ctx, name) {
       columns: [
         { label: "Measure", cell: (r) => r[0] },
         { label: "Value", cell: (r) => (NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days)) },
-        { label: "Filled by", cell: (r) => [r[1], when(r[0]) ? el("span", { class: "sub" }, `Last run ${when(r[0])}`) : null] },
+        { label: "Filled by", cell: (r) => [r[1], when(r[0]) ? el("span", { class: "sub" }, "Last run ", whenEl(when(r[0]))) : null] },
       ],
       rows: MEASURES,
     }));
@@ -655,7 +669,8 @@ function skillEvals(ctx, name) {
       ? el("ul", { class: "rows" }, mine.map((r) => {
         const st = recordState(r);
         return el("li", {}, verdictChip(st.kind, st.word), " ",
-          hashLink({ view: "result", name, id: r.id }, `${r.kind === "new-version" ? "New version" : "With/without"}, ${formatTime(r.generated_at)}`));
+          hashLink({ view: "result", name, id: r.id }, `${r.kind === "new-version" ? "New version" : "With/without"}, `,
+            whenEl(r.generated_at)));
       }))
       : el("p", { class: "note" }, "Nothing about this skill has been evaluated yet."),
     el("p", {}, hashLink({ view: "setup", skill: name }, "Set up a with/without test"), " · ",
@@ -681,14 +696,16 @@ function scorecardView(ctx) {
     fill(box, rows.length ? table({
       caption: "Scorecard",
       tableClass: "scorecard",
+      // On a phone each row is one line (name, chip, runs) and the whole row opens the skill (style.css).
       rowClass: (r) => (r.help.kind === "hurts" ? "hurt" : null),
       columns: [
-        { label: "Skill", cell: (r) => hashLink({ view: "skill", name: r.name }, r.name) },
+        { label: "Skill", class: "name", cell: (r) => hashLink({ view: "skill", name: r.name }, r.name) },
         { label: "Does it help", class: "help", cell: (r) => [verdictChip(r.help.kind, r.help.word),
-          r.with_without ? el("span", { class: "note" }, ` ${helpNumbers(r.with_without)}`) : null] },
-        { label: "Runs", num: true, cell: (r) => String(r.runs || 0) },
-        { label: "Cost", num: true, cell: (r) => money(r.cost_usd) },
-        { label: "Latest new version", cell: (r) => versionText(r.new_version) },
+          r.with_without ? el("span", { class: "note numbers" }, ` ${helpNumbers(r.with_without)}`) : null] },
+        { label: "Runs", num: true, class: "runs", cell: (r) => [String(r.runs || 0),
+          el("span", { class: "unit" }, (r.runs || 0) === 1 ? " run" : " runs")] },
+        { label: "Cost", num: true, class: "cost", cell: (r) => money(r.cost_usd) },
+        { label: "Latest new version", class: "version", cell: (r) => versionText(r.new_version) },
       ],
       rows,
     }) : el("p", { class: "note", data: { state: "filtered-empty" } }, filter === "hurts"
@@ -700,7 +717,7 @@ function scorecardView(ctx) {
     el("p", { class: "lede" }, `Use and cost over the last ${m.days} days, and the latest test results, for `
       + `${countOf(all.length, "skill")}: ${evaluated} evaluated against no skill`
       + `${hurting ? ` (${hurting} ${hurting === 1 ? "hurts" : "hurt"})` : ""}, ${tested} with a new version tested. `
-      + `Made ${formatTime(m.generated_at)}.`),
+      + "Made ", whenEl(m.generated_at), "."),
     el("div", { class: "filter-group", role: "group", "aria-label": "Show" }, buttons),
     box,
     el("p", { class: "note" }, "A skill that makes answers worse comes first. A value nobody measured shows as - or "
