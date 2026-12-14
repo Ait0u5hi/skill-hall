@@ -728,7 +728,7 @@ table.copies-table td .sub + .sub { margin-top: 2px; }
 
 /* ---------- The cockpit's strip of three counts: the phone's summary, in place of the full grid ---------- */
 
-.strip, table.scorecard .unit { display: none; }
+table.scorecard .unit { display: none; }
 
 /* ---------- Phone, 600 px and under: a one-line top bar, a tab bar at the bottom, the cockpit reordered ---------- */
 
@@ -779,21 +779,13 @@ table.copies-table td .sub + .sub { margin-top: 2px; }
 
   /* The cockpit: next step, the strip, then "Does each skill help?" and the rest. */
   .cockpit { display: flex; flex-direction: column; }
-  .cockpit > .counts { display: none; }
   .cockpit > .next { order: 1; }
-  .cockpit > .strip { order: 2; }
+  .cockpit > .strip, .cockpit > .catalog-details { order: 2; }
   .cockpit > .grid { order: 3; }
   .cockpit > section[aria-labelledby="attention"] { order: 4; }
-  .strip {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-    margin: 0 0 12px;
-  }
-  .strip > div { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; min-width: 0; }
-  .strip dt { color: var(--text-2); font-size: var(--text-sm); }
-  .strip dd { margin: 0; font-size: var(--text-lg); font-weight: 650; }
-  .strip > .strip-hurts { border-color: var(--orange); }
+  .strip { gap: 6px; }
+  .strip > div { padding: 8px 10px; }
+  .strip dd { font-size: var(--text-lg); }
 
   /* The scorecard: one line a row (name, chip, runs); the whole row opens the skill. */
   table.scorecard tr { display: flex; align-items: center; gap: 8px; position: relative; padding: 8px 10px; min-height: 48px; }
@@ -955,4 +947,114 @@ tr.warn > td:first-child { font-weight: 600; }
   .win-rows > li > .mini-track { grid-column: 1 / -1; width: 100%; }
   .trend-rows > li { grid-template-columns: minmax(0, 1fr) 56px auto; }
   .trend-rows > li > .badge { display: none; }
+}
+
+/* ---------- The product layer: the cockpit's strip, skill cards, empty states, details tucked away ---------- */
+
+.strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.strip > div { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; min-width: 0; }
+.strip dt { color: var(--text-2); font-size: var(--text-sm); }
+.strip dd { margin: 0; font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
+.strip > .strip-hurts { border-color: var(--orange); }
+
+details.catalog-details, details.how { margin: 0 0 12px; }
+details.catalog-details > summary, details.how > summary, details.more-paths > summary {
+  display: inline-flex; align-items: center; min-height: 24px; cursor: pointer; color: var(--accent); font-size: var(--text-sm); font-weight: 600;
+}
+details.catalog-details[open] > summary, details.how[open] > summary { margin-bottom: 8px; }
+details.how .facts { font-size: var(--text-sm); }
+details.more-paths { margin: 0 0 4px 20px; }
+ul.paths code { overflow-wrap: anywhere; }
+
+.skill-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 10px;
+}
+.skill-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.skill-card:hover { border-color: var(--accent); }
+.skill-card:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skill-card.has-problem { border-left: 4px solid var(--red); }
+.sc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.sc-head a {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.sc-head a:focus-visible { outline: none; }
+.sc-head a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
+.sc-head .badge { flex: none; }
+.sc-desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.sc-desc.none { font-style: italic; }
+.sc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: auto 0 0; color: var(--text-2); font-size: var(--text-sm); }
+.sc-meta .tier { font-weight: 600; }
+
+.empty {
+  padding: 24px 16px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  margin: 0 0 12px;
+}
+.empty p { margin: 4px 0; }
+.empty-title { font-weight: 650; }
+
+.lede.clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  margin-bottom: 0;
+}
+button.more-text {
+  display: inline-flex; align-items: center; min-height: 24px; margin: 2px 0 12px; padding: 0;
+  border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .filters label { flex: none; }
+  .filters label.search { grid-column: 1 / -1; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile .big { font-size: var(--text-lg); }
+  /* A skill's measures read as name and value on one line, not as a stack of labels. */
+  .measures table.stack tr { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
+  .measures table.stack td { display: block; padding: 0; }
+  .measures table.stack td::before { content: none; }
+  .measures table.stack td:first-child { color: var(--text-2); }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs a { flex: none; }
 }

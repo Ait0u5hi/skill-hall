@@ -165,8 +165,8 @@ function checkChip(s, marked = true) {
   const kind = s.skills === 0 ? "none" : s.check === "pass" ? "pass" : "fail";
   const badge = el("span", { class: ["badge", `check-${kind}`], data: marked ? { check: s.skills === 0 ? "none" : s.check } : null },
     checkWord(s));
-  if (kind !== "fail") return el("span", { class: "check" }, "Check: ", badge);
-  const link = hashLink({ view: "overview", at: "attention" }, "Check: ", badge);
+  if (kind !== "fail") return el("span", { class: "check" }, badge);
+  const link = hashLink({ view: "overview", at: "attention" }, badge);
   setAttr(link, "title", "Open Needs attention");
   link.classList.add("check");
   return link;

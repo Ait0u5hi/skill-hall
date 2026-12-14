@@ -93,8 +93,10 @@ export function evalsView(ctx) {
       + "(does a skill help?) and new-version tests (is a candidate no worse than the version in use?)."),
     el("p", {}, hashLink({ view: "setup" }, "Set up an evaluation")));
   if (records.length === 0) {
-    node.append(el("p", { class: "note", data: { state: "no-evals" } }, "Nothing has been evaluated yet. "
-      + "Build a command with the setup form, run it in a terminal, then reload this page."));
+    node.append(el("div", { class: "empty", data: { state: "no-evals" } },
+      el("p", { class: "empty-title" }, "No evaluations yet"),
+      el("p", { class: "note" }, "Build a command with the setup form, run it in a terminal, then reload this page."),
+      el("p", { class: "note" }, hashLink({ view: "setup" }, "Set up the first evaluation"))));
     return { title: "Evals", node };
   }
   let show = ctx.route.show || "all";

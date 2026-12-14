@@ -880,8 +880,10 @@ export function latestHelpRecord(bundle, name) {
 // ---------- An empty catalog ----------
 
 // The check word for people: with no skill found there is nothing to check, which is not a pass.
+// The top bar's check in words: the catalog's pass or fail is said as what it means.
 export function checkWord(summary) {
-  return summary && summary.skills === 0 ? "nothing to check" : summary.check;
+  if (summary && summary.skills === 0) return "nothing to check";
+  return summary.check === "pass" ? "all clear" : summary.check === "fail" ? "needs attention" : summary.check;
 }
 
 export const SOURCE_SNIPPET = "sources:\n  - ~/team-skills/skills";
