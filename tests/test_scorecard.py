@@ -33,6 +33,13 @@ def cost(skill: str | None, days: float, usd: float | None, outcome: str = "ok",
             "cache_read_tokens": 0, "cache_creation_tokens": 0, "session": "s1"}
 
 
+def end(skill: str, days: float, ms: int | None, outcome: str = "done", failures: dict | None = None) -> dict:
+    failures = failures or {}
+    return {"schema": "skill-end/0", "ts": ago(days), "skill": skill, "started": ago(days), "invoked_by": "model",
+            "tool": "claude-code", "session": "s1", "outcome": outcome, "duration_ms": ms,
+            "tool_failures": sum(failures.values()), "failed_tools": failures}
+
+
 class Scorecard(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Home(self)
@@ -96,6 +103,27 @@ class Scorecard(unittest.TestCase):
         self.assertIn("$0.60", md)
         self.assertIn("alpha", self.done.stdout)
 
+    def test_end_events_give_time_outcomes_and_failed_tools(self):
+        self.write("usage", [use("alpha", 1), use("alpha", 1), use("alpha", 1), use("alpha", 1)])
+        self.write("usage", [end("alpha", 1, 4000), end("alpha", 1, 2000, failures={"Bash": 2}),
+                             end("alpha", 1, 60000, "interrupted", {"mcp": 1}), end("alpha", 1, None, "unknown"),
+                             end("alpha", 40, 1, "api-error"), end("not-a-skill", 1, 5)])
+        card = self.card()
+        ends = self.row(card, "alpha")["ends"]
+        self.assertEqual((ends["ended"], ends["timed"]), (4, 3))
+        self.assertEqual((ends["median_ms"], ends["p90_ms"]), (4000, 60000))
+        self.assertEqual(ends["outcomes"]["done"], 2)
+        self.assertEqual(ends["outcomes"]["interrupted"], 1)
+        self.assertEqual(ends["outcomes"]["unknown"], 1)
+        self.assertEqual(ends["outcomes"]["api-error"], 0, "outside the window")
+        self.assertEqual((ends["tool_failures"], ends["runs_with_tool_failures"]), (3, 2))
+        self.assertEqual(ends["failed_tools"], {"Bash": 2, "mcp": 1})
+        self.assertIsNone(self.row(card, "beta")["ends"], "no end events: missing, never zero")
+        self.assertEqual(card["sources"]["end_events"], 5)
+        self.assertEqual(self.row(card, "alpha")["runs"], 4, "end events are not runs")
+        md = (self.h.out / "SCORECARD.md").read_text(encoding="utf-8")
+        self.assertIn("| 4.0 s | 3 (2) | 1 / 0 |", md)
+
     def test_window_leaves_out_older_events(self):
         self.write("usage", [use("alpha", 1), use("alpha", 40)])
         self.write("cost", [cost("alpha", 40, 9.0)])
@@ -112,6 +140,7 @@ class Scorecard(unittest.TestCase):
         self.assertTrue(all(r["cost"] is None for r in card["skills"]))
         md = (self.h.out / "SCORECARD.md").read_text(encoding="utf-8")
         self.assertIn("cost not measured", md)
+        self.assertIn("Neither is measured yet", md)
 
     def test_skill_names_are_escaped_in_markdown(self):
         self.h.skill(".claude/skills", "pipe", frontmatter="name: a|b<i>\ndescription: d\n")
