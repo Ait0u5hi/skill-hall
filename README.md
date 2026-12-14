@@ -76,12 +76,16 @@ skill-hall site --out ./site   # static files for any web host
   each view shows, what keeps a hostile skill's text from running, and how it is tested.
 
 `skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person
-typed it, in which session and repository (both as keyed hashes), from a hook Claude Code runs. It
-never records prompt text, arguments, file contents or paths.
+typed it, in which session and repository (both as keyed hashes), from hooks Claude Code runs. When
+the turn ends it also records how long the skill was active (wall time to the end of its turn, or
+to the next skill), how the turn ended (done, interrupted, API error) and how many tool calls
+failed meanwhile, by tool. It never records prompt text, arguments, error text, file contents or
+paths. The hooks block it prints runs this install by its full path, so it works from a clone's
+`.venv` without `skill-hall` on your PATH.
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
 else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
-projects, weeks used and cost per run. A value nobody
+projects, weeks used, median time, failed tool calls, interrupted runs and cost per run. A value nobody
 measured shows as -, never as zero.
 
 ```
@@ -106,8 +110,8 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 |---|---|---|
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
-| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, and the cost of model calls while it was active; never prompt text |
-| `skill-hall scorecard` | Works today | One row per skill with usage, reach, cost per run and the latest with/without verdict; lint and scan to come |
+| `skill-hall usage` | Works today for Claude Code | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
+| `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run and the latest with/without verdict; lint and scan to come |
 | `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
 
 ## Contributing
