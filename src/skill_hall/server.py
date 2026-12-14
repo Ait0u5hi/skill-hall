@@ -86,10 +86,11 @@ SECURITY_HEADERS = (
 class Refused(Exception):
     """A request the gate turns down: an HTTP status and the reason shown to the browser."""
 
-    def __init__(self, status: int, reason: str) -> None:
+    def __init__(self, status: int, reason: str, extra: dict | None = None) -> None:
         super().__init__(reason)
         self.status = status
         self.reason = reason
+        self.extra = extra or {}  # more fields for the JSON answer
 
 
 def _digest(text: str) -> bytes:
@@ -359,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self._gated(body)
         except Refused as no:
-            self._json(no.status, {"error": no.reason}, close=self.command == "POST")
+            self._json(no.status, {"error": no.reason, **no.extra}, close=self.command == "POST")
 
     # ---------- The sign-in ----------
 
@@ -492,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             job = jobs.start_rescan() if path == "/api/rescan" else jobs.start_eval(given)
         except JobRefused as no:
-            raise Refused(no.status, no.reason) from None
+            raise Refused(no.status, no.reason, {"job": no.job} if no.job is not None else None) from None
         self._json(202, {"job": jobs.get(job.id)})
 
     def _job_view(self, path: str, body: bool) -> None:

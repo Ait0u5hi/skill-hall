@@ -118,6 +118,9 @@ class Runner(Home):
         with self.assertRaises(JobRefused) as caught:
             jobs.start_eval({"spec": str(self.spec)})
         self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(caught.exception.job, job.id, "a 409 names the running job")
+        listed = jobs.list()[0]
+        self.assertEqual((listed["spec"], listed["skill"]), ("~/specs/alpha.eval.yaml", None))
         self.release.set()
         wait_for(lambda: jobs.get(job.id)["state"] == "done")
         seen = jobs.get(job.id)
@@ -200,6 +203,17 @@ class Served(_Served):
         self.assertEqual(request(server.port, "GET", "/api/jobs/999", cookie=session)[0], 404)
         self.assertEqual(request(server.port, "GET", "/api/jobs/x", cookie=session)[0], 404)
         self.assertEqual(self.scans, 1)
+
+    def test_a_second_rescan_while_one_runs_is_409_with_its_job(self):
+        server = self.serve_with_jobs(protected=True)
+        hold = threading.Event()
+        server.jobs.rescan_fn = lambda: (hold.wait(10), "done")[1]
+        self.addCleanup(hold.set)
+        session = session_of(self.sign_in(server)[1])
+        first = json.loads(request(server.port, "POST", "/api/rescan", cookie=session, headers=JSON, body=b"{}")[2])
+        status, _, body = request(server.port, "POST", "/api/rescan", cookie=session, headers=JSON, body=b"{}")
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["job"], first["job"]["id"])
 
     def test_a_bad_eval_is_400_with_the_reason(self):
         server = self.serve_with_jobs(protected=True)

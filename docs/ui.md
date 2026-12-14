@@ -168,13 +168,13 @@ on this machine, or one signed in with the page password. A browser that is not 
 |---|---|
 | `POST /api/rescan` with `{}` | Reads every skills folder again and serves the new page files; reload the page's data after it ends |
 | `POST /api/evals` with `{"spec": "~/specs/x.eval.yaml", "skill": "x", "k": 3, "model": "...", "judge_model": "..."}` | Runs `skill-hall eval` on that spec; only `spec` is needed |
-| `GET /api/jobs` | The last 20 jobs, newest first: `id`, `kind`, `state` (`queued`, `running`, `done`, `failed`), `started`, `ended`, `summary` |
+| `GET /api/jobs` | The last 20 jobs, newest first: `id`, `kind`, `state` (`queued`, `running`, `done`, `failed`), `started`, `ended`, `summary`, and `spec` and `skill` for an eval |
 | `GET /api/jobs/<id>` | One job, with the last 40 lines of an eval's output in `log_tail` |
 
 An eval runs only a file that exists under your home folder and whose name ends in `.eval.yaml`;
 `skill` must be a skill in the catalog, `k` a whole number from 3 to 20, and the model names
 letters, digits and `. _ : @ / -`. Any other field is refused (400), so the page cannot pass a
-flag, a program or a path of its own. One eval and one rescan run at a time (409 while one does).
+flag, a program or a path of its own. One eval and one rescan run at a time (409 while one does, with the running job's id in `job`).
 The eval's output stays in the run's private folder, with your home folder written as `~` on the
 page, and its record lands under Evals as one run from a terminal would; the page's data is read
 again when it ends. Stopping `skill-hall ui`, or its service, stops a running eval. A view started

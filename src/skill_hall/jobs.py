@@ -34,10 +34,11 @@ SPEC_SUFFIX = ".eval.yaml"
 class JobRefused(Exception):
     """A start the runner turns down: an HTTP status and the reason the page shows."""
 
-    def __init__(self, status: int, reason: str) -> None:
+    def __init__(self, status: int, reason: str, job: int | None = None) -> None:
         super().__init__(reason)
         self.status = status
         self.reason = reason
+        self.job = job  # the running job's id, on a 409
 
 
 @dataclass
@@ -54,6 +55,8 @@ class Job:
     def view(self, scrub: HomeScrubber, tail: bool = False) -> dict:
         out = {"id": self.id, "kind": self.kind, "state": self.state, "started": _iso(self.started),
                "ended": _iso(self.ended), "summary": scrub.text(self.summary), "detail": self.detail}
+        if self.kind == "eval":
+            out["spec"], out["skill"] = self.detail.get("spec"), self.detail.get("skill")
         if tail:
             out["log_tail"] = _tail(self.log, scrub)
         return out
@@ -149,7 +152,7 @@ class Jobs:
         busy = [j for j in self.jobs if j.kind == kind and j.state in ("queued", "running")]
         if busy:
             what = "an eval" if kind == "eval" else "a rescan"
-            raise JobRefused(409, f"{what} is running already (job {busy[0].id}): wait for it to end")
+            raise JobRefused(409, f"{what} is running already (job {busy[0].id}): wait for it to end", busy[0].id)
         job = Job(self.next_id, kind, detail=detail)
         self.next_id += 1
         self.jobs.append(job)
