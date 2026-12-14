@@ -656,6 +656,8 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
   .settings-nav { flex-direction: row; overflow-x: auto; gap: 2px; padding: 6px; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings-nav a { flex: none; white-space: nowrap; }
   .settings-body { padding: 12px; }
+}
+
 /* ---------- The Evals list: filter chips with counts, and a small interval track per result ---------- */
 
 .chips button .n { color: var(--text-2); font-variant-numeric: tabular-nums; }
