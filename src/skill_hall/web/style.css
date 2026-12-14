@@ -616,6 +616,9 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
     text-align: left;
   }
   table.stack td::before { content: attr(data-label); color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+  /* A cell of several parts (a link, its tags, a line under it) keeps them all beside the label, never under it. */
+  table.stack td > * { grid-column: 2; }
+  table.stack td { row-gap: 2px; }
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: 6px; }
 }
