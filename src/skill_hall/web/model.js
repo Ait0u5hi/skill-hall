@@ -82,6 +82,14 @@ export function parseRoute(hash) {
   if (head === "tools" && rest.length === 0) return { view: "tools" };
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
+  if (head === "evals" && rest.length === 0) return { view: "evals" };
+  if (head === "evals" && rest.length === 1 && rest[0] === "new") {
+    const params = new URLSearchParams(query);
+    return { view: "setup", skill: params.get("skill") || "", candidate: params.get("candidate") === "1" };
+  }
+  if (head === "result" && rest.length === 2 && rest[0] !== "" && /^[0-9A-Za-z._-]{1,64}$/.test(rest[1])) {
+    return { view: "result", name: rest[0], id: rest[1] };
+  }
   return { view: "notfound" };
 }
 
@@ -102,6 +110,17 @@ export function formatRoute(route) {
       return "#/sources";
     case "scorecard":
       return "#/scorecard";
+    case "evals":
+      return "#/evals";
+    case "setup": {
+      const params = new URLSearchParams();
+      if (route.skill) params.set("skill", route.skill);
+      if (route.candidate) params.set("candidate", "1");
+      const q = params.toString();
+      return q ? `#/evals/new?${q}` : "#/evals/new";
+    }
+    case "result":
+      return `#/result/${enc(route.name)}/${enc(route.id)}`;
     default:
       return "#/";
   }
@@ -389,4 +408,231 @@ export function bundlePath(path) {
 export function formatTime(iso) {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(iso || ""));
   return m ? `${m[1]} ${m[2]} UTC` : String(iso || "");
+}
+
+// ---------- Eval records (the local view only: bundle.measures.evals, made by evaluate.ui_record) ----------
+
+export const MIN_PROMPTS = 20; // ADR 0006
+export const MIN_K = 3; // ADR 0006
+export const MAX_INFRA_SHARE = 0.1; // evaluate.MAX_INFRA_SHARE
+
+// The verdict's family, for its colour and its word: blue helps, orange hurts, grey no detectable effect, and the
+// states that give no verdict at all.
+export function verdictKind(verdict) {
+  if (verdict === "helps" || verdict === "better") return "helps";
+  if (verdict === "hurts" || verdict === "worse") return "hurts";
+  if (verdict === "no detectable effect") return "none";
+  return "noverdict";
+}
+
+export function decisionKind(decision) {
+  const d = String(decision || "");
+  if (d === "accept") return "helps";
+  if (d.startsWith("reject")) return "hurts";
+  return "noverdict";
+}
+
+export function evalRecords(bundle) {
+  const m = bundle && bundle.measures;
+  return m && Array.isArray(m.evals) ? m.evals : null;
+}
+
+export function findRecord(bundle, name, id) {
+  return (evalRecords(bundle) || []).find((r) => r.skill === name && r.id === id) || null;
+}
+
+// The headline of a with/without record: its verdict, or why there is none.
+export function recordState(rec) {
+  if (rec.kind === "new-version") {
+    const d = rec.result.decision || "";
+    return { kind: decisionKind(d), word: d.split(":")[0] || "no decision", why: d.includes(":") ? d.slice(d.indexOf(":") + 1).trim() : "" };
+  }
+  const v = rec.result.verdict;
+  if (v === "not loaded") return { kind: "noverdict", word: "not loaded", why: "the agent never loaded the skill, so both arms ran the same agent" };
+  if (rec.result.reportable === false) {
+    return { kind: "noverdict", word: "not reportable", why: (rec.result.not_reportable_because || []).join("; ") };
+  }
+  return { kind: verdictKind(v), word: v || "no verdict", why: "" };
+}
+
+// How many catalogued skills each verdict covers, from the latest with/without result of each.
+export function verdictCounts(measures, names) {
+  const out = new Map([["helps", 0], ["hurts", 0], ["none", 0], ["noverdict", 0], ["unmeasured", 0]]);
+  for (const name of names) {
+    const cell = measures ? own(measures.skills, name) : null;
+    const ww = cell ? cell.with_without : null;
+    const kind = !ww ? "unmeasured" : ww.verdict === "not loaded" || !ww.reportable ? "noverdict" : verdictKind(ww.verdict);
+    out.set(kind, out.get(kind) + 1);
+  }
+  return Object.fromEntries(out);
+}
+
+function sum(values) {
+  let total = null;
+  for (const v of values) if (typeof v === "number") total = (total || 0) + v;
+  return total;
+}
+
+function share(n, d) {
+  return typeof n === "number" && typeof d === "number" && d > 0 ? n / d : null;
+}
+
+// Each check behind a result, in words: ok, fail, info (said, not judged) or unchecked (not built or not recorded).
+export function trustChecks(rec) {
+  const checks = [];
+  const add = (state, label, detail) => checks.push({ state, label, detail });
+  const main = rec.kind === "new-version" ? rec.comparisons.candidate_vs_current : rec.comparisons.vs_without;
+  const k = rec.method.k;
+  const prompts = main ? main.prompts : null;
+  const minPrompts = rec.method.min_prompts || MIN_PROMPTS;
+  if (typeof prompts === "number" && typeof k === "number") {
+    add(prompts >= minPrompts && k >= MIN_K ? "ok" : "fail", "Enough data",
+      `${prompts} prompts, k = ${k} (needs ${minPrompts} and ${MIN_K})`);
+  } else add("unchecked", "Enough data", "not recorded");
+  const arms = Object.entries(rec.arms || {});
+  const loaded = arms.map(([arm, a]) => `${arm} ${a.activated_attempts ?? "-"} / ${a.attempts ?? "-"}`).join(" · ");
+  if (rec.kind === "new-version") {
+    const ok = arms.length > 0 && arms.every(([, a]) => (a.activated_attempts || 0) > 0);
+    add(ok ? "ok" : "fail", "Both versions loaded the skill", loaded || "not recorded");
+  } else {
+    const w = (rec.arms || {}).with;
+    add(w && (w.activated_attempts || 0) > 0 ? "ok" : "fail", "Skill loaded", loaded || "not recorded");
+  }
+  const jc = rec.judge_check;
+  if (jc && jc.passed !== null && jc.passed !== undefined) {
+    add(jc.passed ? "ok" : "fail", "Judge canaries", `preferred ${jc.canary_wins ?? "-"} of ${jc.pairs ?? "-"}`);
+  } else add("unchecked", "Judge canaries", "not recorded");
+  if (main && typeof main.swap_agreement === "number") {
+    add("info", "Swap agreement", `${Math.round(main.swap_agreement * 100)}% of pairs judged the same in both orders`);
+  } else add("unchecked", "Swap agreement", "not recorded");
+  const leaks = sum(arms.map(([, a]) => a.spec_leaks));
+  add(leaks === null ? "unchecked" : leaks === 0 ? "ok" : "fail", "Spec leaks", leaks === null ? "not recorded" : `${leaks} attempts`);
+  const infra = sum(arms.map(([, a]) => a.infra_errors));
+  const attempts = sum(arms.map(([, a]) => a.attempts));
+  const worst = Math.max(0, ...arms.map(([, a]) => share(a.infra_errors, a.attempts) || 0));
+  add(infra === null ? "unchecked" : worst <= MAX_INFRA_SHARE ? "ok" : "fail", "Infrastructure errors",
+    infra === null ? "not recorded" : `${infra} of ${attempts} attempts (limit ${Math.round(MAX_INFRA_SHARE * 100)}% of an arm)`);
+  if (main && main.sign_flip_p) {
+    const p = Math.min(main.sign_flip_p[0], main.sign_flip_p[1]);
+    add("info", "Sign-flip test", `one-sided p = ${p < 0.001 ? "below 0.001" : p.toFixed(3)}`);
+  } else add("unchecked", "Sign-flip test", "not recorded");
+  if (main && typeof main.length_controlled === "number") {
+    add("info", "Length-controlled win rate", `${Math.round(main.length_controlled * 100)}%`);
+  } else add("unchecked", "Length-controlled win rate", "not recorded");
+  const noAnswer = sum(arms.map(([, a]) => a.no_answer));
+  add("info", "No answer, counted as lost", noAnswer === null ? "not recorded" : `${noAnswer} attempts`);
+  add(rec.method.sandbox ? "info" : "unchecked", "Sandbox", rec.method.sandbox === "container"
+    ? "container: the agent saw a staged copy of the task files"
+    : rec.method.sandbox === "host" ? "host: the user's whole file system, with caliper's cheat check alone" : "not recorded");
+  add("unchecked", "Judge against a person's labels", "not built yet");
+  if (main && main.verdict_note) add("info", "Verdict withdrawn", main.verdict_note);
+  return checks;
+}
+
+// The interval plot's rows: each comparison's win rate and 95% interval, and the noise band (with against with).
+export function intervalRows(rec) {
+  const rows = [];
+  const label = { vs_without: "vs without", vs_placebo: "vs placebo", candidate_vs_current: "candidate vs in use" };
+  for (const [key, c] of Object.entries(rec.comparisons || {})) {
+    if (!c) continue;
+    rows.push({ key, label: label[key] || key, rate: c.win_rate, interval: c.interval, verdict: c.verdict });
+  }
+  const noise = rec.noise && rec.noise.interval ? rec.noise : null;
+  return { rows, noise: noise ? { rate: noise.win_rate, interval: noise.interval } : null };
+}
+
+export function pctText(x) {
+  return typeof x === "number" ? `${Math.round(x * 100)}%` : "-";
+}
+
+export function rangeText(pair) {
+  return pair ? `${Math.round(pair[0] * 100)}-${Math.round(pair[1] * 100)}%` : "-";
+}
+
+// Each prompt's blind score for one comparison: won (above 50%), lost (below) or tied.
+export function promptRows(comparison) {
+  const rows = ((comparison && comparison.per_prompt) || []).map((p) => ({
+    label: p.label,
+    score: p.score,
+    result: typeof p.score !== "number" ? "-" : p.score > 0.5 ? "won" : p.score < 0.5 ? "lost" : "tied",
+  }));
+  rows.sort((a, b) => Number(a.label.slice(1)) - Number(b.label.slice(1)));
+  const tally = new Map([["won", 0], ["lost", 0], ["tied", 0]]);
+  for (const r of rows) if (tally.has(r.result)) tally.set(r.result, tally.get(r.result) + 1);
+  return { rows, tally: Object.fromEntries(tally) };
+}
+
+// The new-version gate's own checks, beyond those every result has.
+export function gateChecks(rec) {
+  const checks = [];
+  const add = (state, label, detail) => checks.push({ state, label, detail });
+  const regs = rec.regressions || [];
+  add(regs.length ? "fail" : "ok", "Protected regressions", regs.length ? `${regs.length}: ${regs.join(", ")}` : "none");
+  const pr = rec.pass_rate || {};
+  if (typeof pr.change === "number") {
+    const pts = (x) => `${x >= 0 ? "+" : ""}${Math.round(x * 100)}`;
+    const low = pr.interval ? `, lower bound ${pts(pr.interval[0])}` : "";
+    add(pr.status === "not worse" ? "ok" : "fail", "Pass rate change",
+      `${pts(pr.change)} points${low} (needs a lower bound above -${Math.round((pr.margin ?? 0.1) * 100)}): ${pr.status}`);
+  } else add("unchecked", "Pass rate change", "caliper graded too few tasks (give tasks expect:)");
+  const c = rec.comparisons.candidate_vs_current;
+  if (c) add("info", "Judge gain", `${pctText(c.win_rate)}, ${rangeText(c.interval)}: ${c.verdict || "-"}`);
+  const cost = rec.cost || {};
+  const ratio = (x) => (typeof x === "number" ? `${x.toFixed(2)}x` : "-");
+  add(cost.flag ? "fail" : "info", "Cost against the version in use", `tokens ${ratio(cost.tokens_ratio)}, time ${ratio(cost.wall_ratio)} (flagged above 2x)`);
+  const held = rec.held_out || {};
+  add(held.ran ? (held.passed ? "ok" : "fail") : "info", "Held-out spec", held.ran
+    ? `${held.passed ? "passed" : "failed"}, use ${held.use} of ${held.budget}`
+    : `not run${typeof rec.try === "number" ? `; try ${rec.try} of ${rec.method.max_dev_tries ?? 3} on this spec` : ""}`);
+  if (rec.candidate_folder) add("info", "Candidate folder", `sha256 ${rec.candidate_folder}...`);
+  return checks;
+}
+
+// A word for a shell: left as it is when it holds only safe characters, else in single quotes.
+export function shellWord(word) {
+  const w = String(word);
+  return /^[A-Za-z0-9_./:=@%+,-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`;
+}
+
+// The evaluator's command a setup form describes, after the command words the bundle names (bundle.commands). The
+// page only builds it; a person runs it.
+export function evalCommand(form, command) {
+  const f = form || {};
+  const lead = Array.isArray(command) && command.length ? command : ["skill-hall", "COMMAND"];
+  const words = [...lead, f.spec || "SPEC"];
+  if (f.skill) words.push("--skill", f.skill);
+  const k = Number.parseInt(f.k, 10);
+  if (Number.isFinite(k) && k !== 3) words.push("--k", String(k));
+  if (f.judge) words.push("--judge-model", f.judge);
+  if (f.candidate) {
+    words.push("--candidate", f.candidateMd || "SKILL.md");
+    if (f.heldOut) words.push("--held-out", f.heldOut);
+  } else if (f.noPlacebo) words.push("--no-placebo");
+  if (f.container) words.push("--container", f.container);
+  return words.map((w, i) => (i < lead.length ? w : shellWord(w))).join(" ");
+}
+
+// What the setup form warns about before a run: settings whose result could not be reported.
+export function setupWarnings(form) {
+  const out = [];
+  const k = Number.parseInt(form.k, 10);
+  if (!Number.isFinite(k) || k < MIN_K) out.push(`k under ${MIN_K}: the result will not be reportable (ADR 0006).`);
+  if (!form.judge) out.push("No judge model named: give one other than the agent's, so the judge does not grade its own model.");
+  if (!form.container) out.push("No container: the agent can reach your whole home folder, and only caliper's cheat check guards the spec.");
+  if (!form.spec) out.push("No spec named: write the path of the caliper spec file.");
+  return out;
+}
+
+// Skills per tier, from where each copy sits in a source laid out by tiers.
+export function tierCounts(idx) {
+  const counts = new Map();
+  for (const skill of idx.catalog.skills) {
+    const tiers = new Set();
+    for (const id of skill.instances) {
+      const inst = idx.instances.get(id);
+      for (const s of (inst && inst.sources) || []) if (s.in_layout && typeof s.tier === "string" && s.tier) tiers.add(s.tier);
+    }
+    for (const t of tiers) counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => cmp(a[0], b[0]));
 }
