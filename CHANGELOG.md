@@ -29,6 +29,16 @@ change commands or file formats.
   the home folder, with only the skill, k and model names set by the request. `GET /api/jobs`
   follows them. They are taken only from your own browser or a signed-in one, as JSON from the
   page's own origin. One eval and one rescan run at a time.
+
+- `skill-hall init PATH --maintainer @user` writes a skill library: `skills/` with the five tier
+  folders, a CODEOWNERS file, a README and a GitHub Actions workflow that runs `skill-hall check`
+  from a pinned skill-hall revision. It never overwrites a file. `skill-hall check` checks a
+  library: every skill at `skills/<tier>/<name>/SKILL.md`, no name in two tiers, no symlink; the
+  Agent Skills reference validator (skills-ref 0.1.1, run as its `agentskills` command; another
+  version is refused); `metadata.status` per tier and `metadata.author` from domain up; vendor
+  skills Apache-2.0 with their origin recorded; CODEOWNERS keeping the maintainer on every line;
+  and the frozen-evaluator rule over the change's commits. Exit 1 on a finding, 2 when it cannot
+  check (no validator, no base). See `docs/library.md`.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
   The Settings sections and a skill page's tabs wrap to a second line instead of running off the

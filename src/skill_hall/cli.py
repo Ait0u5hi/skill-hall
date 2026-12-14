@@ -1,4 +1,4 @@
-"""The skill-hall command line. Exit codes: 0 done, 1 `catalog --check` found a problem, 2 a usage error.
+"""The skill-hall command line. Exit codes: 0 done, 1 `catalog --check` or `check` found a problem, 2 a usage error.
 
 `usage hook` always exits 0, whatever happens: a hook must never break an agent session.
 """
@@ -28,6 +28,7 @@ from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Contain
     claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
 from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
     write_check
+from .library import LibraryError, init_library, run_check
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -206,6 +207,41 @@ def _parser() -> argparse.ArgumentParser:
     jc.add_argument("--judge-model", metavar="MODEL",
                     help="the judge's model, as for `skill-hall eval --judge-model` (default: Claude Code's default)")
     jc.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
+    lib_init = sub.add_parser(
+        "init",
+        help="write a new skill library: five tier folders, CODEOWNERS and a CI workflow that runs `check`",
+        description="Write a new skill library into PATH (made if missing): skills/ with the five tier folders "
+                    "(always-on, core, domain, experimental, vendor), a CODEOWNERS file naming the maintainer, a "
+                    "README and a GitHub Actions workflow that runs `skill-hall check` from a pinned skill-hall "
+                    "revision. Never overwrites a file; runs `git init` when PATH is not in a git repository.",
+    )
+    lib_init.add_argument("path", nargs="?", default=".", help="the library folder (default: this folder)")
+    lib_init.add_argument("--maintainer", required=True, metavar="WHO",
+                          help="the maintainer for CODEOWNERS: a GitHub @user or @org/team, or an email address")
+    lib_init.add_argument("--product-revision", metavar="REV", default=f"v{__version__}",
+                          help="the skill-hall revision the workflow installs (default: this version's tag); a "
+                               "commit id pins it exactly")
+
+    lib_check = sub.add_parser(
+        "check",
+        help="check a skill library: tiers, the reference validator, tier policy, CODEOWNERS, frozen evals",
+        description="Check a skill library made by `skill-hall init`: every skill at skills/<tier>/<name>/SKILL.md "
+                    "in one of five tiers; its front matter passes the Agent Skills reference validator (skills-ref, "
+                    "its agentskills command); metadata.status follows the tier and a vendor skill is Apache-2.0 "
+                    "with its origin recorded; CODEOWNERS keeps the maintainer on every line; and no change edits a "
+                    "skill's SKILL.md and its evals/ together (read from commits, so commit first). Exit 0 clean, 1 "
+                    "on a finding, 2 on a usage error.",
+    )
+    lib_check.add_argument("path", nargs="?", default=".", help="the library folder (default: this folder)")
+    lib_check.add_argument("--root", action="append", metavar="DIR",
+                           help="a skills folder to check, relative to PATH (default: skills; repeat for more)")
+    lib_check.add_argument("--base", metavar="REV",
+                           help="the branch or commit the change would merge into (default: origin/main, else main)")
+    lib_check.add_argument("--skills-ref", metavar="COMMAND",
+                           help="the reference validator's command (default: agentskills beside this Python, else "
+                                "on PATH)")
+    lib_check.add_argument("--no-frozen", action="store_true",
+                           help="skip the frozen-evaluator rule (for a folder that is not a git repository yet)")
     return parser
 
 
@@ -224,7 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 2
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
-            "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check}[args.command](args)
+            "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check,
+            "init": _init, "check": _check}[args.command](args)
 
 
 def _home() -> Path:
@@ -799,3 +836,43 @@ def _eval(args: argparse.Namespace) -> int:
         print(scrub.text(line))
     print(f"wrote {scrub.path(written)}")
     return 0
+
+
+def _init(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    target = _user_path(args.path, home)
+    try:
+        written = init_library(target, args.maintainer, args.product_revision)
+    except (LibraryError, OSError, subprocess.CalledProcessError) as exc:
+        print(f"skill-hall init: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    for rel in written:
+        print(f"wrote {rel}")
+    print(f"skill-hall init: a new library in {scrub.path(target)}. Add a skill at "
+          "skills/experimental/<name>/SKILL.md, commit, then run `skill-hall check`.")
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    library = _user_path(args.path, home)
+    if not library.is_dir():
+        print(f"skill-hall check: {scrub.path(library)} is not a folder", file=sys.stderr)
+        return 2
+    roots = [library / r for r in (args.root or ["skills"])]
+    try:
+        findings, summary = run_check(library, roots, base=args.base, skills_ref=args.skills_ref,
+                                      frozen=not args.no_frozen)
+    except LibraryError as exc:
+        print(f"skill-hall check: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    for finding in sorted(findings, key=lambda f: (f.level != "FAIL", f.code, f.path)):
+        print(scrub.text(finding.line().replace(str(library) + os.sep, "")))
+    for line in summary:
+        print(scrub.text(line.replace(str(library) + os.sep, "")))
+    failed = sum(1 for f in findings if f.level == "FAIL")
+    print(f"{'FAIL' if failed else 'PASS'} skill-hall check: {failed} finding(s)")
+    return 1 if failed else 0
+
