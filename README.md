@@ -69,6 +69,7 @@ tool. A value nothing measured shows as "-", "not measured yet" or "unchecked", 
 
 ```
 skill-hall ui                  # prints the address to open: http://127.0.0.1:8765/
+skill-hall ui service install  # or keep it running as a systemd user service, from boot
 skill-hall site --out ./site   # static files for any web host
 ```
 

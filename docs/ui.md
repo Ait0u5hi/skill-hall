@@ -135,6 +135,28 @@ your company's load balancer). skill-hall does not bring its own. Behind a proxy
 Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
 like), in front of the page password.
 
+## Keep it running
+
+On Linux with systemd, `skill-hall ui service install` runs the view as a user service: it starts
+at boot and again five seconds after a crash. The flags you give it go into the service, and the
+configuration file decides the rest, so a later `skill-hall config set ui.port` needs only a
+restart.
+
+```
+skill-hall ui service install --host 0.0.0.0 --port 8765
+skill-hall ui service status         # enabled, active
+skill-hall ui service print          # the unit file, without installing it
+skill-hall ui service uninstall      # stop it, disable it and remove the file
+journalctl --user -u skill-hall-ui   # what it prints, a first setup link included
+systemctl --user restart skill-hall-ui
+```
+
+The unit is `~/.config/systemd/user/skill-hall-ui.service` and holds no secret: the page password
+stays in its own file. It runs this install by its full path, so reinstall the service after you
+move or reinstall skill-hall. A user service starts at boot only when lingering is on for you;
+`install` says when it is off, and `loginctl enable-linger` turns it on. A restart ends every
+sign-in, as any stop does.
+
 ## What it shows
 
 - **Overview**: the counts (skills, copies, variants and each kind of finding), the one next step,

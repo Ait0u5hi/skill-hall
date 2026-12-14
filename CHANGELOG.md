@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall ui service install` runs the web view as a systemd user service that starts at
+  boot and again after a crash, with the `--host`, `--port` and `--config` given to it. `status`,
+  `print` and `uninstall` go with it. It says when lingering is off, since a user service then
+  waits for a sign-in. A unit of the same name started by hand with `systemd-run` is stopped
+  first, so the installed one is what runs.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.
   The Settings sections and a skill page's tabs wrap to a second line instead of running off the
