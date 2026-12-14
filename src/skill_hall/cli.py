@@ -26,8 +26,9 @@ from .collect import Collector, environment as collect_environment
 from .config import Config, ConfigError, load_config
 from .hub import Hub, HubError, Keys, join, joined, keys_file, push
 from .jobs import Jobs
-from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, Container, EvalError, candidate_lines, \
-    claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, write_record
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, MIN_PROMPTS, Container, EvalError, \
+    candidate_lines, claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, \
+    write_record
 from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
     write_check
 from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, load_proposers, propose, \
@@ -322,6 +323,36 @@ def _parser() -> argparse.ArgumentParser:
     push_p.add_argument("--every", type=int, metavar="SECONDS",
                         help="keep running and push again every SECONDS (60 or more), as a service would")
     push_p.add_argument("--config", metavar="PATH", help=config_help)
+
+    hv = sub.add_parser(
+        "harvest",
+        help="turn the real prompts that ran a skill into eval tasks, in a private spec",
+        description="Read Claude Code's session files on this machine, find each prompt that led to the skill "
+                    "running (the agent chose it, or a person typed /name with a request), and add the new ones as "
+                    "tasks to a private spec: $XDG_STATE_HOME/skill-hall/private-evals/<skill>.eval.yaml, readable "
+                    "by you only. Prompts that look like they hold a secret are left out and the home folder is "
+                    "written as ~. Read each task before you run `skill-hall eval` on the spec: a real prompt may "
+                    "need files the eval's empty folder does not have. The spec is never written inside a git "
+                    "repository. " + TRUST_LINE,
+    )
+    hv.add_argument("skill", help="the skill's name, as the agent calls it")
+    hv.add_argument("--days", type=int, default=90, help="how many days of sessions to read (default 90; 0 for all)")
+    hv.add_argument("--max", type=int, default=40, help="add at most this many new tasks (default 40)")
+    hv.add_argument("--out", metavar="DIR", help="write the spec to this folder instead (never inside a git repository)")
+    hv.add_argument("--dry-run", action="store_true", help="count what would be added and write nothing")
+
+    pc = sub.add_parser(
+        "papercut",
+        help="a problem you hit with a skill becomes an eval task",
+        description="Add a task to the skill's private spec (the one `skill-hall harvest` writes): the request, and "
+                    "an expected outcome saying the answer must not have the problem you hit. Without --prompt, the "
+                    "request is the last real prompt that ran the skill in a Claude Code session. Every with/without "
+                    "and new-version test of the skill on that spec then checks for it. " + TRUST_LINE,
+    )
+    pc.add_argument("skill", help="the skill's name")
+    pc.add_argument("--problem", required=True, metavar="TEXT", help="what went wrong, in a sentence")
+    pc.add_argument("--prompt", metavar="TEXT", help="the request that showed the problem (default: the last real one)")
+    pc.add_argument("--out", metavar="DIR", help="the folder holding the spec (never inside a git repository)")
     return parser
 
 
@@ -349,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
             "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check,
-            "improve": _improve, "hub": _hub}[args.command](args)
+            "improve": _improve, "hub": _hub, "harvest": _harvest, "papercut": _papercut}[args.command](args)
 
 
 def _home() -> Path:
@@ -1102,4 +1133,47 @@ def _improve(args: argparse.Namespace) -> int:
     if done.returncode != 0:
         return done.returncode
     print(f"if it says accept: skill-hall improve apply {scrub.path(candidate)} {scrub.path(skill_dir)}")
+def _harvest(args: argparse.Namespace) -> int:
+    from .harvest import HarvestError, add_found, harvest, spec_path
+    home = _home()
+    scrub = HomeScrubber(home)
+    try:
+        path = spec_path(state_dir(os.environ, home), args.skill, Path(args.out).expanduser() if args.out else None)
+        found = harvest(home, args.skill, days=args.days or None)
+        if args.dry_run:
+            print(f"skill-hall harvest: {len(found)} distinct real prompts ran {args.skill} in the sessions read; "
+                  "nothing written")
+            return 0
+        added, total = add_found(path, home, args.skill, found, limit=max(args.max, 0))
+    except HarvestError as exc:
+        print(f"skill-hall harvest: {exc}", file=sys.stderr)
+        return 2
+    print(f"skill-hall harvest: {len(found)} distinct real prompts found, {added} added; {scrub.path(path)} now "
+          f"holds {total} tasks. It is private: keep it out of every repository.")
+    if total < MIN_PROMPTS:
+        print(f"A reported result needs {MIN_PROMPTS} or more tasks: add papercuts or more sessions first.")
+    else:
+        print(f"Read the tasks, then: skill-hall eval {scrub.path(path)}")
+    return 0
+
+
+def _papercut(args: argparse.Namespace) -> int:
+    from .harvest import HarvestError, add_papercut, harvest, spec_path
+    home = _home()
+    scrub = HomeScrubber(home)
+    try:
+        path = spec_path(state_dir(os.environ, home), args.skill, Path(args.out).expanduser() if args.out else None)
+        prompt = args.prompt
+        if prompt is None:
+            found = harvest(home, args.skill, days=30)
+            if not found:
+                raise HarvestError(f"no real prompt ran {args.skill} in the last 30 days of sessions: give one with "
+                                   "--prompt")
+            prompt = found[-1].prompt
+        name = add_papercut(path, home, args.skill, prompt, args.problem)
+    except HarvestError as exc:
+        print(f"skill-hall papercut: {exc}", file=sys.stderr)
+        return 2
+    print(f"skill-hall papercut: task {name!r} is in {scrub.path(path)}. The next `skill-hall eval` on that spec "
+          "checks the skill for it.")
     return 0
