@@ -1016,8 +1016,11 @@ export function uiYaml(ui) {
   return host || port ? `ui:${host}${port}` : "ui: {}";
 }
 
-// The `skill-hall config` command for a key the command line can set: only ui.host and ui.port in this version.
-export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port"]);
+// The `skill-hall config` command for a key the command line can set.
+export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port", "usage.window_days"]);
+
+// The windows usage.window_days accepts: how many days of use the Cockpit, the skills' measures and the scorecard count.
+export const USAGE_WINDOWS = [30, 60, 90, 180];
 
 export function configCommand(key, value) {
   if (!CONFIG_CLI_KEYS.has(key)) return null;

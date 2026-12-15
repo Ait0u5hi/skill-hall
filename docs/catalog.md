@@ -57,6 +57,8 @@ agents:                       # per agent tool: switch it off, or replace the fo
 ignore:                       # extra patterns left out of every variant hash
   - "*.log"
   - scratch/
+usage:
+  window_days: 90            # days of use counted: 30 (default), 60, 90 or 180
 ```
 
 - Every path is absolute or starts with `~/`. A relative path is a usage error.
@@ -67,6 +69,10 @@ ignore:                       # extra patterns left out of every variant hash
 - A pattern in `ignore` that matches every file leaves nothing to hash, so no two copies can differ.
 - `agents.<id>.folders` replaces the folders a tool reads for its own and shared skills. Claude
   Code's synced and plugin folders are kept.
+- `usage.window_days` is how many days of use the web view's Cockpit, each skill's measures and
+  `skill-hall scorecard` count: 30, 60, 90 or 180, and 30 when it is not set. `scorecard --days` still
+  wins. A short window calls a skill used once a season unused. `skill-hall config set
+  usage.window_days 90` writes it.
 - Any other key, at any level, is a usage error, and so is a value of the wrong type, a key given
   twice, a source listed twice, or a path holding a character no path can hold (NUL, or half of a
   UTF-16 pair given by an escape such as `\ud800`). YAML merge keys (`<<: *name`, or `<<: [*a, *b]` for several) work, and a key given

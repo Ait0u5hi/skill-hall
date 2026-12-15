@@ -23,7 +23,7 @@ from . import __version__, service
 from .bundle import BundleError, build_bundle, remove_marked_folder, settings_view, write_bundle
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
-from .config import Config, ConfigError, load_config
+from .config import USAGE_WINDOWS, Config, ConfigError, load_config
 from .hub import Hub, HubError, Keys, join, joined, keys_file, push
 from .jobs import Jobs
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, MIN_PROMPTS, Container, EvalError, \
@@ -99,15 +99,15 @@ def _parser() -> argparse.ArgumentParser:
 
     conf = sub.add_parser(
         "config",
-        help="show or change where `skill-hall ui` listens (ui.host, ui.port) in the configuration file",
+        help="show or change ui.host, ui.port and usage.window_days in the configuration file",
         description="Read or change the settings `skill-hall ui` reads from the configuration file, as agent-workroom's "
-                    "`workroom config` does: path, list, get KEY, set KEY VALUE, unset KEY. The keys are ui.host and "
-                    "ui.port; the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
+                    "`workroom config` does: path, list, get KEY, set KEY VALUE, unset KEY. The keys are ui.host, "
+                    "ui.port and usage.window_days (30, 60, 90 or 180); the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
                     "still wins over the file.",
     )
     conf.add_argument("op", choices=["path", "list", "get", "set", "unset"], metavar="ACTION",
                       help="path | list | get KEY | set KEY VALUE | unset KEY")
-    conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host or ui.port")
+    conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host, ui.port or usage.window_days")
     conf.add_argument("value", nargs="?", metavar="VALUE")
     conf.add_argument("--config", metavar="PATH", help=config_help)
 
@@ -156,7 +156,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     card.add_argument("--config", metavar="PATH", help=config_help)
     card.add_argument("--out", metavar="DIR", help="output folder (default: $XDG_STATE_HOME/skill-hall/)")
-    card.add_argument("--days", type=int, default=30, help="how many days back to read (default 30)")
+    card.add_argument("--days", type=int, default=None,
+                      help="how many days back to read (default: usage.window_days in the configuration, else 30)")
 
     ev = sub.add_parser(
         "eval",
@@ -629,7 +630,7 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
     """Read the skills again, write the page's files into a new folder of the run (export, export-1, ...) and serve
     them; returns the catalog. The folder served before is removed once the new one is in place."""
     catalog = build_catalog(cfg, home)
-    measures = None if published else ui_measures(catalog, state_dir(os.environ, home))
+    measures = None if published else ui_measures(catalog, state_dir(os.environ, home), days=cfg.usage_window)
     settings = None if published else settings_view(
         cfg, home, served_host=host, served_port=server.port,
         password_set=read_password(password_file(cfg.path)) is not None)
@@ -737,24 +738,26 @@ def _ui(args: argparse.Namespace) -> int:
     return 0
 
 
-CONFIG_KEYS = {"ui.host": ("host", "SKILL_HALL_HOST", LOOPBACK), "ui.port": ("port", "SKILL_HALL_PORT", UI_PORT)}
-UI_BLOCK = re.compile(r"^ui:[ \t]*(#.*)?$")
+# Each key `skill-hall config` reads and writes: (block, field, the variable that wins over the file, the default).
+CONFIG_KEYS = {"ui.host": ("ui", "host", "SKILL_HALL_HOST", LOOPBACK), "ui.port": ("ui", "port", "SKILL_HALL_PORT", UI_PORT),
+               "usage.window_days": ("usage", "window_days", None, 30)}
 
 
-def _config_text(text: str, field: str, value: str | None) -> str | None:
-    """text with `ui: <field>:` set to value (a YAML scalar already written out), or removed when value is None; the
-    rest of the file kept line for line. None when the file's ui block is not one this edit can read (a flow mapping,
+def _config_text(text: str, field: str, value: str | None, block: str = "ui") -> str | None:
+    """text with `<block>: <field>:` set to value (a YAML scalar already written out), or removed when value is None;
+    the rest of the file kept line for line. None when the file's block is not one this edit can read (a flow mapping,
     say): then it is edited by hand."""
+    head = re.compile(rf"^{re.escape(block)}:[ \t]*(#.*)?$")
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
-    starts = [i for i, line in enumerate(lines) if UI_BLOCK.match(line.rstrip("\r\n"))]
+    starts = [i for i, line in enumerate(lines) if head.match(line.rstrip("\r\n"))]
     if not starts:
-        if any(re.match(r"^ui\s*:", line) for line in lines):
+        if any(re.match(rf"^{re.escape(block)}\s*:", line) for line in lines):
             return None
         if value is None:
             return "".join(lines)
-        return "".join(lines) + f"ui:\n  {field}: {value}\n"
+        return "".join(lines) + f"{block}:\n  {field}: {value}\n"
     if len(starts) > 1:
         return None
     start = starts[0]
@@ -795,11 +798,11 @@ def _config(args: argparse.Namespace) -> int:
         print(f"skill-hall config: {scrub.text(str(exc))}", file=sys.stderr)
         return 2
     if args.op in ("list", "get"):
-        for key, (field, variable, default) in CONFIG_KEYS.items():
+        for key, (block, field, variable, default) in CONFIG_KEYS.items():
             if args.op == "get" and key != args.key:
                 continue
-            in_file = getattr(cfg, f"ui_{field}")
-            env = os.environ.get(variable, "").strip()
+            in_file = getattr(cfg, f"{block}_{field}")
+            env = os.environ.get(variable, "").strip() if variable else ""
             if args.op == "get":
                 if in_file is not None:
                     print(in_file)
@@ -807,10 +810,16 @@ def _config(args: argparse.Namespace) -> int:
             source = (f"{variable}, over the file" if env else "the file" if in_file is not None else "default")
             print(f"{key} = {env or (in_file if in_file is not None else default)}  ({source})")
         return 0
-    field = CONFIG_KEYS[args.key][0]
+    block, field = CONFIG_KEYS[args.key][:2]
     value = None
     if args.op == "set":
-        if field == "port":
+        if field == "window_days":
+            if args.value.strip() not in {str(d) for d in USAGE_WINDOWS}:
+                print(f"skill-hall config: usage.window_days is one of {', '.join(str(d) for d in USAGE_WINDOWS)}",
+                      file=sys.stderr)
+                return 2
+            value = args.value.strip()
+        elif field == "port":
             try:
                 number = int(args.value)
             except ValueError:
@@ -829,9 +838,9 @@ def _config(args: argparse.Namespace) -> int:
     except (OSError, UnicodeDecodeError) as exc:
         print(f"skill-hall config: cannot read {scrub.path(path)}: {exc}", file=sys.stderr)
         return 2
-    changed = _config_text(text, field, value)
+    changed = _config_text(text, field, value, block)
     if changed is None:
-        print(f"skill-hall config: the ui block of {scrub.path(path)} is not written one key per line; edit it by "
+        print(f"skill-hall config: the {block} block of {scrub.path(path)} is not written one key per line; edit it by "
               "hand", file=sys.stderr)
         return 2
     temp = path.with_name(f".{path.name}-{os.getpid()}")
@@ -841,8 +850,8 @@ def _config(args: argparse.Namespace) -> int:
         if path.exists():
             os.chmod(temp, path.stat().st_mode & 0o7777)
         check = load_config(temp, home, explicit=True)
-        want = None if value is None else (int(value) if field == "port" else args.value.strip())
-        if getattr(check, f"ui_{field}") != want:
+        want = None if value is None else (int(value) if field in ("port", "window_days") else args.value.strip())
+        if getattr(check, f"{block}_{field}") != want:
             raise ConfigError("the edit did not read back as written")
         os.replace(temp, path)
     except (OSError, ConfigError) as exc:
@@ -941,7 +950,7 @@ def _collect(args: argparse.Namespace, home: Path) -> int:
 
 
 def _scorecard(args: argparse.Namespace) -> int:
-    if args.days < 1:
+    if args.days is not None and args.days < 1:
         print(f"skill-hall scorecard: --days {args.days} must be 1 or more", file=sys.stderr)
         return 2
     home, scrub, cfg = _load(args)
@@ -949,7 +958,7 @@ def _scorecard(args: argparse.Namespace) -> int:
         return 2
     catalog = build_catalog(cfg, home)
     state = state_dir(os.environ, home)
-    card = scorecard_from_state(catalog, state, args.days)
+    card = scorecard_from_state(catalog, state, args.days if args.days is not None else cfg.usage_window)
     out_dir = _user_path(args.out, home) if args.out else default_state_dir(os.environ, home)
     try:
         written = write_scorecard(card, out_dir)

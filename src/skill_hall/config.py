@@ -16,8 +16,12 @@ from .paths import HomeScrubber, encodable, expand_user_path
 
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity")
 LAYOUTS = ("flat", "tiers")
-TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui")
+TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage")
 UI_KEYS = ("host", "port")
+USAGE_KEYS = ("window_days",)
+# How far back use is counted (the Cockpit, the skills' measures and `scorecard`): one of these, 30 by default.
+USAGE_WINDOWS = (30, 60, 90, 180)
+DEFAULT_USAGE_WINDOW = 30
 
 
 class ConfigError(Exception):
@@ -81,6 +85,12 @@ class Config:
     ignore: list[str] = field(default_factory=list)
     ui_host: str | None = None  # `ui: host:`, the address `skill-hall ui` listens on
     ui_port: int | None = None  # `ui: port:`
+    usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
+
+    @property
+    def usage_window(self) -> int:
+        """The days use is counted over: the file's window, else the default."""
+        return self.usage_window_days if self.usage_window_days is not None else DEFAULT_USAGE_WINDOW
 
 
 def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
@@ -181,6 +191,18 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
             raise ConfigError("ui.port: a port number from 0 to 65535")
         cfg.ui_port = port
+
+    usage = data.get("usage")
+    if usage is None:
+        usage = {}
+    if not isinstance(usage, dict):
+        raise ConfigError("usage: a mapping with 'window_days'")
+    _no_extra(usage, USAGE_KEYS, "usage")
+    if "window_days" in usage:
+        days = usage["window_days"]
+        if isinstance(days, bool) or days not in USAGE_WINDOWS:
+            raise ConfigError(f"usage.window_days: one of {', '.join(str(d) for d in USAGE_WINDOWS)}")
+        cfg.usage_window_days = days
     return cfg
 
 

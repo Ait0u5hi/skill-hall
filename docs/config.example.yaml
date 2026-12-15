@@ -32,3 +32,8 @@ agents:
 ignore:
   - "*.log"
   - scratch/
+
+# How many days of use the Cockpit, each skill's measures and `skill-hall scorecard` count: 30 (the default), 60, 90
+# or 180. `skill-hall config set usage.window_days 90` changes it.
+usage:
+  window_days: 90
