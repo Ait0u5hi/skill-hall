@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall harvest` writes `activates: [SKILL]` on each real prompt it adds, and on real tasks an
+  older harvest wrote without it. caliper refuses a task with none of `expect`, `assert` or
+  `activates`, so `skill-hall eval` on a harvested spec stopped before running anything. A prompt
+  that came after other prompts in its session is named `follow-up`, and harvest says how many there
+  are: such a prompt may lean on earlier turns that the eval's fresh session does not have.
 - `skill-hall usage install codex` says that Codex runs a hook only after you trust it in
   `/hooks`; until then nothing is recorded and Codex shows no error. The Codex adapter also
   counts the model reading one of Codex's own skills in `~/.codex/skills/.system/`. Both were

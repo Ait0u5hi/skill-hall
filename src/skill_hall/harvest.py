@@ -60,6 +60,7 @@ class Found:
     prompt: str
     invoked_by: str  # "model" or "user"
     ts: str  # when the skill ran, as written in the session file
+    follow_up: bool = False  # the session had earlier prompts, so this one may lean on them
 
 
 def private_dir(state: Path) -> Path:
@@ -102,6 +103,7 @@ def session_files(home: Path, since: datetime | None) -> list[Path]:
 def runs_in(path: Path, skill: str) -> Iterator[Found]:
     """Each run of the skill in one session file, with the prompt that led to it."""
     last_prompt: str | None = None
+    prompts_seen = 0  # a person's prompts read so far in the session, the last one included
     try:
         fh = path.open("r", encoding="utf-8", errors="replace")
     except OSError:
@@ -124,17 +126,19 @@ def runs_in(path: Path, skill: str) -> Iterator[Found]:
                 if name:
                     args = _CMD_ARGS.search(text)
                     typed = args.group(1).strip() if args else ""
+                    prompts_seen += 1
                     if _same(name.group(1), skill) and typed:
-                        yield Found(skill, typed, "user", ts)
+                        yield Found(skill, typed, "user", ts, prompts_seen > 1)
                     last_prompt = typed or None
                 elif not text.lstrip().startswith("<"):
+                    prompts_seen += 1
                     last_prompt = text.strip()
             elif line.get("type") == "assistant":
                 for part in message.get("content") or []:
                     if (isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") == "Skill"
                             and isinstance(part.get("input"), dict) and _same(part["input"].get("skill"), skill)
                             and last_prompt):
-                        yield Found(skill, last_prompt, "model", ts)
+                        yield Found(skill, last_prompt, "model", ts, prompts_seen > 1)
 
 
 def _same(name: object, skill: str) -> bool:
@@ -175,7 +179,7 @@ def harvest(home: Path, skill: str, days: int | None = 90, now: datetime | None 
             if key in seen:
                 continue
             seen.add(key)
-            out.append(Found(found.skill, text, found.invoked_by, found.ts))
+            out.append(Found(found.skill, text, found.invoked_by, found.ts, found.follow_up))
     return out
 
 
@@ -253,9 +257,22 @@ def _next_name(tasks: list, prefix: str, note: str) -> str:
     return f"{prefix} {n:03d} ({note})"
 
 
+def _checks(task: dict) -> bool:
+    return bool(task.get("expect") or task.get("assert") or task.get("activates") is not None)
+
+
 def add_found(path: Path, home: Path, skill: str, found: Iterable[Found], limit: int | None = None) -> tuple[int, int]:
-    """Add each found prompt not already in the spec. Returns (added, tasks now in the spec)."""
+    """Add each found prompt not already in the spec. Returns (added, tasks now in the spec).
+
+    caliper refuses a task with none of expect, assert or activates. A real prompt has no expected outcome of its own,
+    but it did lead to the skill running, so each one asserts `activates: [skill]`: in the with arm (and the placebo,
+    which has the same name) the agent should load the skill; caliper drops the check in the without arm. Real tasks
+    written before this rule get it too."""
     data = _base(load(path), home, skill)
+    activates = [skill.split(":")[-1]]
+    for t in data["tasks"]:
+        if isinstance(t, dict) and str(t.get("name", "")).startswith("real ") and not _checks(t):
+            t["activates"] = list(activates)
     have = {_key(t["prompt"]) for t in data["tasks"] if isinstance(t, dict) and isinstance(t.get("prompt"), str)}
     added = 0
     for f in found:
@@ -265,7 +282,10 @@ def add_found(path: Path, home: Path, skill: str, found: Iterable[Found], limit:
             continue
         have.add(_key(f.prompt))
         note = "typed command" if f.invoked_by == "user" else "agent chose it"
-        data["tasks"].append({"name": _next_name(data["tasks"], "real", note), "prompt": f.prompt})
+        if f.follow_up:
+            note += ", follow-up"
+        data["tasks"].append({"name": _next_name(data["tasks"], "real", note), "prompt": f.prompt,
+                              "activates": list(activates)})
         added += 1
     save(path, data)
     return added, len(data["tasks"])
