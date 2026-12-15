@@ -161,6 +161,15 @@ class Scorecard(unittest.TestCase):
     def test_bad_days_is_a_usage_error(self):
         self.card("--days", "0", code=2)
 
+    def test_the_usage_window_in_the_configuration_is_the_default_and_a_flag_wins(self):
+        self.write("usage", [use("alpha", 1), use("alpha", 40)])
+        self.assertEqual(self.card()["window"]["days"], 30)
+        self.h.config({"usage": {"window_days": 60}})
+        card = self.card()
+        self.assertEqual(card["window"]["days"], 60)
+        self.assertEqual(self.row(card, "alpha")["runs"], 2)
+        self.assertEqual(self.card("--days", "30")["window"]["days"], 30)
+
     def test_output_never_names_the_home_folder(self):
         self.write("usage", [use("alpha", 1)])
         self.card()

@@ -6,7 +6,8 @@
 import { el, hashLink, setAttr } from "./dom.js";
 import { copyButton } from "./evals.js";
 import {
-  SETTINGS_SECTIONS, agentYaml, configCommand, countOf, forksYaml, ignoreYaml, sourcesYaml, toolName, uiYaml,
+  SETTINGS_SECTIONS, USAGE_WINDOWS, agentYaml, configCommand, countOf, forksYaml, ignoreYaml, sourcesYaml, toolName,
+  uiYaml,
 } from "./model.js";
 
 const BANNER = "The page reads only. Each change shows the line to put in the file; Skill Hall picks it up on the next scan.";
@@ -138,10 +139,26 @@ function accessSection(s) {
   ];
 }
 
-function otherSection() {
+// The usage window: how many days of use the counts on this page cover. A short window calls a skill used once a
+// season unused; a long one keeps counting a skill nobody runs any more.
+function otherSection(s) {
+  const usage = s.usage || {};
+  const inUse = usage.in_use || USAGE_WINDOWS[0];
   return [
-    el("p", { class: "setting-help", data: { state: "not-in-file" } }, "Usage, cost and the checks have no keys in the "
-      + "file in this version: skill-hall usage hook and skill-hall usage collect record use and cost, and the checks take no options."),
+    el("p", { class: "setting-help" }, "How many days of use the Cockpit, each skill's measures and skill-hall scorecard "
+      + "count. A short window calls a skill you use once a season unused; a long one keeps counting a skill nobody runs any more."),
+    el("dl", { class: "facts", data: { usage: "facts" } },
+      el("dt", {}, "Usage window"), el("dd", { data: { window: String(inUse) } },
+        countOf(inUse, "day"), usage.window_days ? " (from the file)" : " (the default)")),
+    el("div", { class: "seg", role: "group", "aria-label": "Usage window" }, USAGE_WINDOWS.map((d) =>
+      el("span", { class: d === inUse ? "on" : null, "aria-current": d === inUse ? "true" : null }, `${d} days`))),
+    el("div", { class: "setting-extra" }, el("h3", { class: "settings-sub" }, "Change it"),
+      USAGE_WINDOWS.filter((d) => d !== inUse).map((d) => [el("p", { class: "note" }, `${d} days`),
+        snippet(configCommand("usage.window_days", d), `${d} days`)]),
+      usage.window_days ? [el("p", { class: "note" }, "Back to the default (30 days)"),
+        snippet(configCommand("usage.window_days", null), "Back to the default")] : null),
+    el("p", { class: "note", data: { state: "not-in-file" } }, "skill-hall usage hook and skill-hall usage collect record "
+      + "use and cost; the checks take no options. The page picks a new window up when skill-hall ui starts again."),
   ];
 }
 
@@ -162,7 +179,7 @@ export function settingsView(ctx) {
     forks: () => forksSection(s),
     agents: () => agentsSection(ctx, s),
     access: () => accessSection(s),
-    other: () => otherSection(),
+    other: () => otherSection(s),
   }[current] || (() => sourcesSection(ctx, s));
   return {
     title: `Settings: ${label}`,

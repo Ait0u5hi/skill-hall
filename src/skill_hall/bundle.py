@@ -264,6 +264,7 @@ def settings_view(cfg: Config, home: Path, served_host: str | None = None, serve
         "ignore": list(cfg.ignore),
         "ui": {"host": cfg.ui_host, "port": cfg.ui_port, "served_host": served_host, "served_port": served_port,
                "password_set": password_set},
+        "usage": {"window_days": cfg.usage_window_days, "in_use": cfg.usage_window},
     }
 
 

@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- `usage.window_days` in the configuration sets how many days of use the web view's Cockpit, each
+  skill's measures and `skill-hall scorecard` count: 30 (the default), 60, 90 or 180.
+  `skill-hall config set usage.window_days 90` writes it, and Settings, under Usage and checks,
+  shows the window in use with the command for each other one. `scorecard --days` still wins.
 - `skill-hall harvest` writes `activates: [SKILL]` on each real prompt it adds, and on real tasks an
   older harvest wrote without it. caliper refuses a task with none of `expect`, `assert` or
   `activates`, so `skill-hall eval` on a harvested spec stopped before running anything. A prompt

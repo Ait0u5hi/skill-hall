@@ -489,8 +489,34 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "ui:\n  port: 9100\n")
         listed = self.config("list", env={"SKILL_HALL_HOST": "192.0.2.5"}).stdout.splitlines()
         self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
-                                  "ui.port = 9100  (the file)"])
+                                  "ui.port = 9100  (the file)", "usage.window_days = 30  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
+
+    def test_the_usage_window_is_set_read_back_and_unset(self):
+        self.file.parent.mkdir(parents=True)
+        original = "sources:\n  - ~/src\nui:\n  port: 9000\n"
+        self.file.write_text(original, encoding="utf-8")
+        self.assertEqual(self.config("set", "usage.window_days", "90").returncode, 0)
+        self.assertEqual(self.file.read_text(), original + "usage:\n  window_days: 90\n")
+        self.assertEqual(self.config("get", "usage.window_days").stdout, "90\n")
+        self.assertEqual(load_config(self.file, self.h.home).usage_window, 90)
+        for bad in ("45", "x", "0", "-30", " "):
+            with self.subTest(value=bad):
+                self.assertEqual(self.config("set", "usage.window_days", bad).returncode, 2)
+                self.assertIn("window_days: 90", self.file.read_text())
+        self.assertEqual(self.config("unset", "usage.window_days").returncode, 0)
+        self.assertEqual(self.file.read_text(), original + "usage:\n")
+        self.assertEqual(load_config(self.file, self.h.home).usage_window, 30)
+
+    def test_a_usage_window_outside_the_four_is_a_usage_error(self):
+        for usage in ({"window_days": 45}, {"window_days": "90"}, {"window_days": True}, {"days": 90}, [90]):
+            with self.subTest(usage=usage):
+                self.h.config({"usage": usage})
+                with self.assertRaises(ConfigError):
+                    load_config(self.file, self.h.home)
+        for days in (30, 60, 90, 180):
+            self.h.config({"usage": {"window_days": days}})
+            self.assertEqual(load_config(self.file, self.h.home).usage_window, days)
 
     def test_bad_keys_values_and_flow_style_change_nothing(self):
         self.file.parent.mkdir(parents=True)
