@@ -11,7 +11,7 @@ import { listMachines, type Machine, revokeMachine } from "../api";
 import { Page } from "../app/frame";
 import { type Any, Card, Chip, CopyBlock, Facts, hashHref, M, Note, useApp } from "../app/core";
 
-const TOOL_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", zed: "Zed", opencode: "OpenCode", antigravity: "Antigravity" };
+const TOOL_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", zed: "Zed", opencode: "OpenCode", antigravity: "Antigravity", copilot: "GitHub Copilot" };
 const LAYOUT_WORDS: Record<string, string> = { flat: "flat: <name>/SKILL.md", tiers: "tiers: <tier>/<name>/SKILL.md" };
 
 function Change({ summary, text }: { summary: string; text: string }) {

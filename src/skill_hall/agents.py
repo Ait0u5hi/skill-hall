@@ -41,13 +41,14 @@ class AgentTool:
     notes: list[str] = field(default_factory=list)
 
 
-def _doc(url: str, says: str) -> dict:
-    return {"url": url, "checked": CHECKED, "says": says}
+def _doc(url: str, says: str, checked: str = CHECKED) -> dict:
+    return {"url": url, "checked": checked, "says": says}
 
 
 def agent_tools(home: Path, overrides: dict[str, AgentOverride]) -> list[AgentTool]:
     """The agent tools read by default, with any folder overrides from the configuration applied."""
-    tools = [_claude_code(home), _codex(home), _pi(home), _zed(home), _opencode(home), _antigravity(home)]
+    tools = [_claude_code(home), _codex(home), _pi(home), _zed(home), _opencode(home), _antigravity(home),
+             _copilot(home)]
     result = []
     for tool in tools:
         override = overrides.get(tool.id)
@@ -249,4 +250,35 @@ def _antigravity(home: Path) -> AgentTool:
                   "The Antigravity CLI's own folders (~/.gemini/antigravity-cli/builtin/skills/, "
                   "~/.gemini/antigravity-cli/skills/, ~/.gemini/skills/) are not read in this version.",
                   "Workspace .agents/skills folders depend on the open workspace and are not read."],
+    )
+
+
+def _copilot(home: Path) -> AgentTool:
+    return AgentTool(
+        id="copilot",
+        name="GitHub Copilot",
+        docs=[_doc("https://docs.github.com/en/copilot/concepts/agents/about-agent-skills",
+                   "Personal skills: ~/.copilot/skills or ~/.agents/skills. Project skills: .github/skills, "
+                   ".claude/skills or .agents/skills.", "2026-12-15"),
+              _doc("https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills",
+                   "Each skill gets its own subdirectory with a SKILL.md file; add another folder with "
+                   "`copilot skill add`.", "2026-12-15")],
+        folders=[FolderSpec(home / ".copilot" / "skills", "user", "nested"),
+                 FolderSpec(home / ".agents" / "skills", "shared", "nested")],
+        winner="first",
+        duplicate_rule="Copilot loads one copy: a skill in ~/.copilot/skills wins over one of the same name in "
+                       "~/.agents/skills.",
+        not_read=["Built-in skills are not files on disk.",
+                  "Plugin skills (~/.copilot/installed-plugins/) and folders added with `copilot skill add`, the "
+                  "skillDirectories setting or COPILOT_SKILLS_DIRS are not read in this version.",
+                  "A COPILOT_HOME other than ~/.copilot is not followed.",
+                  "Project .github/skills, .agents/skills and .claude/skills folders depend on the working directory "
+                  "and are not read.",
+                  "VS Code agent mode reads more folders through its chat.agentSkillsLocations setting; those are "
+                  "not read."],
+        notes=["Copilot CLI's own help (`copilot help skills`, version 1.0.121) says that when two skills share a "
+               "name, the first one found wins.",
+               "Measured with Copilot CLI 1.0.121 on 2026-12-15: skills are found at any depth below a skills folder, "
+               "a folder holding a SKILL.md is not searched further, and a skill in ~/.copilot/skills wins over a "
+               "same-named one in ~/.agents/skills. The pages read that day do not state the depth or the order."],
     )

@@ -289,7 +289,7 @@ class SizesAndAdapters(Base):
     def test_every_agent_tool_cites_a_page_and_the_date_it_was_checked(self):
         data = self.catalog()
         ids = [t["id"] for t in data["agent_tools"]]
-        self.assertEqual(ids, ["claude-code", "codex", "pi", "zed", "opencode", "antigravity"])
+        self.assertEqual(ids, ["claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot"])
         for tool in data["agent_tools"]:
             self.assertTrue(tool["docs"], tool["id"])
             for doc in tool["docs"]:
