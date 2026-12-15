@@ -88,7 +88,7 @@ function modelPicker(ctx, t, weeks, picked) {
   const where = (id) => (id === "claude-code" ? "Claude Code without skill-hall collect" : toolName(ctx.idx, id));
   let note;
   if (gaps.known === 0) {
-    note = `No run has a model yet. ${NO_MODEL}; other agent tools' hooks do not say which model ran.`;
+    note = `No run has a model yet. ${NO_MODEL}; skill-hall's hooks for the other agent tools record none.`;
   } else if (gaps.unknown > 0) {
     note = `${countOf(gaps.unknown, "run")} of ${gaps.known + gaps.unknown} have no model and are counted only under `
       + `All models: ${gaps.tools.map(([id, k]) => `${where(id)} ${k}`).join(", ")}. ${NO_MODEL}.`;

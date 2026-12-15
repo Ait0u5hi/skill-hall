@@ -3,6 +3,7 @@
 
 import { append, el, fill, hashLink, setAttr } from "./dom.js";
 import { copyButton, evalView, evalsView, latestRecords, setupView, verdictChip, when as whenEl } from "./evals.js";
+import { improveView } from "./improve.js";
 import { settingsView } from "./settings.js";
 import { scoreTabs, trendsView } from "./trends.js";
 import {
@@ -53,6 +54,7 @@ export function render(ctx) {
     case "result": return evalView(ctx);
     case "setup": return setupView(ctx);
     case "settings": return settingsView(ctx);
+    case "improve": return improveView(ctx);
     default: return notFound();
   }
 }

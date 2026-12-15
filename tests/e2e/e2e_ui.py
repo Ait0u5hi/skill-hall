@@ -720,6 +720,17 @@ def eval_home(h) -> str:
         events.append({"schema": "skill-end/0", "ts": ts, "skill": RESULT_SKILL, "started": ts, "invoked_by": "model",
                        "tool": "claude-code", "session": f"s{days}", "outcome": "done", "duration_ms": 4000 + days * 100,
                        "tool_failures": 1 if days == 9 else 0, "failed_tools": {"Bash": 1} if days == 9 else {}})
+    # One kept proposal, not judged yet, and a proposer of one's own whose command names a path of this home.
+    kept = h.home / ".local" / "state" / "skill-hall" / "improve" / RESULT_SKILL / "2026-12-01T00-00-00Z"
+    kept.mkdir(parents=True)
+    (kept / "proposal.json").write_text(json.dumps({
+        "schema": "skill-hall/proposal@0", "generated_at": "2026-12-01T00:00:00Z", "skill": RESULT_SKILL,
+        "proposer": {"name": "my-loop", "kind": "command"},
+        "versions": {"current_sha256": "b" * 64, "candidate_folder_sha256": "a" * 64},
+        "proposer_claim": {"accepted": True}}), encoding="utf-8")
+    proposers = h.home / ".config" / "skill-hall" / "proposers.yaml"
+    proposers.parent.mkdir(parents=True, exist_ok=True)
+    proposers.write_text(f"proposers:\n  my-loop: {{command: [python3, {h.home}/loop/run.py]}}\n", encoding="utf-8")
     usage = h.home / ".local" / "state" / "skill-hall" / "usage"
     usage.mkdir(parents=True)
     (usage / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
@@ -774,6 +785,19 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         r.check(re.search(r"\d+ (attempt|prompt)s?\b", text) is not None and "1 attempts" not in text
                 and " - win" not in text, f"{label}: counts meet their nouns", text[:300])
         r.check(not stray_words(w), f"{label}: the result prints no empty part", str(stray_words(w)))
+        w.go(base + "#/improve")
+        names = [x.strip() for x in p.locator('[data-card="proposers"] .proposer-head strong').all_text_contents()]
+        r.check(names == ["file", "skillopt", "command", "my-loop"], f"{label}: Improve lists the proposers, yours last",
+                str(names))
+        r.check("loop/run.py" not in (p.locator("main").text_content() or ""),
+                f"{label}: a proposer's command line stays off the page")
+        row = p.locator(f'[data-proposal="{RESULT_SKILL}/2026-12-01T00-00-00Z"]')
+        row_text = row.text_content() or ""
+        r.check(row.get_attribute("data-status") == "not-evaluated" and "not evaluated" in row_text
+                and "claimed a result (not a verdict)" in row_text,
+                f"{label}: a proposal no eval has judged says so, and its proposer's claim is not a verdict", row_text)
+        r.check(f"--candidate ~/.local/state/skill-hall/improve/{RESULT_SKILL}/2026-12-01T00-00-00Z/candidate/"
+                f"{RESULT_SKILL}/SKILL.md" in row_text, f"{label}: the next step is the eval of exactly its candidate")
         w.go(base + "#/trends")
         picker = p.locator('.model-pick [role="group"] a')
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]
@@ -792,7 +816,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/settings", "#/settings/agents",
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/improve", "#/settings", "#/settings/agents",
           "#/settings/access"]
 
 
@@ -819,7 +843,7 @@ SHELL_JS = """() => {
 }"""
 
 
-SIDE_LINKS = ["Cockpit", "Skills", "Evals", "Trends", "Agent tools", "Sources", "Settings"]
+SIDE_LINKS = ["Cockpit", "Skills", "Evals", "Trends", "Improve", "Agent tools", "Sources", "Settings"]
 # The React sidebar: its box, the top bar's, its links, the one marked current, and whether the page scrolls sideways.
 SIDE_JS = """() => {
   const box = (s) => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === 'none') return null;
@@ -1215,7 +1239,8 @@ def fixture_run(args, r: Report) -> None:
                     print("----  ui with one recorded result", flush=True)
                     stage(r, "result", "result page", result_page, r, browser, results_ui.url, "result", record_id)
                     stage(r, "result", "390 px", phone_width, r, browser, results_ui.url, "result",
-                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends", f"#/skill/{RESULT_SKILL}"])
+                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends", "#/improve",
+                           f"#/skill/{RESULT_SKILL}"])
                     stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe,
                           ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/trends"])
                 finally:

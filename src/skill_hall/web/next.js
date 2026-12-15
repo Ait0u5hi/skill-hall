@@ -9125,6 +9125,7 @@ function se(e) {
 		};
 		return r !== null && be.test(r) && (i.model = r), i;
 	}
+	if (a === "improve" && o.length === 0) return { view: "improve" };
 	if (a === "evals" && o.length === 0) {
 		let e = new URLSearchParams(n).get("show") || "all";
 		return {
@@ -9163,6 +9164,7 @@ function ce(e) {
 		}
 		case "skill": return e.tab && e.tab !== "overview" && ie.includes(e.tab) ? `#/skill/${t(e.name)}/${e.tab}` : `#/skill/${t(e.name)}`;
 		case "diff": return `#/skill/${t(e.name)}/diff/${t(String(e.variant).replace(/^sha256:/, ""))}`;
+		case "improve": return "#/improve";
 		case "tools": return "#/tools";
 		case "sources": return "#/sources";
 		case "scorecard": return "#/scorecard";
@@ -9276,12 +9278,14 @@ var ve = [
 	["skills", "Skills"],
 	["evals", "Evals"],
 	["trends", "Trends"],
+	["improve", "Improve"],
 	["tools", "Agent tools"],
 	["sources", "Sources"],
 	["settings", "Settings"]
 ], we = {
 	scorecard: "trends",
-	trends: "trends"
+	trends: "trends",
+	improve: "improve"
 }, Te = [
 	"overview",
 	"skills",
@@ -9303,7 +9307,8 @@ var ve = [
 	evals: "evals",
 	result: "evals",
 	setup: "evals",
-	settings: "settings"
+	settings: "settings",
+	improve: "evals"
 }, Ee = [
 	["", "System"],
 	["light", "Light"],
@@ -9496,7 +9501,7 @@ function Re(e) {
 	});
 }
 function ze(e) {
-	let t = we[e.section] || e.section;
+	let t = we[e.view] || e.section;
 	return (0, w.jsxs)("aside", {
 		id: "side",
 		className: "side",
@@ -9631,6 +9636,7 @@ function Be(e) {
 			(0, w.jsx)(ze, {
 				catalog: t,
 				section: a,
+				view: r.view,
 				scanned: c,
 				exact: Ne(t.generated_at),
 				attention: l

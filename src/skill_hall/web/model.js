@@ -100,6 +100,7 @@ export function parseRoute(hash) {
     if (model !== null && MODEL_NAME.test(model)) out.model = model;
     return out;
   }
+  if (head === "improve" && rest.length === 0) return { view: "improve" };
   if (head === "evals" && rest.length === 0) {
     const show = new URLSearchParams(query).get("show") || "all";
     return { view: "evals", show: EVAL_FILTER_KEYS.has(show) ? show : "all" };
@@ -130,6 +131,8 @@ export function formatRoute(route) {
         ? `#/skill/${enc(route.name)}/${route.tab}` : `#/skill/${enc(route.name)}`;
     case "diff":
       return `#/skill/${enc(route.name)}/diff/${enc(String(route.variant).replace(/^sha256:/, ""))}`;
+    case "improve":
+      return "#/improve";
     case "tools":
       return "#/tools";
     case "sources":

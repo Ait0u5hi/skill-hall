@@ -44,7 +44,7 @@ from .scan import LARGE_FILE_BYTES, body_of, file_set, variant_of
 
 SCHEMA = "skill-hall/ui-bundle@0"
 WEB = Path(__file__).parent / "web"
-WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "settings.js", "trends.js", "icon.svg",
+WEB_FILES = ("index.html", "style.css", "app.js", "dom.js", "model.js", "views.js", "evals.js", "settings.js", "trends.js", "improve.js", "icon.svg",
              "i-shield.svg", "i-theme.svg", "i-search.svg", "i-settings.svg",
              "next.html", "next.js", "next.css")  # the React preview, built from ui/ (make ui)
 TEXT_CAP = 256 * 1024  # bytes of one SKILL.md text shown
@@ -270,7 +270,7 @@ def settings_view(cfg: Config, home: Path, served_host: str | None = None, serve
 
 def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: bool = True,
                  notes: list[str] | None = None, measures: dict | None = None, signin: bool = False,
-                 settings: dict | None = None) -> dict[str, dict]:
+                 settings: dict | None = None, improve: dict | None = None) -> dict[str, dict]:
     """Write the bundle into out, a new or empty folder, and return its manifest: {path: {"bytes": n, "sha256": hex}}.
     manifest.json, written last, holds it under "files", with this tool's schema.
 
@@ -280,7 +280,8 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     path outside the home folder that a skill's text names and no label covers: it is published as written.
     measures (the local view only) is the scorecard and eval summary the page shows under each skill. signin marks a
     bundle served behind the page password (`ui --host`), so the page offers a sign-out. settings (the local view
-    only) is settings_view(): what the configuration file says, for the Settings page."""
+    only) is settings_view(): what the configuration file says, for the Settings page. improve (the local view only)
+    is improve.improve_view(): the proposers and the kept proposals, for the Improve page."""
     external = _external_paths(catalog, HomeScrubber(home)) if publish else []
     scrub = ExportScrubber(home, external, withhold_links=publish)
     out.mkdir(exist_ok=True)
@@ -350,6 +351,8 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
         extra["signin"] = True
     if settings is not None:
         extra["settings"] = settings
+    if improve is not None:
+        extra["improve"] = improve
     write("bundle.json", _json({"schema": SCHEMA, "catalog": "catalog.json", "texts": texts, "files": files,
                                 "diffs": diffs, "caps": {"text_bytes": TEXT_CAP, "diff_lines": DIFF_LINES_CAP,
                                                          "files": FILES_CAP},

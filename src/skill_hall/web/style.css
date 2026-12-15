@@ -1067,3 +1067,12 @@ button.more-text {
   .measures table.stack td::before { content: none; }
   .measures table.stack td:first-child { color: var(--text-2); }
 }
+
+/* The Improve page */
+.improve-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+@media (max-width: 900px) { .improve-grid { grid-template-columns: minmax(0, 1fr); } }
+.proposals, .proposers { list-style: none; margin: 0; padding: 0; }
+.proposal, .proposers li { padding: 12px 0; border-top: 1px solid var(--line); }
+.proposal:first-child, .proposers li:first-child { border-top: 0; }
+.proposal-head, .proposer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.proposal .note, .proposers .note { margin: 4px 0; }

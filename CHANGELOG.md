@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view has an Improve page: the proposers, yours from `proposers.yaml` beside SkillOpt
+  and the built-in ones, each with the command that runs it, and the proposals kept on this
+  machine with what the eval of exactly that candidate decided and the next command to run. A
+  proposer's command line and its own claim of success never count as a result: only
+  `skill-hall eval --candidate` accepts. Improve sits beside the results under Evals, and has its
+  own place in the React view's sidebar.
 - The eval setup form chooses its arms: with and without always run, and the placebo can be left
   out (`--no-placebo`). `POST /api/evals` takes the same choice as `arms`, a list of `with`,
   `without` and `placebo`; any other list is refused (400), and with no `arms` all three run.

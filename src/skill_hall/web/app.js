@@ -20,7 +20,7 @@ const NAV = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"], 
   ["tools", "Agent tools"], ["sources", "Sources"]];
 const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab bar; the rest sit under More
 const NAV_OF = { overview: "overview", skills: "skills", skill: "skills", diff: "skills", scorecard: "scorecard", trends: "scorecard", tools: "tools",
-  sources: "sources", evals: "evals", result: "evals", setup: "evals", settings: "settings" };
+  sources: "sources", evals: "evals", result: "evals", setup: "evals", settings: "settings", improve: "evals" };
 
 const state = { route: null, idx: null, bundle: null, tool: "", theme: "", renderId: 0, cache: new Map(), navLinks: [], focusSearch: false };
 const main = document.getElementById("main");
