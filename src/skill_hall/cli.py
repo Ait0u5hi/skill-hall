@@ -523,6 +523,11 @@ def _ui_service(args: argparse.Namespace, home: Path) -> int:
                   file=sys.stderr)
             return 2
         config = _user_path(args.config, home).absolute() if args.config else None
+        if what == "install" and config is not None and not config.is_file():
+            # The service would stop at once on "config file not found" and restart every few seconds, for ever.
+            print(f"skill-hall ui service: --config {HomeScrubber(home).path(config)} is not a file; the service "
+                  "would fail at every start", file=sys.stderr)
+            return 2
         text = service.unit_text(service.command_parts(hook_command(home=None)), home, args.host, args.port, config)
         if what == "print":
             print(text, end="")
