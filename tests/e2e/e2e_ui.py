@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -866,91 +867,79 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
         w.close()
 
 
-SHELL_JS = """() => {
-  const box = (s) => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === 'none') return null;
-    const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
-  return { bar: box('#top .bar'), brand: box('#top .brand'), nav: box('#top .top-nav'), controls: box('#top .controls'),
-    tabbar: box('#tabbar'), links: [...document.querySelectorAll('#top .nav a')].map((a) => a.textContent),
-    tabs: [...document.querySelectorAll('#tabbar .tab')].map((a) => a.textContent) };
-}"""
-
-
 SIDE_LINKS = ["Cockpit", "Skills", "Evals", "Trends", "Improve", "Agent tools", "Sources", "Settings"]
-# The React sidebar: its box, the top bar's, its links, the one marked current, and whether the page scrolls sideways.
-SIDE_JS = """() => {
-  const box = (s) => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === 'none') return null;
-    const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.height)]; };
-  return { box: box('#side'), bar: box('#top .bar'), links: [...document.querySelectorAll('#side .side-item')].map((a) => a.textContent),
-    current: [...document.querySelectorAll('#side [aria-current="page"]')].map((a) => a.textContent),
-    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
-}"""
+REACT_ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/alpha/evals",
+                "#/skill/alpha/files", "#/evals", "#/evals/new", "#/scorecard", "#/trends", "#/improve", "#/tools",
+                "#/sources", "#/settings", "#/settings/access", "#/settings/other"]
+# The React view's sidebar: its links (the kit's sidebar buttons), the one marked current, whether the page scrolls
+# sideways, and whether the dark class is on.
+REACT_JS = """() => ({
+  links: [...document.querySelectorAll('[data-sidebar="menu-button"]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
+  current: [...document.querySelectorAll('[data-sidebar="menu-button"][data-active]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
+  overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  tabbar: (() => { const t = document.getElementById('tabbar'); return t && getComputedStyle(t).display !== 'none'; })(),
+  dark: document.documentElement.classList.contains('dark'),
+  h1: (document.querySelector('main h1') || {}).textContent || '',
+})"""
 
 
-def react_preview(r: Report, browser, base: str, label: str) -> None:
-    """The React view (next.html, built from ui/) draws the shared shell under the same policy, with no error, dialog
-    or policy violation, at desktop and 390 px. On a phone the top bar and tab bar sit where the current view puts
-    them; on a desktop a sidebar to the left of the top bar lists every view and marks the current one. Each popover
-    opens alone and inside the screen, a More button swaps the menu for its popover, the theme choice applies, and a
-    view not moved yet links to the current view."""
+def react_view(r: Report, browser, base: str, label: str, routes: list[str] | None = None) -> None:
+    """The React view (next.html, built from ui/ on the shared React kit) draws every view under the same policy,
+    with no error, dialog or policy violation and no sideways scroll, wide and at 390 px, light and dark. On a desktop
+    the sidebar lists every view and marks the current one; on a phone the tab bar shows and the sidebar is a sheet.
+    Moving to a view puts focus on its heading, and a skill's name reaches the page as text."""
     root = base.rsplit("/", 1)[0] + "/"  # the export's base ends in index.html
-    for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
-        w = Watched(browser, viewport)
-        p = w.page
-        try:
-            w.go(root + "index.html#/evals")
-            p.wait_for_selector("#top .bar .controls")
-            old = p.evaluate(SHELL_JS)
-            p.goto(root + "next.html#/evals", wait_until="load")
-            p.wait_for_selector("#top .bar .controls")
-            new = p.evaluate(SHELL_JS)
-            if viewport is PHONE:
-                r.check(new == old, f"{label}: the React shell matches the current view's at {size}", f"{new} != {old}")
-            else:
-                side = p.evaluate(SIDE_JS)
-                r.check(side["links"] == SIDE_LINKS and side["current"] == ["Evals"]
-                        and side["box"] and side["bar"] and side["box"][0] == 0 and side["bar"][0] >= side["box"][2]
-                        and side["overflow"] is False,
-                        f"{label}: the React sidebar lists every view left of the top bar and marks the current one", str(side))
-            r.check(h1(w) == "Evals" and p.locator('main a[href="index.html#/evals"]').count() == 1,
-                    f"{label}: a view not moved yet links to the current view, {size}")
-            opens = ([("more", lambda: p.click("#more")),
-                      ("trust", lambda: (p.click("#more"), p.locator("#more-pop .shield").click())),
-                      ("theme", lambda: (p.click("#more"), p.locator("#more-pop").get_by_role("button", name="Theme").click()))]
-                     if viewport is PHONE else [("trust", lambda: p.click("#trust")), ("theme", lambda: p.click("#theme"))])
-            for key, open_it in opens:
-                p.keyboard.press("Escape")
-                p.wait_for_timeout(100)
-                open_it()
-                p.wait_for_timeout(200)
-                seen = p.evaluate(OPEN_POPS_JS)
-                r.check([o["id"] for o in seen["open"]] == [f"{key}-pop"], f"{label}: in the React view {key} opens alone, {size}",
-                        str(seen["open"]))
-                inside = all(o["left"] >= 0 and o["right"] <= seen["width"] and o["top"] >= 0 and o["bottom"] <= seen["floor"] + 1
-                             for o in seen["open"])
-                r.check(inside, f"{label}: in the React view {key} sits inside the screen, above any tab bar, {size}", str(seen))
-            p.locator("#theme-pop").get_by_role("button", name="Dark").click()
-            r.check(p.evaluate("() => document.documentElement.dataset.theme") == "dark"
-                    and p.locator("#theme-pop button[aria-pressed=true]").text_content() == "Dark",
-                    f"{label}: the React view's theme choice applies, {size}")
-            p.locator("#theme-pop").get_by_role("button", name="System").click()
-            p.keyboard.press("Escape")
-            if viewport is PHONE:
-                p.click("#more")
-                p.locator("#more-pop").get_by_role("link", name="Sources").click()
-                p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Sources'")
-                r.check(not p.locator("#more-pop").is_visible() and "current" in (p.locator("#more").get_attribute("class") or ""),
-                        f"{label}: in the React view More opens a view, closes and is marked")
-            else:
-                p.locator("#side").get_by_role("link", name="Skills").click()
-                p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Skills'")
-                r.check(p.locator('#side a[aria-current="page"]').text_content() == "Skills"
-                        and p.evaluate("() => document.activeElement && document.activeElement.tagName") == "H1",
-                        f"{label}: in the React view a new view is marked and its heading takes focus")
-            r.check(w.errors == [] and w.dialogs == [] and w.violations() == [],
-                    f"{label}: the React view draws at {size} with no error or violation",
-                    str(w.errors[:3] + w.violations()[:3]))
-        finally:
-            w.close()
+    full = routes is None  # the main fixture: also the sidebar's focus and the hostile skill
+    routes = routes or REACT_ROUTES
+    for scheme in ("light", "dark"):
+        for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
+            w = Watched(browser, viewport, scheme=scheme)
+            p = w.page
+            try:
+                bad = []
+                for route in routes:
+                    w.go(root + "next.html" + route)
+                    p.wait_for_selector("main h1")
+                    p.wait_for_timeout(150)
+                    seen = p.evaluate(REACT_JS)
+                    if seen["overflow"] > 0:
+                        bad.append(f"{route} scrolls sideways by {seen['overflow']} px")
+                    if seen["dark"] != (scheme == "dark"):
+                        bad.append(f"{route} dark class is {seen['dark']}")
+                    if viewport is PHONE and not seen["tabbar"]:
+                        bad.append(f"{route} has no tab bar")
+                    if viewport is DESKTOP and (seen["links"] != SIDE_LINKS or len(seen["current"]) != 1):
+                        bad.append(f"{route} sidebar {seen['links']} current {seen['current']}")
+                r.check(bad == [], f"{label}: the React view draws every view, {scheme}, {size}", "; ".join(bad[:6]))
+                if full and viewport is DESKTOP and scheme == "light":
+                    w.go(root + "next.html#/evals")
+                    p.wait_for_selector("main h1")
+                    p.locator('[data-sidebar="menu-button"]', has_text="Skills").first.click()
+                    p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Skills'")
+                    r.check(p.evaluate("() => document.activeElement && document.activeElement.id") == "view-head"
+                            and p.evaluate("() => location.hash") == "#/skills",
+                            f"{label}: in the React view the sidebar opens a view and its heading takes focus")
+                    w.go(root + "next.html#/skill/" + urllib.parse.quote(ui_fixtures.HOSTILE_NAME, safe=""))
+                    p.wait_for_selector("main h1")
+                    r.check(ui_fixtures.HOSTILE_NAME in (p.locator("main h1").text_content() or "")
+                            and p.locator("main img, main script").count() == 0,
+                            f"{label}: in the React view a hostile skill name shows as text")
+                if full and viewport is PHONE and scheme == "light":
+                    w.go(root + "next.html#/skills")
+                    p.wait_for_selector("#tabbar")
+                    p.locator("#tabbar").get_by_role("button", name="More").click()
+                    p.wait_for_timeout(400)
+                    sheet = p.locator('[data-mobile="true"]')
+                    r.check(sheet.count() == 1 and sheet.is_visible(), f"{label}: on a phone More opens the sidebar as a sheet")
+                    sheet.locator('[data-sidebar="menu-button"]', has_text="Sources").click()
+                    p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Sources'")
+                    p.wait_for_timeout(400)
+                    r.check(p.locator('[data-mobile="true"]').count() == 0, f"{label}: on a phone the sheet closes on a new view")
+                r.check(w.errors == [] and w.dialogs == [] and w.violations() == [],
+                        f"{label}: the React view draws with no error or violation, {scheme}, {size}",
+                        str(w.errors[:3] + w.violations()[:3]))
+            finally:
+                w.close()
 
 
 # A box that cuts its own content off at the side: a row of tabs or links running past the edge, which no page-level
@@ -1245,7 +1234,9 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"])])
                     stage(r, label, "top bar", header_and_focus, r, browser, base, label)
-                    stage(r, label, "react preview", react_preview, r, browser, base, label)
+                    stage(r, label, "react view", react_view, r, browser, base, label)
+                    stage(r, label, "react accessibility", accessibility, r, browser, base.rsplit("/", 1)[0] + "/next.html", label, axe,
+                          ["#/", "#/skills", "#/skill/alpha", "#/evals/new", "#/settings"])
                     stage(r, label, "clear filters", clear_filters, r, browser, base, label)
                     stage(r, label, "phone bars", phone_bars, r, browser, base, label)
                     for size in LAYER_SIZES:
@@ -1275,6 +1266,11 @@ def fixture_run(args, r: Report) -> None:
                            f"#/skill/{RESULT_SKILL}"])
                     stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe,
                           ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/trends"])
+                    stage(r, "result", "react view", react_view, r, browser, results_ui.url + "index.html", "result",
+                          ["#/", "#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends",
+                           f"#/skill/{RESULT_SKILL}", f"#/skill/{RESULT_SKILL}/evals"])
+                    stage(r, "result", "react accessibility", accessibility, r, browser, results_ui.url + "next.html", "result",
+                          axe, ["#/", f"#/result/{RESULT_SKILL}/{record_id}", "#/trends", f"#/skill/{RESULT_SKILL}"])
                 finally:
                     results_ui.stop()
                 rated = Home(cleanups)
