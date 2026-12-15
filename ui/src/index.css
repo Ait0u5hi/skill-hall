@@ -1,0 +1,51 @@
+/* The React view's one stylesheet: Tailwind, the exported theme (generated, never edited) and Skill Hall's
+   semantic layer on top of it. Every colour below is a var() of a theme role; nothing here writes a literal colour. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./design/theme.css";
+
+/* Verdicts and findings, named by what they mean. Harm is the loudest colour on any screen. */
+@theme inline {
+  --color-helps: var(--wb-s-green);
+  --color-helps-bg: var(--wb-s-green-bg);
+  --color-hurts: var(--wb-s-red);
+  --color-hurts-bg: var(--wb-s-red-bg);
+  --color-caution: var(--wb-s-amber);
+  --color-caution-bg: var(--wb-s-amber-bg);
+  --color-fork: var(--wb-s-purple);
+  --color-fork-bg: var(--wb-s-purple-bg);
+  --color-dup: var(--wb-s-orange);
+  --color-dup-bg: var(--wb-s-orange-bg);
+  --color-info: var(--wb-s-blue);
+  --color-info-bg: var(--wb-s-blue-bg);
+  --color-heat-1: var(--wb-heat-1);
+  --color-heat-2: var(--wb-heat-2);
+  --color-heat-3: var(--wb-heat-3);
+  --color-heat-4: var(--wb-heat-4);
+  --color-heat-5: var(--wb-heat-5);
+}
+
+/* The dark theme: the workbench emits it as .dark (shadcn) and as [data-theme=dark] (Skill Hall's older pages). */
+.dark {
+  color-scheme: dark;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-background text-foreground font-sans antialiased; overflow-x: hidden; }
+  code, pre, kbd { @apply font-mono; }
+}
+
+/* Base UI draws this rule as a <style> element, which the page's policy refuses; CSPProvider turns that off and the
+   rule lives here instead. */
+.base-ui-disable-scrollbar { scrollbar-width: none; }
+.base-ui-disable-scrollbar::-webkit-scrollbar { display: none; }
+
+@layer components {
+  .sh-card { @apply rounded-2xl bg-card; box-shadow: var(--wb-elev-1); }
+  .sh-mono-label { @apply font-mono text-[11px] uppercase tracking-wider text-muted-foreground; }
+  .sh-link { @apply font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm; }
+  .sh-code { @apply rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all; }
+  .sh-pre { @apply overflow-x-auto rounded-xl bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre; }
+}

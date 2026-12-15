@@ -1,18 +1,18 @@
-// The React web view (next.html): loads catalog.json and bundle.json from its own folder, draws the shared shell
-// (shell.tsx) and the view the hash names. The views move here one at a time once their designs are agreed; until a
-// view has moved, this page links to it in the current view. Remembered choices (theme, agent tool) live in
-// localStorage, read and written inside try/catch so a page without storage works.
+// The React web view (next.html): loads catalog.json and bundle.json from its own folder, draws the kit's app shell
+// (a sidebar of views on a wide screen; a sheet and a bottom tab bar on a phone) and the view the hash names.
+// Remembered choices (the agent tool) live in localStorage, read and written inside try/catch so a page without
+// storage works. The theme is the kit's: the `dark` class on <html>, remembered by ThemeToggle.
 
-import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
+import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type Bundle, type Catalog, loadBundle, loadCatalog } from "./api";
-import { closeAll, hashHref, type Index, NAV, type Route, Shell, THEMES } from "./shell";
-import { indexCatalog, parseRoute } from "../../src/skill_hall/web/model.js";
-import "./next.css";
+import { CSPProvider } from "@base-ui/react/csp-provider";
+import { loadBundle, loadCatalog } from "./api";
+import { AppCtx, type Any, type Ctx, hashHref, M, type Route } from "./app/core";
+import { Frame } from "./app/frame";
+import { logAction } from "@/components/workbench/log";
+import "./index.css";
 
-const KEYS = { theme: "skill-hall.theme", tool: "skill-hall.agent-tool" };
-const TITLES: Record<string, string> = { ...Object.fromEntries(NAV), skill: "Skill", diff: "Diff", trends: "Trends",
-  result: "Evaluation result", setup: "New evaluation", settings: "Settings" };
+const TOOL_KEY = "skill-hall.agent-tool";
 
 function remembered(key: string): string {
   try {
@@ -31,105 +31,95 @@ function remember(key: string, value: string) {
   }
 }
 
-function useTheme(): [string, (t: string) => void] {
-  const [theme, setTheme] = useState(() => {
-    const t = remembered(KEYS.theme);
-    return THEMES.some(([value]) => value === t) ? t : "";
-  });
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme) root.dataset.theme = theme;
-    else delete root.dataset.theme;
-    remember(KEYS.theme, theme);
-  }, [theme]);
-  return [theme, setTheme];
+// The dark class is set before the first paint from the kit's remembered choice (else the device's), so a dark page
+// never flashes light.
+function startTheme() {
+  let saved = "";
+  try {
+    saved = window.localStorage.getItem("wb-theme") || "";
+  } catch {
+    saved = "";
+  }
+  const dark = saved ? saved === "dark" : window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  document.documentElement.classList.toggle("dark", Boolean(dark));
 }
 
-function useRoute(): Route {
-  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+function useRoute(): [Route, (r: Route, how?: "push" | "replace") => void] {
+  const [route, setRoute] = useState<Route>(() => M.parseRoute(window.location.hash));
   useEffect(() => {
-    const changed = () => setRoute(parseRoute(window.location.hash));
+    const changed = () => setRoute(M.parseRoute(window.location.hash));
     window.addEventListener("hashchange", changed);
-    return () => window.removeEventListener("hashchange", changed);
+    window.addEventListener("popstate", changed);
+    return () => {
+      window.removeEventListener("hashchange", changed);
+      window.removeEventListener("popstate", changed);
+    };
   }, []);
-  return route;
+  // Moving without a link (the sidebar's buttons, a filter that keeps its place in the address): the address is
+  // built by formatRoute, as every link's is.
+  const go = useCallback((next: Route, how: "push" | "replace" = "push") => {
+    const href = hashHref(next);
+    if (how === "replace") window.history.replaceState(null, "", href);
+    else window.history.pushState(null, "", href);
+    setRoute(M.parseRoute(href));
+  }, []);
+  return [route, go];
 }
 
-// A view that has not moved yet: its heading, and a link to the same view in the current page.
-function NotMoved({ route, title }: { route: Route; title: string }) {
+function Failed({ error }: { error: string }) {
   return (
-    <>
-      <h1 tabIndex={-1}>{title}</h1>
-      <p>This view has not moved to the new page yet.</p>
-      <p><a href={`index.html${hashHref(route)}`}>Open {title} in the current view</a></p>
-    </>
+    <main id="main" className="mx-auto max-w-xl px-6 py-24">
+      <p className="sh-mono-label">skill-hall</p>
+      <h1 tabIndex={-1} className="mt-2 font-display text-3xl font-bold tracking-tight">The catalog could not be loaded</h1>
+      <p role="alert" className="mt-4 rounded-xl bg-hurts-bg p-4 text-sm text-hurts">{error}</p>
+      <p className="mt-4 text-sm text-muted-foreground">Open this page through skill-hall ui or a web server: a browser does
+        not let a page opened from a file read the files beside it.</p>
+    </main>
+  );
+}
+
+function Loading() {
+  return (
+    <main id="main" className="grid min-h-svh place-items-center" aria-busy="true">
+      <p role="status" className="font-mono text-sm text-muted-foreground"><span className="wb-live mr-3 inline-block size-2 rounded-full bg-primary" />Loading the catalog...</p>
+    </main>
   );
 }
 
 function App() {
-  const [loaded, setLoaded] = useState<{ catalog: Catalog; bundle: Bundle; idx: Index } | null>(null);
+  const [loaded, setLoaded] = useState<{ catalog: Any; bundle: Any; idx: Any } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [theme, setTheme] = useTheme();
   const [tool, setToolState] = useState("");
-  const route = useRoute();
-  const main = useRef<HTMLElement>(null);
-  const first = useRef(true);
+  const [route, go] = useRoute();
 
   useEffect(() => {
     Promise.all([loadCatalog(), loadBundle()]).then(([catalog, bundle]) => {
-      const idx = indexCatalog(catalog) as Index;
-      const t = remembered(KEYS.tool);
+      const idx = M.indexCatalog(catalog);
+      const t = remembered(TOOL_KEY);
       setToolState(idx.tools.has(t) ? t : "");
       setLoaded({ catalog, bundle, idx });
+      logAction("page.load", { skills: catalog.summary.skills, tools: catalog.agent_tools.length, measures: Boolean(bundle.measures) });
     }, (e: Error) => setError(e.message));
   }, []);
 
   const setTool = useCallback((t: string) => {
     setToolState(t);
-    remember(KEYS.tool, t);
+    remember(TOOL_KEY, t);
   }, []);
 
-  const title = TITLES[route.view] || "skill-hall";
-  // A new view closes the popovers, starts at the top and puts focus on its heading (not on the first draw).
-  useEffect(() => {
-    document.title = `${title} - skill-hall`;
-    if (!loaded) return;
-    closeAll();
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    window.scrollTo(0, 0);
-    main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-  }, [route, title, loaded]);
+  const ctx = useMemo<Ctx | null>(() => (loaded ? { ...loaded, tool, route, setTool, go } : null),
+    [loaded, tool, route, setTool, go]);
 
-  if (!loaded) {
-    return (
-      <main id="main" tabIndex={-1} ref={main}>
-        {error ? (
-          <>
-            <h1 tabIndex={-1}>The catalog could not be loaded</h1>
-            <p role="alert">{error}</p>
-            <p className="note">Open this page through skill-hall ui or a web server: a browser does not let a page
-              opened from a file read the files beside it.</p>
-          </>
-        ) : <p>Loading the catalog...</p>}
-      </main>
-    );
-  }
-  return (
-    <>
-      <Shell catalog={loaded.catalog} bundle={loaded.bundle} idx={loaded.idx} route={route} title={title} tool={tool}
-        onTool={setTool} theme={theme} onTheme={setTheme} />
-      <main id="main" tabIndex={-1} ref={main}>
-        <NotMoved route={route} title={title} />
-      </main>
-    </>
-  );
+  if (error) return <Failed error={error} />;
+  if (!ctx) return <Loading />;
+  return <AppCtx.Provider value={ctx}><Frame /></AppCtx.Provider>;
 }
 
+startTheme();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <CSPProvider disableStyleElements>
+      <App />
+    </CSPProvider>
   </StrictMode>,
 );
