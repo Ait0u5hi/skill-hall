@@ -1,0 +1,7 @@
+source 401d41cf945790a7f6ed8c4b8623479f8502453f 2026-12-15
+system skill-hall
+kernel 0.2.0
+format shadcn
+sha256 5d5c0418e09e6b6709e0f128c760b8f174e67c8921a28bfbd6c3d82d7436cd40  theme.css
+sha256 ecae2f13cc55c73b6a7e7793d7b2cb84dfb3a33e0d63f39ffa1c18b525b9ae24  registry-item.json
+sha256 3d454ddc2833d12f25dc49cd1173a09fd5eeca981fee1f23c5c40c8bc5803f76  AI_RULES.md
