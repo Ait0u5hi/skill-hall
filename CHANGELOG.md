@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall lint [SKILL...]` runs the Agent Skills reference validator, the one
+  `skill-hall check` runs on a library, on each catalogued skill's reference copy wherever it
+  lives, and keeps each result under the state folder with the skill's folder written as
+  `<skill folder>`. The scorecard's `lint` column and each skill's Lint measure in the web view
+  show it, and say when it was for an earlier version of the skill. Scan is still not measured.
 - The web view has an Improve page: the proposers, yours from `proposers.yaml` beside SkillOpt
   and the built-in ones, each with the command that runs it, and the proposals kept on this
   machine with what the eval of exactly that candidate decided and the next command to run. A

@@ -731,6 +731,13 @@ def eval_home(h) -> str:
     proposers = h.home / ".config" / "skill-hall" / "proposers.yaml"
     proposers.parent.mkdir(parents=True, exist_ok=True)
     proposers.write_text(f"proposers:\n  my-loop: {{command: [python3, {h.home}/loop/run.py]}}\n", encoding="utf-8")
+    # A lint result kept for a version of the skill that is no longer the reference one.
+    lint = h.home / ".local" / "state" / "skill-hall" / "lint"
+    lint.mkdir(parents=True)
+    (lint / f"{RESULT_SKILL}.json").write_text(json.dumps({
+        "schema": "skill-hall/lint@0", "generated_at": "2026-12-01T00:00:00Z", "skill": RESULT_SKILL,
+        "variant": "sha256:" + "0" * 64, "validator": {"name": "skills-ref", "version": "0.1.1"}, "passed": True,
+        "problems": [], "problems_total": 0}), encoding="utf-8")
     usage = h.home / ".local" / "state" / "skill-hall" / "usage"
     usage.mkdir(parents=True)
     (usage / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
@@ -798,6 +805,10 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
                 f"{label}: a proposal no eval has judged says so, and its proposer's claim is not a verdict", row_text)
         r.check(f"--candidate ~/.local/state/skill-hall/improve/{RESULT_SKILL}/2026-12-01T00-00-00Z/candidate/"
                 f"{RESULT_SKILL}/SKILL.md" in row_text, f"{label}: the next step is the eval of exactly its candidate")
+        w.go(base + f"#/skill/{RESULT_SKILL}")
+        measures = p.locator(".measures").text_content() or ""
+        r.check(f"passes skills-ref 0.1.1, for an earlier version: skill-hall lint {RESULT_SKILL} again" in measures,
+                f"{label}: a lint result for an earlier version says so", measures[:400])
         w.go(base + "#/trends")
         picker = p.locator('.model-pick [role="group"] a')
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]

@@ -1,0 +1,70 @@
+"""`skill-hall lint`: the reference validator on each catalogued skill, kept for the web view and the scorecard."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import unittest
+from pathlib import Path
+
+from catalog_fixtures import Home
+
+AGENTSKILLS = Path(sys.executable).parent / "agentskills"
+
+
+@unittest.skipUnless(AGENTSKILLS.is_file() or shutil.which("agentskills"), "the reference validator is not installed")
+class Lint(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = Home(self)
+        self.good = self.h.skill(".claude/skills", "alpha")
+        self.bad = self.h.skill(".claude/skills", "beta", frontmatter="name: Not-The-Folder\ndescription: x\n")
+        self.state = self.h.home / ".local" / "state" / "skill-hall"
+
+    def lint(self, *args: str):
+        return self.h.run("lint", *args)
+
+    def kept(self, name: str) -> dict:
+        return json.loads((self.state / "lint" / f"{name}.json").read_text(encoding="utf-8"))
+
+    def test_each_skill_is_linted_and_kept_without_its_path(self):
+        done = self.lint()
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("PASS  alpha", done.stdout)
+        self.assertRegex(done.stdout, r"FAIL  (beta|Not-The-Folder)")
+        self.assertIn("2 skill(s) linted, 1 with problems", done.stdout)
+        alpha = self.kept("alpha")
+        self.assertEqual((alpha["passed"], alpha["problems"], alpha["validator"]["name"]), (True, [], "skills-ref"))
+        failed = [p for p in (self.state / "lint").glob("*.json") if not json.loads(p.read_text())["passed"]]
+        self.assertEqual(len(failed), 1)
+        self.assertNotIn(str(self.h.home), failed[0].read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.h.home), done.stdout)
+
+    def test_named_skills_only_and_an_unknown_name_is_a_usage_error(self):
+        self.assertEqual(self.lint("alpha").returncode, 0)
+        self.assertEqual([p.name for p in (self.state / "lint").glob("*.json")], ["alpha.json"])
+        done = self.lint("no-such-skill")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("not a catalogued skill", done.stderr)
+
+    def test_a_missing_validator_is_a_usage_error(self):
+        done = self.lint("--skills-ref", str(self.h.root / "nothing-here"))
+        self.assertEqual(done.returncode, 2)
+
+    def test_the_scorecard_and_measures_carry_the_result_and_say_when_it_is_for_another_version(self):
+        self.assertEqual(self.lint("alpha").returncode, 0)
+        done = self.h.run("scorecard", "--out", str(self.h.out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        card = json.loads((self.h.out / "scorecard.json").read_text(encoding="utf-8"))
+        row = next(r for r in card["skills"] if r["name"] == "alpha")
+        self.assertEqual((row["lint"]["passed"], row["lint"]["current"]), (True, True))
+        self.assertIsNone(row["scan"], "scan is still not measured")
+        (self.good / "SKILL.md").write_text((self.good / "SKILL.md").read_text() + "\nA new line.\n")
+        self.h.run("scorecard", "--out", str(self.h.out))
+        card = json.loads((self.h.out / "scorecard.json").read_text(encoding="utf-8"))
+        row = next(r for r in card["skills"] if r["name"] == "alpha")
+        self.assertIs(row["lint"]["current"], False, "a result for an earlier version is not the skill's state now")
+
+
+if __name__ == "__main__":
+    unittest.main()

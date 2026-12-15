@@ -211,12 +211,20 @@ def check_reference(root: Path, command: str) -> list[Finding]:
     folders = sorted({p.parent for p in root.rglob("*")
                       if p.is_file() and not p.is_symlink() and p.name.lower() == "skill.md"} - {root})
     for folder in folders:
-        run = subprocess.run([command, "validate", str(folder)], capture_output=True, text=True, check=False,
-                             timeout=120)
-        if run.returncode != 0:
-            detail = "; ".join(line.strip() for line in (run.stdout + run.stderr).splitlines() if line.strip())
-            findings.append(_fail("REFERENCE", folder, f"skills-ref says: {detail or f'exit {run.returncode}'}"))
+        problems = reference_problems(folder, command)
+        if problems:
+            findings.append(_fail("REFERENCE", folder, f"skills-ref says: {'; '.join(problems)}"))
     return findings
+
+
+def reference_problems(folder: Path, command: str) -> list[str]:
+    """What the reference validator says is wrong with one skill folder: its output lines, or none when it passes."""
+    run = subprocess.run([command, "validate", str(folder)], capture_output=True, text=True, check=False,
+                         timeout=120)
+    if run.returncode == 0:
+        return []
+    lines = [line.strip() for line in (run.stdout + run.stderr).splitlines() if line.strip()]
+    return lines or [f"exit {run.returncode}"]
 
 
 # ---------------------------------------------------------------------------------------------------------- policy
