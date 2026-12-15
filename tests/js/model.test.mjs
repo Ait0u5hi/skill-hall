@@ -778,6 +778,29 @@ function trendData() {
   };
 }
 
+test("the trends route keeps a model name collect could have written, and drops anything else", () => {
+  assert.deepEqual(m.parseRoute("#/trends?model=claude-opus-5-5"), { view: "trends", weeks: 12, model: "claude-opus-5-5" });
+  assert.deepEqual(m.parseRoute("#/trends?weeks=4&model=a%2Fb%5B1m%5D"), { view: "trends", weeks: 4, model: "a/b[1m]" });
+  assert.deepEqual(m.parseRoute("#/trends?model=has%20space"), { view: "trends", weeks: 12 });
+  assert.deepEqual(m.parseRoute(`#/trends?model=${"x".repeat(101)}`), { view: "trends", weeks: 12 });
+  assert.equal(m.formatRoute({ view: "trends", weeks: 26, model: "m-1" }), "#/trends?weeks=26&model=m-1");
+  assert.equal(m.formatRoute({ view: "trends", weeks: 12, model: "<b>" }), "#/trends");
+});
+
+test("one model's trends replace the run series; runs with no model are counted by tool", () => {
+  const t = { weeks: [{ week: "W1" }], runs: { a: [3] }, other_runs: [1], ends: { ended: [2] },
+    models: { by_model: { "m-1": { total: 2, runs: { a: [2] }, other_runs: [0] } }, no_model: { codex: 1, "claude-code": 1 } } };
+  const one = m.trendsForModel(t, "m-1");
+  assert.deepEqual(one.runs, { a: [2] });
+  assert.deepEqual(one.other_runs, [0]);
+  assert.deepEqual(one.ends, t.ends, "how runs ended is not split by model");
+  assert.equal(m.trendsForModel(t, "m-2"), null);
+  assert.equal(m.trendsForModel(t, "__proto__"), null);
+  assert.equal(m.trendsForModel({ runs: {} }, "m-1"), null, "older data has no models block");
+  assert.deepEqual(m.modelGaps(t), { known: 2, unknown: 2, tools: [["claude-code", 1], ["codex", 1]] });
+  assert.deepEqual(m.modelGaps({}), { known: 0, unknown: 0, tools: [] });
+});
+
 test("the trends route keeps only an offered range", () => {
   assert.deepEqual(m.parseRoute("#/trends"), { view: "trends", weeks: 12 });
   assert.deepEqual(m.parseRoute("#/trends?weeks=4"), { view: "trends", weeks: 4 });

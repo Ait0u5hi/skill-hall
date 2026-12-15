@@ -815,6 +815,9 @@ table.scorecard .unit { display: none; }
 .trend-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 0 12px; }
 .trend-bar .filter-group { margin: 0; }
 .trend-bar > .note { margin: 0; flex: 1 1 280px; }
+.model-pick { margin: 0 0 12px; }
+.model-pick .filter-group { margin: 0 0 6px; }
+.model-pick > .note { margin: 0; }
 .filter-group a { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 12px; border: 1px solid var(--muted);
   border-radius: var(--radius-md); background: var(--panel); color: var(--text); text-decoration: none; }
 .filter-group a:hover { border-color: var(--accent); }

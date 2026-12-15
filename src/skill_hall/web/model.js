@@ -93,8 +93,12 @@ export function parseRoute(hash) {
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
   if (head === "trends" && rest.length === 0) {
-    const weeks = Number.parseInt(new URLSearchParams(query).get("weeks") || "", 10);
-    return { view: "trends", weeks: TREND_RANGES.some(([n]) => n === weeks) ? weeks : TREND_DEFAULT };
+    const params = new URLSearchParams(query);
+    const weeks = Number.parseInt(params.get("weeks") || "", 10);
+    const model = params.get("model");
+    const out = { view: "trends", weeks: TREND_RANGES.some(([n]) => n === weeks) ? weeks : TREND_DEFAULT };
+    if (model !== null && MODEL_NAME.test(model)) out.model = model;
+    return out;
   }
   if (head === "evals" && rest.length === 0) {
     const show = new URLSearchParams(query).get("show") || "all";
@@ -133,8 +137,15 @@ export function formatRoute(route) {
     case "scorecard":
       return "#/scorecard";
     case "trends":
-      return route.weeks && route.weeks !== TREND_DEFAULT && TREND_RANGES.some(([n]) => n === route.weeks)
-        ? `#/trends?weeks=${route.weeks}` : "#/trends";
+    {
+      const params = new URLSearchParams();
+      if (route.weeks && route.weeks !== TREND_DEFAULT && TREND_RANGES.some(([n]) => n === route.weeks)) {
+        params.set("weeks", String(route.weeks));
+      }
+      if (typeof route.model === "string" && MODEL_NAME.test(route.model)) params.set("model", route.model);
+      const q = params.toString();
+      return q ? `#/trends?${q}` : "#/trends";
+    }
     case "evals":
       return route.show && route.show !== "all" && EVAL_FILTER_KEYS.has(route.show)
         ? `#/evals?show=${route.show}` : "#/evals";
@@ -1093,6 +1104,26 @@ export function knownForkSnippet(path) {
 // four weeks with the four before.
 export const TREND_RANGES = [[4, "4 weeks"], [12, "12 weeks"], [26, "26 weeks"]];
 export const TREND_DEFAULT = 12;
+// A model's name as skill-hall collect keeps it (collect.py _MODEL_CHARS, at most 100 characters).
+export const MODEL_NAME = /^[A-Za-z0-9.\-_:@/[\]]{1,100}$/;
+
+// The trends as seen for one model: its own run series in place of the all-models ones, or null when the data holds
+// no run of that model. Only runs whose session has a cost event naming a model are split by model.
+export function trendsForModel(trends, model) {
+  const by = ((trends || {}).models || {}).by_model || {};
+  const one = model ? own(by, model) : null;
+  if (!one) return null;
+  return { ...trends, runs: one.runs || {}, other_runs: one.other_runs || [] };
+}
+
+// What the model picker says about runs it cannot place: the agent tools whose runs carry no model, most first.
+export function modelGaps(trends) {
+  const models = (trends || {}).models || {};
+  const known = Object.values(models.by_model || {}).reduce((a, v) => a + (v.total || 0), 0);
+  const missing = Object.entries(models.no_model || {}).filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]));
+  return { known, unknown: missing.reduce((a, [, n]) => a + n, 0), tools: missing };
+}
 export const TREND_KINDS = [["helps", "helps"], ["none", "no detectable effect"], ["hurts", "hurts"],
   ["noverdict", "no verdict"], ["untested", "not tested"]];
 

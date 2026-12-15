@@ -214,6 +214,32 @@ class Trends(unittest.TestCase):
         self.assertEqual(t["skill_ends"]["4"]["alpha"]["failed_tools"], {"Bash": 2})
         self.assertEqual(json.loads(json.dumps(t)), t)
 
+    def test_runs_by_model(self):
+        from skill_hall.scorecard import build_trends
+        catalog = {"skills": [{"name": "alpha"}, {"name": "beta"}]}
+        uses = [{"ts": "2026-12-15T09:00:00Z", "skill": "alpha", "tool": "claude-code", "session": "s1"},
+                {"ts": "2026-12-15T10:00:00Z", "skill": "beta", "tool": "claude-code", "session": "s1"},
+                {"ts": "2026-12-08T10:00:00Z", "skill": "alpha", "tool": "claude-code", "session": "s2"},
+                {"ts": "2026-12-15T11:00:00Z", "skill": "alpha", "tool": "codex", "session": "s3"},
+                {"ts": "2026-12-15T11:00:00Z", "skill": "elsewhere", "tool": "claude-code", "session": "s2"},
+                {"ts": "2026-12-15T12:00:00Z", "skill": "alpha", "tool": "claude-code"}]
+        costs = [{"ts": "2026-12-15T09:00:05Z", "session": "s1", "model": "model-a", "skill": "alpha"},
+                 {"ts": "2026-12-15T09:59:00Z", "session": "s1", "model": "model-b", "skill": None},
+                 {"ts": "2026-12-15T10:00:30Z", "session": "s1", "model": "model-a", "skill": "beta"},
+                 {"ts": "2026-12-08T10:00:01Z", "session": "s2", "model": "model-b"},
+                 {"ts": "2026-12-15T11:00:01Z", "session": "s3", "model": None}]
+        t = build_trends(catalog, uses, [], weeks=4, now=self.NOW, costs=costs)
+        m = t["models"]
+        self.assertEqual(list(m["by_model"]), ["model-a", "model-b"], "most runs first")
+        self.assertEqual(m["by_model"]["model-a"]["runs"], {"alpha": [0, 0, 0, 1], "beta": [0, 0, 0, 1]},
+                         "a request tied to the same skill wins over a nearer one that is not")
+        self.assertEqual(m["by_model"]["model-b"]["runs"], {"alpha": [0, 0, 1, 0]})
+        self.assertEqual(m["by_model"]["model-b"]["other_runs"], [0, 0, 0, 1], "a skill the catalog lacks keeps its model")
+        self.assertEqual(m["by_model"]["model-b"]["total"], 2)
+        self.assertEqual(m["no_model"], {"claude-code": 1, "codex": 1},
+                         "a cost event without a model, or a run with no session, gives no model")
+        self.assertEqual(json.loads(json.dumps(t)), t)
+
     def test_nothing_recorded(self):
         from skill_hall.scorecard import build_trends
         t = build_trends({"skills": [{"name": "alpha"}]}, [], [], now=self.NOW)
@@ -221,6 +247,7 @@ class Trends(unittest.TestCase):
         self.assertEqual(t["runs"], {})
         self.assertEqual(t["ends"]["median_ms"], [None] * 26)
         self.assertEqual(t["skill_ends"], {"4": {}, "12": {}, "26": {}})
+        self.assertEqual(t["models"], {"by_model": {}, "no_model": {}})
 
 
 if __name__ == "__main__":

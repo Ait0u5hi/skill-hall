@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- Trends can show one model's runs. The model comes from Claude Code's cost events
+  (`skill-hall collect`), matched to each run by session; runs from other agent tools, or from
+  Claude Code without `collect`, have no model, and the page says how many and from where. The
+  trends data gains a `models` block: runs per model per skill per week, and the runs with no
+  model counted by agent tool.
 - The React view at `next.html` puts the views in a sidebar on the desktop, wider than 600 px;
   the top bar keeps the page title and the controls. Phones keep the tab bar at the bottom,
   unchanged.

@@ -263,13 +263,48 @@ TREND_RANGES = (4, 12, 26)  # the ranges, in weeks, that the Trends page offers
 TREND_WEEKS = TREND_RANGES[-1]
 
 
+def _epoch(ts: object) -> float | None:
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _session_models(costs: Iterable[dict], since: datetime) -> dict[str, list[tuple[float, str, str | None]]]:
+    """For each hashed session, the (time, model, skill) of its cost events that name a model. Only Claude Code's
+    cost events (skill-hall collect) carry a model; the hooks' skill-use events never do."""
+    out: dict[str, list[tuple[float, str, str | None]]] = {}
+    for event in within(costs, since - timedelta(days=1)):
+        session, model, at = event.get("session"), event.get("model"), _epoch(event.get("ts"))
+        if isinstance(session, str) and session and isinstance(model, str) and model and at is not None:
+            skill = event.get("skill")
+            out.setdefault(session, []).append((at, model, skill if isinstance(skill, str) else None))
+    return out
+
+
+def run_model(event: dict, sessions: dict[str, list[tuple[float, str, str | None]]]) -> str | None:
+    """The model a skill run used, as far as the cost events say: the model of the API request in the run's own
+    session nearest the run's start, preferring requests the cost event ties to the same skill. None when the session
+    has no cost event with a model (any tool but Claude Code, or Claude Code without skill-hall collect)."""
+    found = sessions.get(event.get("session")) if isinstance(event.get("session"), str) else None
+    at = _epoch(event.get("ts"))
+    if not found or at is None:
+        return None
+    skill = event.get("skill")
+    same = [c for c in found if c[2] is not None and c[2] == skill]
+    return min(same or found, key=lambda c: (abs(c[0] - at), c[1]))[1]
+
+
 def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], weeks: int = TREND_WEEKS,
-                 now: datetime | None = None) -> dict:
+                 now: datetime | None = None, costs: Iterable[dict] = ()) -> dict:
     """Runs per ISO week for each catalogued skill, and per week how runs ended (skill-end/0), over the last `weeks`
     weeks, this one included (it is still under way: "partial"), and for each skill how its runs ended over each range
     the page offers. Only what the events record: counts, wall times and
     failed tool calls. A skill with no run in the range is left out; a week with no ended run has no time (null), not
-    a time of zero. Names the catalog does not know are counted together, as the scorecard does."""
+    a time of zero. Names the catalog does not know are counted together, as the scorecard does.
+
+    "models" splits the runs by the model each used (run_model), for the runs whose session has a cost event naming
+    one; the rest are counted, per agent tool, under "no_model" and appear only in the all-models series."""
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     today = now.astimezone(timezone.utc).date()
     first = today - timedelta(days=today.weekday()) - timedelta(weeks=weeks - 1)
@@ -281,6 +316,9 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
     runs: dict[str, list[int]] = {}
     other = [0] * weeks
     used = 0
+    sessions = _session_models(costs, since)
+    by_model: dict[str, dict] = {}
+    no_model: dict[str, int] = {}
     for event in within(uses, since):
         i = slot.get(_week(event["ts"]))
         if i is None:
@@ -291,6 +329,17 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
             other[i] += 1
         else:
             runs.setdefault(name, [0] * weeks)[i] += 1
+        model = run_model(event, sessions)
+        if model is None:
+            tool = event.get("tool") if isinstance(event.get("tool"), str) else "unknown"
+            no_model[tool] = no_model.get(tool, 0) + 1
+            continue
+        acc = by_model.setdefault(model, {"total": 0, "runs": {}, "other_runs": [0] * weeks})
+        acc["total"] += 1
+        if name is None:
+            acc["other_runs"][i] += 1
+        else:
+            acc["runs"].setdefault(name, [0] * weeks)[i] += 1
 
     per_week = [_blank_ends() for _ in range(weeks)]
     ranges = [r for r in TREND_RANGES if r <= weeks]
@@ -315,6 +364,12 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
         "events": {"usage": used, "end": ended},
         "runs": dict(sorted(runs.items())),
         "other_runs": other,
+        "models": {
+            "by_model": {model: {"total": acc["total"], "runs": dict(sorted(acc["runs"].items())),
+                                 "other_runs": acc["other_runs"]}
+                         for model, acc in sorted(by_model.items(), key=lambda kv: (-kv[1]["total"], kv[0]))},
+            "no_model": dict(sorted(no_model.items())),
+        },
         "ends": {
             "ended": [e["ended"] if e else 0 for e in week_ends],
             "median_ms": [e["median_ms"] if e else None for e in week_ends],
@@ -329,7 +384,7 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
 
 def trends_from_state(catalog: dict, state: Path, weeks: int = TREND_WEEKS, now: datetime | None = None) -> dict:
     return build_trends(catalog, read_events(usage_dir(state), SCHEMA), read_events(usage_dir(state), END_SCHEMA),
-                        weeks, now)
+                        weeks, now, read_events(cost_dir(state), COST_SCHEMA))
 
 
 # Output.
