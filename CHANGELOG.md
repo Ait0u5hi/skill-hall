@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- The eval setup form chooses its arms: with and without always run, and the placebo can be left
+  out (`--no-placebo`). `POST /api/evals` takes the same choice as `arms`, a list of `with`,
+  `without` and `placebo`; any other list is refused (400), and with no `arms` all three run.
 - Trends can show one model's runs. The model comes from Claude Code's cost events
   (`skill-hall collect`), matched to each run by session; runs from other agent tools, or from
   Claude Code without `collect`, have no model, and the page says how many and from where. The

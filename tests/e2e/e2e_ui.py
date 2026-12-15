@@ -636,7 +636,17 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
         r.check(p.locator('fieldset.radio-cards input[type="radio"]').count() == 2
                 and p.locator("#s-q-help").is_checked(), f"{label}: the question is two radio cards, Does it help? chosen")
         r.check(p.locator("#s-heldout").is_hidden(), f"{label}: the new-version fields wait for their question")
+        arms = p.locator("fieldset.arms input[type=checkbox]")
+        r.check(arms.count() == 3 and all(arms.nth(i).is_checked() for i in range(3))
+                and p.locator("#s-arm-with").is_disabled() and p.locator("#s-arm-without").is_disabled()
+                and p.locator("#s-arm-placebo").is_enabled(),
+                f"{label}: the arms are with, without and the placebo, and only the placebo can be left out")
+        p.locator("#s-arm-placebo").uncheck()
+        r.check("--no-placebo" in (out.text_content() or ""), f"{label}: leaving out the placebo goes into the command")
+        p.locator("#s-arm-placebo").check()
+        r.check("--no-placebo" not in (out.text_content() or ""), f"{label}: putting it back takes the flag out")
         p.locator("#s-q-candidate").check()
+        r.check(p.locator("fieldset.arms").is_hidden(), f"{label}: a new version's question has no arms to choose")
         r.check(p.locator("#s-heldout").is_visible() and "--candidate" in (out.text_content() or ""),
                 f"{label}: choosing the new-version card shows its fields and builds its command")
         offered = p.evaluate("() => [...document.querySelectorAll('#s-skill-names option')].map(o => o.value)")
