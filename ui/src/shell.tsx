@@ -1,6 +1,7 @@
-// The shell every page shares: the top bar (brand, page title, navigation, the scan and check chips, the agent-tool
-// picker, the search icon, the "Local, read-only" shield, Settings and the theme), the phone's tab bar, and the one
-// popover layer. It draws the same elements and class names as app.js, so style.css styles both views alike.
+// The shell every page shares. On a wide screen: a sidebar (brand, every view, the scan and check chips) and a top
+// bar (page title, the agent-tool picker, the "Local, read-only" shield and the theme). On a phone: the top bar and
+// the tab bar of the current view. One popover layer serves both. The top bar and tab bar draw the same elements and
+// class names as app.js, so style.css styles both views alike; next.css adds the sidebar.
 //
 // The popover layer: every floating part is a native popover="auto" in the browser's top layer, so the browser keeps
 // one stacking order and opening one closes the others. A button in the More menu closes the menu before it opens its
@@ -16,6 +17,10 @@ export type Index = { tools: Map<string, unknown>; catalog: Catalog };
 
 export const NAV: Array<[string, string]> = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"],
   ["scorecard", "Scorecard"], ["tools", "Agent tools"], ["sources", "Sources"]];
+// The sidebar's views, in order: Trends stands for the Scorecard and Trends pair (one section, two tabs).
+export const SIDE: Array<[string, string]> = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"],
+  ["trends", "Trends"], ["tools", "Agent tools"], ["sources", "Sources"], ["settings", "Settings"]];
+const SIDE_OF: Record<string, string> = { scorecard: "trends", trends: "trends" };
 const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab bar; the rest sit under More
 const IN_MORE = ["tools", "sources", "settings"];
 export const NAV_OF: Record<string, string> = { overview: "overview", skills: "skills", skill: "skills", diff: "skills",
@@ -189,6 +194,27 @@ function ToolPicker(props: { catalog: Catalog; idx: Index; bundle: Bundle; tool:
   );
 }
 
+// The sidebar: shown from 601 px up (next.css), hidden on a phone, where the tab bar and More do its job.
+function Sidebar(props: { catalog: Catalog; section: string; scanned: string; exact: string; attention: Route }) {
+  const current = SIDE_OF[props.section] || props.section;
+  return (
+    <aside id="side" className="side" aria-label="Sidebar">
+      <span className="brand">skill-hall</span>
+      <nav aria-label="Views" className="side-nav">
+        <ul className="side-list">
+          {SIDE.map(([view, label]) => (
+            <li key={view}><HashLink route={{ view }} className="side-item" current={current === view}>{label}</HashLink></li>
+          ))}
+        </ul>
+      </nav>
+      <p className="side-foot">
+        <span className="scanned" title={props.exact}>{props.scanned}</span>
+        <CheckChip summary={props.catalog.summary} route={props.attention} marked={false} />
+      </p>
+    </aside>
+  );
+}
+
 export function Shell(props: { catalog: Catalog; bundle: Bundle; idx: Index; route: Route; title: string;
   tool: string; onTool: (t: string) => void; theme: string; onTheme: (t: string) => void }) {
   const { catalog, bundle, route, theme } = props;
@@ -227,6 +253,8 @@ export function Shell(props: { catalog: Catalog; bundle: Bundle; idx: Index; rou
             aria-haspopup="dialog" aria-label="Theme" title={`Theme: ${theme || "system"}`} />
         </div>
       </div>
+      <Sidebar catalog={catalog} section={section} scanned={scanned} exact={exactTime(catalog.generated_at)}
+        attention={attention} />
       <Pop id="trust-pop" label="Local, read-only">
         <p>{TRUST} {READ_ONLY}</p>
         {exposed && (

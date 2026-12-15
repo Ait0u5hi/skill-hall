@@ -380,8 +380,11 @@ An export holds the text of every skill it lists. Publishing it publishes them.
   view (`ui/src/shell.tsx`), with the same element ids and class names, so one stylesheet styles
   both; a view that has not moved yet links to it in the current view. `ui/src/api.ts` is the typed
   client for the bundle files and the server's `api/` routes (sign-in, rescan, evals, jobs,
-  machines). `make e2e` checks that the React shell's boxes match the current view's at desktop
-  and 390 px, and that each popover opens alone and inside the screen.
+  machines). Wider than 600 px, the React view puts the views in a sidebar on the left (brand,
+  the views, when the catalog was scanned) and keeps only the page title and the controls in the
+  top bar; at 600 px and under it is the same as the current view, with the tab bar at the bottom.
+  `make e2e` checks the sidebar's links and current item at desktop, that the React shell's boxes
+  match the current view's at 390 px, and that each popover opens alone and inside the screen.
 - `make e2e` drives Chromium with Playwright against `skill-hall ui`, and against the export served
   with no headers. Its fixture home holds every kind of finding, a skill whose name, description
   and body are hostile markup, a skill named `__proto__`, a skill whose SKILL.md links outside its
