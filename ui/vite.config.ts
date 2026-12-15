@@ -1,11 +1,15 @@
-// Builds the React web view into the package's web folder as three fixed names (next.html is written by hand):
-// next.js and next.css. One chunk, no inline script, no modulepreload polyfill, no source maps, so the page runs
-// under the unchanged policy (script-src 'self'; style-src 'self'; require-trusted-types-for 'script').
+// Builds the React web view into the package's web folder as fixed names (next.html is written by hand): next.js
+// and next.css. One chunk, no inline script, no modulepreload polyfill, no source maps, so the page runs under the
+// unchanged policy (script-src 'self'; style-src 'self'; require-trusted-types-for 'script'). Tailwind compiles the
+// exported theme (src/design/theme.css) and the kit's classes into next.css.
+import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   build: {
     outDir: "../src/skill_hall/web",
     emptyOutDir: false,

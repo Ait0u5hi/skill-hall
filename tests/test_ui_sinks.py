@@ -86,6 +86,21 @@ REACT_BANNED = [
     (r"\.\s*current\s*\.\s*(innerHTML|outerHTML|" + URL_PROPERTIES + r"|style)\b", "a ref used to set markup, a URL or style"),
     (r"\bcreatePortal\b", "createPortal"),
 ]
+# Vendored, never edited here: shadcn's primitives (ui/src/components/ui) and the shared React kit
+# (ui/src/components/workbench, pinned by KIT-SOURCE). The text rules misread three shapes in them; each is allowed
+# by file, rule and the exact line, so any other change to those lines, or any new hit, still fails.
+VENDORED_FALSE_HITS = {
+    # A style prop spread into a CSS-variable object for the sidebar's width: React sets it through the CSSOM.
+    ("sidebar.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {"...style,"},
+    # The approvals inbox reads an approval's own `action` text into a toast message; no URL is set.
+    ("approvals.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {'notify(yes ? "approval.approve" : "approval.decline", yes ? `Approved: ${a.action}` : `Declined: ${a.action}`, {',
+         '{a.action}{a.target && <span className="font-mono text-sm font-normal text-muted-foreground"> · {a.target}</span>}'},
+    # work-views names its own function open(run); window.open is never called.
+    ("work-views.tsx", "window.open"): None,
+}
+VENDORED = ("components/ui/", "components/workbench/")
 COMPUTED = re.compile(r"[\w$)\]]\[[^\]]*\]\s*[-+*/%&|^?]{0,3}=(?![=>])")  # node[k] = v, node[k] += v
 
 
@@ -94,10 +109,23 @@ def find_sinks(folder: Path) -> list[str]:
     return find_sinks_in(sorted(p for p in folder.glob("*.js") if p.name not in BUILT))
 
 
+def vendored_false_hit(path: Path, line: str, what: str) -> bool:
+    """Whether a hit in a vendored file is one of the known misreadings above."""
+    if not any(part in path.as_posix() for part in VENDORED):
+        return False
+    key = (path.name, what)
+    if key not in VENDORED_FALSE_HITS:
+        return False
+    lines = VENDORED_FALSE_HITS[key]
+    if lines is None:  # work-views: its own open(run), never window.open
+        return "window" not in line and re.search(r"\bopen\s*\(", line) is not None
+    return line.strip() in lines
+
+
 def find_react_sinks(folder: Path) -> list[str]:
     """Every banned use in the .ts and .tsx files under folder: the rules above, and the React ones."""
     files = sorted(p for p in folder.rglob("*") if p.suffix in (".ts", ".tsx"))
-    found = find_sinks_in(files)
+    found = find_sinks_in(files, allow=vendored_false_hit)
     for path in files:
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
             for pattern, what in REACT_BANNED:
@@ -106,7 +134,7 @@ def find_react_sinks(folder: Path) -> list[str]:
     return found
 
 
-def find_sinks_in(paths: list[Path]) -> list[str]:
+def find_sinks_in(paths: list[Path], allow=None) -> list[str]:
     found: list[str] = []
     for path in paths:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -128,7 +156,7 @@ def find_sinks_in(paths: list[Path]) -> list[str]:
             found.append(f"{path.name}: only dom.js may hold a marked block")
         for i, line in enumerate(lines):
             for pattern, what in BANNED:
-                if re.search(pattern, line) and i not in allowed:
+                if re.search(pattern, line) and i not in allowed and not (allow and allow(path, line, what)):
                     found.append(f"{path.name}:{i + 1}: {what}")
             if path.name != "dom.js" and re.search(r"\bsetAttribute(NS)?\s*\(", line):
                 found.append(f"{path.name}:{i + 1}: setAttribute outside dom.js")
@@ -159,6 +187,20 @@ class Sinks(unittest.TestCase):
             found = " ".join(find_react_sinks(planted))
             self.assertIn("dangerouslySetInnerHTML", found)
             self.assertIn("a ref used to set markup", found)
+
+    def test_a_sink_planted_in_the_vendored_kit_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            planted = Path(tmp) / "src"
+            shutil.copytree(UI_SRC, planted)
+            views = planted / "components" / "workbench" / "work-views.tsx"
+            views.write_text(views.read_text(encoding="utf-8") + "\nexport function W(t: string) { window.open(t); }\n",
+                             encoding="utf-8")
+            sidebar = planted / "components" / "ui" / "sidebar.tsx"
+            sidebar.write_text(sidebar.read_text(encoding="utf-8") + "\nexport function S(a: HTMLAnchorElement, t: string) { a.href = t; }\n",
+                               encoding="utf-8")
+            found = " ".join(find_react_sinks(planted))
+            self.assertIn("work-views.tsx", found)
+            self.assertIn("sidebar.tsx", found)
 
     def test_a_renderer_planted_to_use_innerhtml_is_caught(self):
         with tempfile.TemporaryDirectory() as tmp:
