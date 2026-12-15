@@ -829,6 +829,15 @@ test("files read: the runs that listed their reads, the most-read files, and the
     "Not recorded for Codex 2: skill-hall records reads from Claude Code only");
 });
 
+test("scan in words: findings by the scanners that ran, those that did not, and an earlier version", () => {
+  assert.equal(m.scanText(null, "alpha"), "not run yet: skill-hall scan alpha");
+  assert.equal(m.scanText({ findings: 0, ran: ["bandit", "gitleaks"], not_run: ["semgrep"], current: true }, "alpha"),
+    "nothing found by bandit, gitleaks; not run: semgrep");
+  assert.equal(m.scanText({ findings: 2, first: "gitleaks github-pat in notes.md:1", ran: ["gitleaks"], not_run: [],
+    current: false }, "alpha"),
+  "2 findings (gitleaks): gitleaks github-pat in notes.md:1, for an earlier version: skill-hall scan alpha again");
+});
+
 test("the trends route keeps only an offered range", () => {
   assert.deepEqual(m.parseRoute("#/trends"), { view: "trends", weeks: 12 });
   assert.deepEqual(m.parseRoute("#/trends?weeks=4"), { view: "trends", weeks: 4 });

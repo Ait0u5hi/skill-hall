@@ -8,7 +8,7 @@ import { settingsView } from "./settings.js";
 import { scoreTabs, trendsView } from "./trends.js";
 import {
   KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
-  estimateTokens, filesReadText, filterRows, lintText, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
+  estimateTokens, filesReadText, filterRows, lintText, scanText, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
   searchedFolders, sharedBy, skillRows, sortRows, sourcesYaml, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
   verdictCounts, verdictKind, hurtSentence, knownForkSnippet, skillActions, skillTiles,
@@ -23,9 +23,10 @@ const MEASURES = [
   ["Latest new version", "the new-version test (--candidate): the only gate that accepts a skill edit (ADR 0006)"],
   ["Lint", "skill-hall lint: the Agent Skills reference validator (skills-ref), the one skill-hall check runs, on the "
     + "skill's reference copy (ADR 0002)"],
-  ["Scan", "the security scanner's results (SkillSpector, per the product brief)"],
+  ["Scan", "skill-hall scan: Gitleaks (secrets), Bandit (Python scripts) and, with a local rules file, Semgrep, run on "
+    + "the skill's reference copy on this machine"],
 ];
-const NOT_YET = new Set(["Scan"]);
+const NOT_YET = new Set();
 const NO_MEASURES = "This page was made without the local scorecard (a published site leaves it out). "
   + "Run skill-hall ui on this machine to see it.";
 
@@ -726,6 +727,7 @@ function measureValue(name, row, days, skill, idx) {
     case "Does it help": return helpsText(row.with_without);
     case "Latest new version": return versionText(row.new_version);
     case "Lint": return lintText(row.lint, skill);
+    case "Scan": return scanText(row.scan, skill);
     default: return "not measured yet";
   }
 }

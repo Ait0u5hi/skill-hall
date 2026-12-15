@@ -23,7 +23,13 @@ change commands or file formats.
   `skill-hall check` runs on a library, on each catalogued skill's reference copy wherever it
   lives, and keeps each result under the state folder with the skill's folder written as
   `<skill folder>`. The scorecard's `lint` column and each skill's Lint measure in the web view
-  show it, and say when it was for an earlier version of the skill. Scan is still not measured.
+  show it, and say when it was for an earlier version of the skill.
+- `skill-hall scan [SKILL...]` runs the open-source scanners installed on this machine on each
+  catalogued skill's reference copy: Gitleaks (secrets in any file, with `--redact`), Bandit
+  (Python scripts) and, given a local rules file with `--semgrep-config`, Semgrep, run with its
+  metrics and version check off. A scanner that is not installed is reported with how to install
+  it; it never fails the scan. Each finding is kept by scanner, rule, file and line, never the
+  matched text. The scorecard's `scan` column and each skill's Scan measure show the result.
 - The web view has an Improve page: the proposers, yours from `proposers.yaml` beside SkillOpt
   and the built-in ones, each with the command that runs it, and the proposals kept on this
   machine with what the eval of exactly that candidate decided and the next command to run. A

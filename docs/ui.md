@@ -264,10 +264,10 @@ on the page. `GET /api/machines` lists the machines for a signed-in browser.
 - The **agent tool** switch at the top narrows every view to one agent tool. The browser remembers
   it, and the theme (system, light or dark).
 
-The measures panel reads "not measured yet" for usage, with/without, cost per call and scan, and
-names the record that will fill each one. Lint shows the newest `skill-hall lint` result for the
-skill, says when it was for an earlier version of the skill, and gives the command when there is
-none.
+The measures panel reads "not measured yet" for usage, with/without and cost per call, and names
+the record that will fill each one. Lint and Scan show the newest `skill-hall lint` and
+`skill-hall scan` results for the skill (for Scan, which scanners ran and which did not), say when
+a result was for an earlier version of the skill, and give the command when there is none.
 
 On screens 900 px and wider the top bar stays pinned; narrower, it scrolls away with the page.
 

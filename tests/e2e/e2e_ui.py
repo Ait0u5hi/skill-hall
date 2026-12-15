@@ -743,6 +743,16 @@ def eval_home(h) -> str:
         "schema": "skill-hall/lint@0", "generated_at": "2026-12-01T00:00:00Z", "skill": RESULT_SKILL,
         "variant": "sha256:" + "0" * 64, "validator": {"name": "skills-ref", "version": "0.1.1"}, "passed": True,
         "problems": [], "problems_total": 0}), encoding="utf-8")
+    # A scan result: one finding from Bandit, and Gitleaks and Semgrep not run.
+    scanned = h.home / ".local" / "state" / "skill-hall" / "scan"
+    scanned.mkdir(parents=True)
+    (scanned / f"{RESULT_SKILL}.json").write_text(json.dumps({
+        "schema": "skill-hall/skill-scan@0", "generated_at": "2026-12-01T00:00:00Z", "skill": RESULT_SKILL,
+        "variant": "sha256:" + "0" * 64, "tools": {"bandit": {"ran": True, "version": "1.9.4", "findings": 1},
+                                                  "gitleaks": {"ran": False, "why": "not installed"},
+                                                  "semgrep": {"ran": False, "why": "optional"}},
+        "findings": [{"tool": "bandit", "rule": "B602", "severity": "high", "file": "scripts/run.py", "line": 2,
+                      "text": "shell=True"}], "findings_total": 1, "notes": []}), encoding="utf-8")
     usage = h.home / ".local" / "state" / "skill-hall" / "usage"
     usage.mkdir(parents=True)
     (usage / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
@@ -818,6 +828,8 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         r.check("2 runs listed their reads: references/api.md in 2" in measures
                 and re.search(r"not recorded for Claude Code \d", measures) is not None,
                 f"{label}: a skill's measures list the files its runs read, and the runs that list none", measures[:400])
+        r.check("1 finding (bandit): bandit B602 in scripts/run.py:2; not run: gitleaks, semgrep" in measures,
+                f"{label}: the scan measure names its finding and the scanners that did not run", measures[:400])
         w.go(base + "#/trends")
         picker = p.locator('.model-pick [role="group"] a')
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]
