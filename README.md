@@ -183,7 +183,8 @@ the prompts stay on your machine.
 From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
 package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML and argon2-cffi are
 the run-time dependencies, installed as hash-pinned wheels), checks that the text reads for an outside reader
-(`scripts/check_public_text.py`), runs every test and runs the installed command. The tests run
+(`scripts/check_public_text.py`, a copy of the shared check in
+[gh-workflows](https://github.com/Ait0u5hi/gh-workflows), pinned by hash in `scripts/vendored.sha256`), runs every test and runs the installed command. The tests run
 the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
 same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs
 it on its own. Releases are published from a version tag ([docs/releasing.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/releasing.md)). `make ci` also runs Node's test runner over the web page's
@@ -200,7 +201,11 @@ leak gate over the commits being pushed:
 ```
 git config core.hooksPath .githooks
 git config leakgate.path /path/to/leak-gate.sh
+git config publictext.names none
 ```
+
+The public-text check also refuses names from a maintainer's private list, which stays outside the
+repository. Without a list, `none` says so; CI reads the list from the secret `PRIVATE_NAMES`.
 
 To report a security problem, see [SECURITY.md](https://github.com/Ait0u5hi/skill-hall/blob/main/SECURITY.md). Licensed under the Apache License
 2.0 (see [LICENSE](https://github.com/Ait0u5hi/skill-hall/blob/main/LICENSE) and [NOTICE](https://github.com/Ait0u5hi/skill-hall/blob/main/NOTICE)).

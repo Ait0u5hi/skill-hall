@@ -1,9 +1,13 @@
 """Tests for scripts/check_public_text.py: each rule refuses a planted example, and clean text passes."""
 import importlib.util
+import os
 import pathlib
 import subprocess
 import tempfile
 import unittest
+
+# CI sets the real private-name list for the check itself; the tests bring lists of their own.
+os.environ.pop("PRIVATE_NAMES", None)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("check_public_text", ROOT / "scripts" / "check_public_text.py")
@@ -96,8 +100,8 @@ class TestRules(unittest.TestCase):
         self.assertEqual(cpt.text_findings("123456789012 and abcdefabcdef", str), [])
 
     def test_file_outside_allowlist(self):
-        f = self.run_case({"notes/plan.md": "ok\n"})
-        self.assertTrue(any(x.startswith("notes/plan.md: [file]") for x in f), f)
+        f = self.run_case({".github/public-text-files.txt": "README.md\ndocs/*\n.github/*\n", "notes/x.txt": "ok\n"})
+        self.assertTrue(any(x.startswith("notes/x.txt: [file]") for x in f), f)
 
     def test_allow_marker_lets_one_line_only(self):
         text = f"{OWNER} here <!-- {cpt.ALLOW_MARKER} -->\n{OWNER} again\n"
@@ -123,11 +127,14 @@ class TestRules(unittest.TestCase):
     def test_main_exit_codes(self):
         r = Repo(CLEAN)
         try:
-            self.assertEqual(cpt.main(["x", str(r.root)]), 0)
+            git(r.root, "config", "publictext.names", "none")
+            self.assertEqual(cpt.main([str(r.root)]), 0)
             r.write({"docs/a.md": f"{OWNER}\n"})
             git(r.root, "add", "-A")
-            self.assertEqual(cpt.main(["x", str(r.root)]), 1)
-            self.assertEqual(cpt.main(["x", "a", "b"]), 2)
+            self.assertEqual(cpt.main([str(r.root)]), 1)
+            with self.assertRaises(SystemExit) as bad:   # two roots: usage error
+                cpt.main(["a", "b"])
+            self.assertEqual(bad.exception.code, 2)
         finally:
             r.close()
 
@@ -306,7 +313,7 @@ class TestPrePushHook(unittest.TestCase):
             dst.write_bytes((ROOT / rel).read_bytes())
             dst.chmod(0o755)
         (self.work / "README.md").write_text("# demo\n", encoding="utf-8")
-        for k, v in (("core.hooksPath", ".githooks"), ("leakgate.path", str(gate))):
+        for k, v in (("core.hooksPath", ".githooks"), ("leakgate.path", str(gate)), ("publictext.names", "none")):
             git(self.work, "config", k, v)
         git(self.work, "remote", "add", "origin", str(self.remote))
         git(self.work, "add", "-A")

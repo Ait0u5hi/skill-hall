@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- For contributors: the public-text check (`make public`, the pre-push hook) is now a byte-for-byte
+  copy of the shared check in gh-workflows, pinned by hash in `scripts/vendored.sha256`. It adds rules
+  for home-folder paths, private addresses, session ids, private names and internal documents. It
+  needs `git config publictext.names <file>` (or `none`) in a clone, and the list of files the
+  repository may hold moved to `.github/public-text-files.txt`.
 - GitHub Copilot is the seventh agent tool. The catalog reads the skills Copilot loads from
   `~/.copilot/skills/` and `~/.agents/skills/`, at any depth, with a copy in `~/.copilot/skills/`
   winning over a same-named one (both measured with Copilot CLI 1.0.121). `skill-hall usage install
