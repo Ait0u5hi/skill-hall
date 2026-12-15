@@ -389,23 +389,29 @@ An export holds the text of every skill it lists. Publishing it publishes them.
 
 - `make ci` runs the Python tests (server, bundle, sinks, contrast) and `node --test` over the
   page's pure logic (`tests/js/`).
-- The React view (`ui/`): React 19 and Vite, pinned in `ui/package-lock.json` and installed with
-  `npm ci --ignore-scripts`. `make ui` builds it into `src/skill_hall/web/next.js` and `next.css`,
-  which are committed so that the package and an install from git need no Node; `make ui-check`
-  (in CI) fails when they differ from a fresh build. The page is `next.html`, under the same policy
-  as `index.html`. Styles are plain CSS files: `style-src 'self'` blocks style elements written by
-  script. The sink search covers `ui/src/` (not the built file, whose React code holds paths used
-  only for `dangerouslySetInnerHTML`) and also refuses `dangerouslySetInnerHTML`, a ref used to set
-  markup, a URL or style, and `createPortal`; Trusted Types guards the built file at run time.
-  `next.html` links `style.css` and draws the same top bar, tab bar and popovers as the current
-  view (`ui/src/shell.tsx`), with the same element ids and class names, so one stylesheet styles
-  both; a view that has not moved yet links to it in the current view. `ui/src/api.ts` is the typed
-  client for the bundle files and the server's `api/` routes (sign-in, rescan, evals, jobs,
-  machines). Wider than 600 px, the React view puts the views in a sidebar on the left (brand,
-  the views, when the catalog was scanned) and keeps only the page title and the controls in the
-  top bar; at 600 px and under it is the same as the current view, with the tab bar at the bottom.
-  `make e2e` checks the sidebar's links and current item at desktop, that the React shell's boxes
-  match the current view's at 390 px, and that each popover opens alone and inside the screen.
+- The React view (`ui/`): React 19, Vite and Tailwind v4, pinned in `ui/package-lock.json` and
+  installed with `npm ci --ignore-scripts`. `make ui` builds it into `src/skill_hall/web/next.js` and
+  `next.css`, which are committed so that the package and an install from git need no Node;
+  `make ui-check` (in CI) fails when they differ from a fresh build. The page is `next.html`, under
+  the same policy as `index.html`; it links only `next.css`. It is built on the shared design
+  kit: shadcn/ui primitives (Base UI) in `ui/src/components/ui/`, the kit's parts (app shell, page
+  header, stat card, data table, picker, confirm, action log) in `ui/src/components/workbench/`
+  (pinned by `KIT-SOURCE`, never edited here), and Skill Hall's theme in `ui/src/design/`
+  (`theme.css`, `AI_RULES.md`, exported by the workbench's `tools/consume.py --format shadcn` and
+  pinned by `DESIGN-SOURCE`). `ui/src/index.css` adds the verdict colours as aliases of the theme's
+  status roles; nothing in `ui/src` writes a literal colour (`consume.py lint`). Base UI's own
+  style elements are turned off (`CSPProvider disableStyleElements`), since `style-src 'self'`
+  refuses them, and the views import kit parts one file at a time, so sonner (which writes a style
+  element when loaded) is not in the build. The sink search covers `ui/src/` (not the built file)
+  and also refuses `dangerouslySetInnerHTML`, a ref used to set markup, a URL or style, and
+  `createPortal`; in the vendored folders it allows three named misreadings, each by its exact
+  line. Every click that does something calls the kit's `logAction`: a `[wb]` console line and a
+  `wb:action` event. `ui/src/api.ts` is the typed client for the bundle files and the server's
+  `api/` routes. The views read their numbers through `model.js`, as the current view does.
+  Layout: a sidebar of views on a wide screen; at 767 px and under, a bottom tab bar (Cockpit,
+  Skills, Evals, Trends, More) and the sidebar as a sheet. `make e2e` draws every React view wide
+  and at 390 px, light and dark, and fails on a console error, a policy violation, sideways scroll,
+  a sidebar that does not mark the current view, or a serious axe finding.
 - `make e2e` drives Chromium with Playwright against `skill-hall ui`, and against the export served
   with no headers. Its fixture home holds every kind of finding, a skill whose name, description
   and body are hostile markup, a skill named `__proto__`, a skill whose SKILL.md links outside its

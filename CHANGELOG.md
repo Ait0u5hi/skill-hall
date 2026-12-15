@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- The React view at `next.html` now draws every page, rebuilt on the shared React kit (shadcn/ui,
+  Tailwind) with Skill Hall's own theme: a sidebar of views (a bottom tab bar and a sheet on a phone),
+  harm first on every page (a skill that makes answers worse leads the Cockpit in red, sorts first in
+  Skills, Evals and the Scorecard), a verdict banner on each eval result, and a with/without test that
+  starts from the New evaluation page where `skill-hall ui` serves it. Every click is logged as a
+  `[wb]` console line and a `wb:action` event. `index.html` is unchanged and still the default page.
 - Each run records which files in the skill's own folder the agent read while the skill was
   active, by their path in the folder: Claude Code's hooks block gains a read hook (run in the
   background), and the run's skill-end event gains `files_read`. Nothing about files outside the
