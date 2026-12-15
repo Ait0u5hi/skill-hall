@@ -814,6 +814,19 @@ export function filesReadText(fr, name = (id) => id) {
   return `${countOf(fr.runs, "run")} listed ${fr.runs === 1 ? "its" : "their"} reads${read}${gap ? `; ${gap}` : ""}`;
 }
 
+// A skill's Scan measure in words: the findings of the scanners that ran on its reference copy, the scanners that did
+// not run, and the command when there is no result; a result for another version of the skill says so.
+export function scanText(cell, name) {
+  const run = `skill-hall scan ${name || "SKILL"}`;
+  if (!cell) return `not run yet: ${run}`;
+  const by = (cell.ran || []).join(", ") || "no scanner";
+  const said = cell.findings
+    ? `${countOf(cell.findings, "finding")} (${by})${cell.first ? `: ${cell.first}` : ""}`
+    : `nothing found by ${by}`;
+  const missing = (cell.not_run || []).length ? `; not run: ${cell.not_run.join(", ")}` : "";
+  return cell.current ? `${said}${missing}` : `${said}${missing}, for an earlier version: ${run} again`;
+}
+
 // The judge choices of the setup form. "other" (the one chosen first) asks for a model id typed beside it; sonnet, opus
 // and haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes no
 // --judge-model, so the judge runs on Claude Code's default model, which may be the agent's own.

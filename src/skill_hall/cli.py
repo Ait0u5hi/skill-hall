@@ -35,6 +35,7 @@ from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidat
     improve_view, load_proposers, propose, proposers_file, resolve_proposer, skill_name
 from .library import LibraryError, find_skills_ref, init_library, run_check, skills_ref_version
 from .lint import lint_catalog
+from .skillscan import INSTALL, find_tool, scan_catalog
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -172,6 +173,24 @@ def _parser() -> argparse.ArgumentParser:
     lint.add_argument("--config", metavar="PATH", help=config_help)
     lint.add_argument("--skills-ref", metavar="COMMAND",
                       help="the reference validator's command (default: agentskills beside this Python, else on PATH)")
+
+    scan = sub.add_parser(
+        "scan",
+        help="run open-source scanners (Gitleaks, Bandit, optionally Semgrep) on each skill and keep the results",
+        description="Build the catalog and run, on each skill's reference copy, the scanners installed here: Gitleaks "
+                    "(secrets in any file), Bandit (Python scripts) and Semgrep with a local rules file "
+                    "(--semgrep-config). No network: Semgrep runs with metrics and its version check off and only the "
+                    "rules file given. A scanner that is not installed is reported, never a failure. Results are kept "
+                    "under $XDG_STATE_HOME/skill-hall/scan/ with each finding's rule, file and line, never the matched "
+                    "text. Exit 0 with no finding, 1 with one, 2 on a usage error or when no scanner is installed.",
+    )
+    scan.add_argument("skills", nargs="*", metavar="SKILL", help="only these skills (default: every catalogued skill)")
+    scan.add_argument("--config", metavar="PATH", help=config_help)
+    scan.add_argument("--gitleaks", metavar="PATH", help="the gitleaks command (default: on PATH)")
+    scan.add_argument("--bandit", metavar="PATH", help="the bandit command (default: beside this Python, else on PATH)")
+    scan.add_argument("--semgrep", metavar="PATH", help="the semgrep command (default: on PATH)")
+    scan.add_argument("--semgrep-config", metavar="RULES", help="a Semgrep rules file or folder on this machine; "
+                      "without it Semgrep does not run")
 
     ev = sub.add_parser(
         "eval",
@@ -393,7 +412,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 2
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
-            "scorecard": _scorecard, "lint": _lint, "eval": _eval, "judge-check": _judge_check,
+            "scorecard": _scorecard, "lint": _lint, "scan": _scan, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check,
             "improve": _improve, "hub": _hub, "harvest": _harvest, "papercut": _papercut}[args.command](args)
 
@@ -1025,6 +1044,45 @@ def _lint(args: argparse.Namespace) -> int:
     failed = sum(1 for r in records if not r["passed"])
     print(f"skills-ref {version}: {len(records)} skill(s) linted, {failed} with problems")
     return 1 if failed else 0
+
+
+def _scan(args: argparse.Namespace) -> int:
+    home, scrub, cfg = _load(args)
+    if cfg is None:
+        return 2
+    rules = _user_path(args.semgrep_config, home) if args.semgrep_config else None
+    if rules is not None and not rules.exists():
+        print(f"skill-hall scan: --semgrep-config {scrub.path(rules)} does not exist", file=sys.stderr)
+        return 2
+    tools = {"gitleaks": find_tool("gitleaks", args.gitleaks), "bandit": find_tool("bandit", args.bandit),
+             "semgrep": find_tool("semgrep", args.semgrep)}
+    for name, given in (("gitleaks", args.gitleaks), ("bandit", args.bandit), ("semgrep", args.semgrep)):
+        if given and tools[name] is None:
+            print(f"skill-hall scan: --{name} {scrub.path(given)} is not a program", file=sys.stderr)
+            return 2
+    if not (tools["gitleaks"] or tools["bandit"] or (tools["semgrep"] and rules)):
+        print("skill-hall scan: no scanner is installed: " + "; ".join(INSTALL.values()), file=sys.stderr)
+        return 2
+    catalog = build_catalog(cfg, home)
+    known = {s["name"] for s in catalog["skills"]}
+    unknown = [n for n in args.skills if n not in known]
+    if unknown:
+        print(f"skill-hall scan: not a catalogued skill: {', '.join(scrub.text(n) for n in unknown)}", file=sys.stderr)
+        return 2
+    records = scan_catalog(catalog, state_dir(os.environ, home), home, tools, rules, args.skills or None)
+    for rec in records:
+        if not rec["findings_total"]:
+            print(f"CLEAN  {rec['skill']}")
+        for f in rec["findings"]:
+            where = f"{f['file'] or '?'}" + (f":{f['line']}" if f["line"] else "")
+            print(f"FIND   {rec['skill']}: {f['tool']} {f['rule']} in {where}: {scrub.text(f['text'] or '')}")
+    for name in ("gitleaks", "bandit", "semgrep"):
+        if not tools[name] or (name == "semgrep" and rules is None):
+            why = "optional, give --semgrep-config RULES" if name == "semgrep" and tools[name] else INSTALL[name]
+            print(f"not run: {name} ({why})")
+    found = sum(r["findings_total"] for r in records)
+    print(f"{len(records)} skill(s) scanned, {found} finding(s)")
+    return 1 if found else 0
 
 
 def _scorecard(args: argparse.Namespace) -> int:
