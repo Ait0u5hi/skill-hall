@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,3 +106,33 @@ class InstallTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstallCommandTest(unittest.TestCase):
+    """`skill-hall ui service install` as the program, with systemctl on PATH replaced by a stand-in that only notes
+    it was called, so no test ever reaches the real service manager."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.home = root / "home"
+        self.home.mkdir()
+        fake = root / "bin"
+        fake.mkdir()
+        self.called = root / "systemctl-called"
+        for name in ("systemctl", "loginctl"):
+            exe = fake / name
+            exe.write_text(f"#!/bin/sh\necho \"$0 $*\" >> '{self.called}'\nexit 1\n")
+            exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+        self.env = {"HOME": str(self.home), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
+                    "XDG_CONFIG_HOME": str(self.home / ".config")}
+
+    def test_a_config_file_that_is_not_there_is_refused_before_anything_is_written(self) -> None:
+        missing = self.home / "nowhere" / "config.yaml"
+        done = subprocess.run([sys.executable, "-m", "skill_hall", "ui", "service", "install", "--config", str(missing)],
+                              env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("--config ~/nowhere/config.yaml is not a file", done.stderr)
+        self.assertFalse((self.home / ".config" / "systemd" / "user" / service.UNIT).exists())
+        self.assertFalse(self.called.exists())
