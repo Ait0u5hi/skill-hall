@@ -40,7 +40,7 @@ lint and a security scan are planned.
 ## What works today
 
 `skill-hall catalog` lists every skill on one machine: the skills folders you name in the
-configuration, and the folders Claude Code, Codex, Pi, Zed, OpenCode and Antigravity load skills
+configuration, and the folders Claude Code, Codex, Pi, Zed, OpenCode, Antigravity and GitHub Copilot load skills
 from. It records where every copy lives, which agent tool loads which copy, whether copies differ,
 and an estimate of each skill's size in tokens. It writes `catalog.json` and `CATALOG.md`, and
 reports four kinds of finding: DUPLICATE (an agent tool reads two different copies under one
@@ -87,7 +87,7 @@ arguments, error text, file contents, or the path of any other file. A hooks blo
 earlier version has no read hook: print it again and replace the old one to record reads. The hooks block it prints runs this install by its full path, so it works from a clone's
 `.venv` without `skill-hall` on your PATH.
 
-The same events come from four more agent tools. Each sees a skill start differently, so each
+The same events come from five more agent tools. Each sees a skill start differently, so each
 records what its hooks allow:
 
 | Tool | How a start is seen | Who chose it | Turn end | Failed tool calls | Files read |
@@ -96,9 +96,11 @@ records what its hooks allow:
 | Gemini CLI | the `activate_skill` tool | not known (a `/name` command runs the same tool) | AfterAgent, SessionEnd | counted | not recorded yet |
 | Antigravity | the model reading a skill's `SKILL.md` | agent | Stop, with how it stopped | not counted | not recorded yet |
 | OpenCode | the `skill` tool, through a small plugin file | agent | session idle, error or deleted | not counted | not recorded yet |
+| GitHub Copilot | the `skill` tool, or `/name` for a skill typed in the prompt | person or agent | agentStop, sessionEnd with its reason | counted | not recorded yet |
 
-`skill-hall usage install codex` (or `gemini-cli`, `antigravity`, `opencode`) prints the block, or
-for OpenCode the plugin file, and says where it goes. Codex runs a hook only after you trust it:
+`skill-hall usage install codex` (or `gemini-cli`, `antigravity`, `opencode`, `copilot`) prints the
+block, or for OpenCode the plugin file, and says where it goes. For GitHub Copilot it is a hook
+file for `~/.copilot/hooks/`, which Copilot CLI and VS Code agent mode both read. Codex runs a hook only after you trust it:
 open `/hooks` in Codex once and trust the five skill-hall hooks, or nothing is recorded.
 `skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
 for each model call, the active skill, its estimated cost, tokens and time, dropping everything
@@ -107,7 +109,7 @@ projects, weeks used, median time, failed tool calls, interrupted runs and cost 
 measured shows as -, never as zero.
 
 ```
-skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (also: codex, gemini-cli, antigravity, opencode)
+skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (also: codex, gemini-cli, antigravity, opencode, copilot)
 skill-hall usage collect               # optional: prints the four variables to start Claude Code with
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
@@ -165,7 +167,7 @@ the prompts stay on your machine.
 |---|---|---|
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
-| `skill-hall usage` | Works today for Claude Code, Codex, Gemini CLI, Antigravity and OpenCode | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
+| `skill-hall usage` | Works today for Claude Code, Codex, Gemini CLI, Antigravity, OpenCode and GitHub Copilot | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
 | `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run, the latest with/without verdict, lint and scan |
 | `skill-hall scan` | Works today with Gitleaks, Bandit and Semgrep, where installed | Runs the open-source scanners installed on this machine (Gitleaks for secrets, Bandit for Python scripts, Semgrep with a local rules file) on each catalogued skill, offline, and keeps each finding's rule, file and line, never the matched text |
 | `skill-hall lint` | Works today | Runs the Agent Skills reference validator that `check` uses on each catalogued skill, wherever it lives, and keeps each result for the scorecard and the web view |

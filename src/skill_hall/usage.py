@@ -33,7 +33,7 @@ from typing import Any, Iterable, Iterator, Mapping
 SCHEMA = "skill-use/0"
 END_SCHEMA = "skill-end/0"
 COST_SCHEMA = "skill-cost/0"
-TOOLS = ("claude-code", "codex", "gemini-cli", "antigravity", "opencode")  # agent tools with an adapter (adapters.py)
+TOOLS = ("claude-code", "codex", "gemini-cli", "antigravity", "opencode", "copilot")  # agent tools with an adapter (adapters.py)
 # The agent tools whose runs list the files they read (skill-end/0 files_read): skill-hall's hooks for the others do
 # not record reads yet, so their ends carry no files_read at all, which is not the same as an empty list.
 READS_RECORDED = ("claude-code",)

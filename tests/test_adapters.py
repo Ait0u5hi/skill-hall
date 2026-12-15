@@ -1,4 +1,4 @@
-"""`skill-hall usage hook` for Codex, Gemini CLI, Antigravity and OpenCode: each adapter's starts and ends, its stdout,
+"""`skill-hall usage hook` for Codex, Gemini CLI, Antigravity, OpenCode and GitHub Copilot: each adapter's starts and ends, its stdout,
 and the privacy canary (a unique token planted in every value the hook must never keep, counted in what it wrote).
 """
 
@@ -14,8 +14,8 @@ from pathlib import Path
 
 from catalog_fixtures import Home, clean_env
 
-from skill_hall.adapters import (antigravity_hooks, codex_hooks, gemini_settings, install_text, opencode_plugin,
-                                 skill_read_in)
+from skill_hall.adapters import (antigravity_hooks, codex_hooks, copilot_hooks, gemini_settings, install_text,
+                                 opencode_plugin, skill_read_in)
 
 EVENT_KEYS = {"schema", "ts", "skill", "skill_sha256", "invoked_by", "tool", "session", "project"}
 
@@ -148,6 +148,52 @@ class Adapters(unittest.TestCase):
         self.assertEqual([e["outcome"] for e in self.ends()], ["done"])
         self.assert_no_canary()
 
+    # GitHub Copilot: the input shapes measured from Copilot CLI 1.0.117-1.0.121 (camelCase events).
+
+    def copilot(self, **fields) -> str:
+        return self.hook("copilot", {"sessionId": f"s-{self.c}", "timestamp": 1797343466292, "cwd": str(self.repo),
+                                     **fields})
+
+    def test_copilot_skill_tool_failure_and_agent_stop(self) -> None:
+        self.h.skill(".copilot/skills", "cp-k")
+        out = self.copilot(toolName="skill", toolArgs={"skill": "cp-k"},
+                           toolResult={"textResultForLlm": self.c, "resultType": "success", "sessionLog": self.c})
+        self.assertEqual(out, "", "a postToolUse hook's stdout can reach the model")
+        self.copilot(toolName="skill", toolArgs={"skill": "cp-k"}, toolResult={"resultType": "success"})  # once
+        self.copilot(toolName="view", toolArgs={"path": f"/x/{self.c}"}, error=f"Path does not exist {self.c}")
+        self.copilot(toolName=f"github-mcp-server-{self.c}", toolArgs={}, error=self.c)
+        self.copilot(toolName=f"tool_{self.c}", toolArgs={}, error=self.c)
+        self.copilot(transcriptPath=f"/x/{self.c}", stopReason="end_turn", stop_hook_active=False)
+        (start,), (end,) = self.starts(), self.ends()
+        self.assertEqual((start["skill"], start["invoked_by"], start["tool"]), ("cp-k", "model", "copilot"))
+        self.assertIsNotNone(start["skill_sha256"])
+        self.assertEqual(set(start) - EVENT_KEYS, set())
+        self.assertEqual((end["outcome"], end["tool"], end["failed_tools"]),
+                         ("done", "copilot", {"Read": 1, "mcp": 1, "other": 1}))
+        self.assert_no_canary()
+
+    def test_copilot_slash_command_for_a_skill_is_a_user_start(self) -> None:
+        self.h.skill(".agents/skills", "cp-u")
+        self.copilot(prompt="/model gpt")  # a built-in command: no skill of that name
+        self.copilot(prompt=f"/cp-u {self.c}")
+        self.copilot(toolName="skill", toolArgs='{"skill": "cp-u"}', toolResult={"resultType": "success"})
+        self.copilot(reason="error", error={"message": self.c})
+        self.assertEqual([(s["skill"], s["invoked_by"]) for s in self.starts()], [("cp-u", "user")])
+        (end,) = self.ends()
+        self.assertEqual((end["outcome"], end["api_error"]), ("api-error", "unknown"))
+        self.assert_no_canary()
+
+    def test_copilot_subagent_stop_and_session_start_end_nothing(self) -> None:
+        self.h.skill(".copilot/skills", "cp-s")
+        self.copilot(source="new", initialPrompt=f"/cp-s {self.c}")
+        self.assertEqual(self.starts(), [])
+        self.copilot(toolName="skill", toolArgs={"skill": "cp-s"}, toolResult={"resultType": "success"})
+        self.copilot(stopReason="end_turn", agentId="a1", transcriptPath=self.c)
+        self.assertEqual(self.ends(), [])
+        self.copilot(reason="user_exit")
+        self.assertEqual([e["outcome"] for e in self.ends()], ["session-ended"])
+        self.assert_no_canary()
+
     def test_a_bad_skill_name_writes_nothing(self) -> None:
         self.hook("opencode", {"hook": "skill", "skill": f"../{self.c}", "session": "s"})
         self.hook("gemini-cli", {"hook_event_name": "BeforeTool", "tool_name": "activate_skill",
@@ -181,6 +227,16 @@ class InstallBlocks(unittest.TestCase):
             path = fh.name
         done = subprocess.run(["node", "--check", path], capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_copilot_file_runs_in_bash_after_the_fact(self) -> None:
+        block = copilot_hooks('"$HOME"/.local/bin/skill-hall')
+        self.assertEqual(block["version"], 1)
+        self.assertEqual(set(block["hooks"]), {"userPromptSubmitted", "postToolUse", "postToolUseFailure", "agentStop",
+                                               "sessionEnd"})
+        self.assertEqual(block["hooks"]["postToolUse"][0]["matcher"], "skill")
+        for (hook,) in block["hooks"].values():
+            self.assertEqual(hook["bash"], '"$HOME"/.local/bin/skill-hall usage hook copilot')
+        self.assertIn("~/.copilot/hooks/", install_text("copilot", [], "skill-hall", Path("/srv/u")))
 
     def test_skill_read_in_needs_a_skill_folder(self) -> None:
         self.assertIsNone(skill_read_in("cat /nowhere/x/SKILL.md", [Path("/nowhere/skills")], "/"))

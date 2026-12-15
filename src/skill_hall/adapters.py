@@ -1,4 +1,4 @@
-"""Usage adapters for agent tools other than Claude Code: Codex, Gemini CLI, Antigravity and OpenCode.
+"""Usage adapters for agent tools other than Claude Code: Codex, Gemini CLI, Antigravity, OpenCode and GitHub Copilot.
 
 Each adapter reads one hook input in its tool's own shape and writes the same skill-use/0 and skill-end/0 events as the
 Claude Code adapter (usage.py), through the same open-skill files. What each tool lets a hook see differs, so each
@@ -18,6 +18,12 @@ adapter states what it records and what it cannot:
 - OpenCode: hooks are a JavaScript plugin, not commands. The plugin (opencode_plugin) passes a few facts to this hook
   as JSON: the skill tool's `id`, and a session going idle, erroring or being deleted. Failed tool calls are not
   counted (no failure signal for tool.execute.after was found on the plugin page read).
+- GitHub Copilot (the CLI; VS Code agent mode reads the same hook files): the `skill` tool (argument `skill`) seen by
+  postToolUse once it has loaded the skill (the postToolUse input is the one measured; preToolUse's was not), and a person's `/name` seen by userPromptSubmitted when `name` is a skill in one of Copilot's skill
+  folders (built-in commands such as /model are not skills and are not counted). postToolUseFailure counts a failed
+  call; agentStop ends the turn; sessionEnd ends the session, with its reason. Hook inputs measured from Copilot CLI
+  1.0.117 to 1.0.121 (~/.copilot/session-state/*/events.jsonl and a capture hook). Copilot has no turn id in its
+  hook input, so a skill is started once per session until its turn ends.
 
 As in usage.py, each event is built from a few allowed values: prompt text, command lines, file paths and session ids
 are read to find the skill and never written (session and project are keyed hashes).
@@ -54,12 +60,14 @@ def skill_folders(tool: str, home: Path, cwd: Any) -> list[Path]:
     project = _project_root(cwd)
     here = [p for p in (Path(cwd) if isinstance(cwd, str) and os.path.isabs(cwd) else None, project) if p]
     local = {"codex": (".agents/skills",), "gemini-cli": (".gemini/skills", ".agents/skills"),
-             "antigravity": (".agents/skills",), "opencode": (".opencode/skills", ".claude/skills", ".agents/skills")}
+             "antigravity": (".agents/skills",), "opencode": (".opencode/skills", ".claude/skills", ".agents/skills"),
+             "copilot": (".github/skills", ".agents/skills", ".claude/skills")}
     user = {"codex": (".agents/skills", ".codex/skills", ".codex/skills/.system"),
             "gemini-cli": (".gemini/skills", ".agents/skills"),
             "antigravity": (".gemini/config/skills", ".gemini/antigravity/builtin/skills",
                             ".gemini/antigravity-cli/builtin/skills"),
-            "opencode": (".config/opencode/skills", ".claude/skills", ".agents/skills")}
+            "opencode": (".config/opencode/skills", ".claude/skills", ".agents/skills"),
+            "copilot": (".copilot/skills", ".agents/skills")}
     out: list[Path] = []
     for root in here:
         out += [root / rel for rel in local.get(tool, ())]
@@ -271,8 +279,66 @@ def handle_opencode(data: Mapping[str, Any], state: Path, home: Path, now_s: flo
         _end(state, key, session, "session-ended", now_s)
 
 
+# GitHub Copilot.
+
+# Copilot's own tool names (measured from its event logs) -> the Claude Code names usage.py keeps on a failed call.
+_COPILOT_TOOLS = {"bash": "Bash", "powershell": "PowerShell", "view": "Read", "edit": "Edit", "create": "Write",
+                  "apply_patch": "Edit", "glob": "Glob", "rg": "Grep", "grep": "Grep", "web_fetch": "WebFetch",
+                  "web_search": "WebSearch", "task": "Task", "skill": "Skill"}
+# sessionEnd reason (hooks reference) -> outcome.
+_COPILOT_ENDS = {"complete": "session-ended", "user_exit": "session-ended", "timeout": "session-ended",
+                 "abort": "interrupted", "error": "api-error"}
+_SLASH = re.compile(r"^\s*/([A-Za-z0-9][A-Za-z0-9._-]{0,127})(?:\s|$)")
+
+
+def _copilot_args(value: Any) -> dict | None:
+    """toolArgs is an object in the inputs measured; the hooks reference's examples show a JSON string, so both."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, dict) else None
+
+
+def handle_copilot(data: Mapping[str, Any], state: Path, home: Path, now_s: float) -> None:
+    """Copilot's camelCase hook inputs (sessionId, toolName, toolArgs). A camelCase input does not name its event, so
+    the event is told by the keys each one carries (measured): postToolUseFailure has error and no toolResult,
+    postToolUse has toolResult, userPromptSubmitted has prompt, agentStop has stopReason, sessionEnd has reason. The
+    hook block registers only these five."""
+    key = load_key(state)
+    session, cwd = data.get("sessionId"), data.get("cwd")
+    if "toolName" in data and "error" in data and "toolResult" not in data:  # postToolUseFailure
+        name = data.get("toolName")
+        _fail(state, key, session, _COPILOT_TOOLS.get(name, "mcp__" if isinstance(name, str) and "-" in name
+                                                      else name) if isinstance(name, str) else None)
+    elif "toolName" in data and "toolResult" in data:  # postToolUse: the skill tool ran
+        if data.get("toolName") != "skill":
+            return
+        args = _copilot_args(data.get("toolArgs"))
+        name = _name(args.get("skill")) if args else None
+        if name is not None:
+            path = find_skill_md(skill_folders("copilot", home, cwd), name.split(":", 1)[-1])
+            _start("copilot", state, key, skill=name, invoked_by="model", session=session, cwd=cwd, prompt=None,
+                   skill_md=path, now_s=now_s, once=True)
+    elif "prompt" in data and "source" not in data and "transformedPrompt" not in data:  # userPromptSubmitted
+        prompt = data.get("prompt")
+        match = _SLASH.match(prompt) if isinstance(prompt, str) else None
+        if match is not None:
+            path = find_skill_md(skill_folders("copilot", home, cwd), match.group(1))
+            if path is not None:
+                _start("copilot", state, key, skill=match.group(1), invoked_by="user", session=session, cwd=cwd,
+                       prompt=None, skill_md=path, now_s=now_s, once=True)
+    elif "stopReason" in data and "agentId" not in data:  # agentStop (a subagent's stop has agentId)
+        _end(state, key, session, "done", now_s)
+    elif "reason" in data:  # sessionEnd
+        reason = data.get("reason")
+        outcome = _COPILOT_ENDS.get(reason, "session-ended") if isinstance(reason, str) else "session-ended"
+        _end(state, key, session, outcome, now_s, api_error="unknown" if outcome == "api-error" else None)
+
+
 HANDLERS = {"codex": handle_codex, "gemini-cli": handle_gemini, "antigravity": handle_antigravity,
-            "opencode": handle_opencode}
+            "opencode": handle_opencode, "copilot": handle_copilot}
 
 
 def handle(tool: str, data: Mapping[str, Any], state: Path, home: Path) -> None:
@@ -376,6 +442,20 @@ export const SkillHallUsage = async ({{ directory }}) => ({{
 """
 
 
+def copilot_hooks(command: str) -> dict:
+    """Copilot's hook file (~/.copilot/hooks/skill-hall.json), camelCase events so the input keeps Copilot's own field
+    names. Every hook here runs after the fact (a postToolUse hook cannot block a call), with a short timeout."""
+    run = f"{command} usage hook copilot"
+    hook = {"type": "command", "bash": run, "timeoutSec": 5}
+    return {"version": 1, "hooks": {
+        "userPromptSubmitted": [hook],
+        "postToolUse": [{**hook, "matcher": "skill"}],
+        "postToolUseFailure": [hook],
+        "agentStop": [hook],
+        "sessionEnd": [hook],
+    }}
+
+
 def install_text(tool: str, program: list[Path | str], command: str, home: Path) -> str:
     if tool == "codex":
         return ("Add this to ~/.codex/hooks.json (merge the \"hooks\" key if you already have one):\n"
@@ -399,4 +479,10 @@ def install_text(tool: str, program: list[Path | str], command: str, home: Path)
         return ("Save this as ~/.config/opencode/plugins/skill-hall.js (or a project's .opencode/plugins/):\n"
                 + opencode_plugin(program, home)
                 + "Failed tool calls are not counted.")
+    if tool == "copilot":
+        return ("Save this as ~/.copilot/hooks/skill-hall.json (any *.json file in that folder is read; set "
+                "COPILOT_HOME and it is $COPILOT_HOME/hooks/):\n" + json.dumps(copilot_hooks(command), indent=2) + "\n"
+                "A start is recorded when the skill tool loads a skill, or when you type /name for a skill in one of "
+                "Copilot's skill folders. The hooks run in bash, so on Windows they need bash on PATH. Sessions "
+                "started before the file was saved run without it.")
     raise ValueError(tool)

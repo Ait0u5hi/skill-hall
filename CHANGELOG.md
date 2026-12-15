@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- GitHub Copilot is the seventh agent tool. The catalog reads the skills Copilot loads from
+  `~/.copilot/skills/` and `~/.agents/skills/`, at any depth, with a copy in `~/.copilot/skills/`
+  winning over a same-named one (both measured with Copilot CLI 1.0.121). `skill-hall usage install
+  copilot` prints a hook file for `~/.copilot/hooks/` that records the `skill` tool, a typed
+  `/name` for a skill, failed tool calls, and the turn and session ends. Plugin skills and folders
+  added with `copilot skill add` are not read yet.
 - The web view is the React page: `skill-hall ui` and `skill-hall site` serve it at `index.html`, and
   the earlier page and its files (`app.js` of plain modules, `dom.js`, the views' scripts,
   `style.css`, the icon files and `next.html`) are gone. The page's script and stylesheet are now
