@@ -1,0 +1,111 @@
+// Skills: one dense row per skill, verdict first (a registry list, not a card wall). Quick views across the top
+// (Hurts, No test, Problems, Unused) carry their counts; the source, tier and problem filters live in the address so
+// a link lands on the same list; the kit's table sorts and filters the rest.
+
+import { useMemo, useState } from "react";
+import { Boxes } from "lucide-react";
+import { DataTable, type Column } from "@/components/workbench/data-table";
+import { Picker } from "@/components/workbench/picker";
+import { cn } from "@/lib/utils";
+import { Page, ToolPicker } from "../app/frame";
+import { type Any, Chip, Finding, Link, M, Segments, Verdict, tokensText, useApp } from "../app/core";
+
+type Row = {
+  id: string; name: string; description: string; verdict: string; rank: number; runs: number; bodySize: number;
+  tools: string; problems: string; tiers: string; raw: Any; help: Any;
+};
+
+const QUICK: Array<[string, string]> = [["all", "All"], ["hurts", "Hurts"], ["untested", "No test"], ["problems", "Problems"], ["unused", "Unused"]];
+const RANK: Record<string, number> = { hurts: 0, noverdict: 1, none: 2, helps: 3, untested: 4 };
+
+export function SkillsView() {
+  const ctx = useApp();
+  const m = ctx.bundle.measures;
+  const query = { ...M.emptyQuery(), ...(ctx.route.query || {}) };
+  const [quick, setQuick] = useState("all");
+  const base = M.skillRows(ctx.idx, ctx.tool);
+  const filtered = M.filterRows(base, { ...query, q: "" });
+  const rows: Array<Row> = useMemo(() => filtered.map((r: Any) => {
+    const cell = m ? M.own(m.skills, r.name) || null : null;
+    const help = M.helpState(cell ? cell.with_without : null);
+    return {
+      id: r.name, name: r.name, description: r.description || "", verdict: help.word, rank: RANK[help.kind] ?? 5,
+      runs: cell && typeof cell.runs === "number" ? cell.runs : 0, bodySize: r.bodyTokens,
+      tools: r.tools.map((id: string) => M.toolName(ctx.idx, id)).join(", "), problems: r.findings.join(" "),
+      tiers: r.tiers.join(", "), raw: r, help,
+    };
+  }), [filtered, m, ctx.idx]);
+  const counts: Record<string, number> = {
+    all: rows.length, hurts: rows.filter((r) => r.help.kind === "hurts").length,
+    untested: rows.filter((r) => r.help.kind === "untested").length, problems: rows.filter((r) => r.raw.findings.length).length,
+    unused: m ? rows.filter((r) => r.runs === 0).length : 0,
+  };
+  const shown = rows.filter((r) => quick === "hurts" ? r.help.kind === "hurts" : quick === "untested" ? r.help.kind === "untested"
+    : quick === "problems" ? r.raw.findings.length > 0 : quick === "unused" ? r.runs === 0 : true)
+    .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  const set = (patch: Any) => ctx.go({ view: "skills", query: { ...query, ...patch, page: 1 } }, "replace");
+  const tools = (r: Row) => (
+    <span className="flex flex-wrap gap-1">
+      {ctx.catalog.agent_tools.map((t: Any) => (
+        <span key={t.id} title={`${t.name}${r.raw.tools.includes(t.id) ? " loads it" : " does not load it"}`}
+          className={cn("rounded px-1.5 py-0.5 font-mono text-[10px]", r.raw.tools.includes(t.id) ? "bg-foreground/85 text-background" : "border border-dashed border-border text-muted-foreground")}>
+          {t.name.split(" ")[0]}
+        </span>
+      ))}
+    </span>
+  );
+  const columns: Column<Row>[] = [
+    { key: "name", label: "Skill", sort: true, render: (r) => (
+      <div className="min-w-0 max-w-[34rem] whitespace-normal" data-skill={r.name}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to={{ view: "skill", name: r.name }} className="font-semibold hover:underline">{r.name}</Link>
+          {r.raw.findings.map((k: string) => <Finding key={k} kind={k} />)}
+          {r.raw.tiers.map((t: string) => <Chip key={t}>{t}</Chip>)}
+        </div>
+        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{r.description || "No description."}</p>
+      </div>
+    ) },
+    { key: "rank", label: "Does it help", sort: true, render: (r) => <Verdict kind={r.help.kind} word={r.help.word} /> },
+    { key: "runs", label: m ? `Runs, ${m.days} d` : "Runs", sort: true, align: "right", mono: true, wide: true, render: (r) => (m ? String(r.runs) : "-") },
+    { key: "tools", label: "Agent tools", wide: true, render: tools },
+    { key: "bodySize", label: "Body", sort: true, align: "right", mono: true, wide: true, render: (r) => `~${tokensText(r.bodySize)}` },
+  ];
+  const sources = ctx.idx.catalog.sources;
+  const tiers = M.tiersOf(base);
+  return (
+    <Page title="Skills" crumbs={["skill-hall", "skills"]} actions={<ToolPicker />}
+      lede={ctx.tool ? `Skills ${M.toolName(ctx.idx, ctx.tool)} loads, the ones that hurt first.`
+        : "Every skill on this machine, the ones that hurt first. Pick an agent tool to see only what it loads."}>
+      {m && !Object.values(m.skills || {}).some((r: Any) => r && (r.runs > 0 || r.with_without)) && (
+        <p data-state="unmeasured" className="rounded-xl bg-info-bg px-4 py-3 text-sm text-info">
+          <strong>No skill has a recorded run or a test yet.</strong> Runs appear once the usage hook is on
+          (<code className="sh-code">skill-hall usage install claude-code</code>); which skills help shows after a with/without
+          test: <Link to={{ view: "setup" }}>set one up</Link>.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Segments name="skills.view" label="Show" value={quick} onChange={setQuick}
+          options={QUICK.filter(([k]) => k !== "unused" || m).map(([k, w]) => [k, <>{w} <span className={cn("font-mono text-[11px]", k === "hurts" && counts.hurts > 0 && "text-hurts")}>{counts[k]}</span></>])} />
+        <div className="flex flex-wrap gap-2" role="search" aria-label="Filter the skills">
+          {sources.length > 1 && <Picker name="skills.source" label={<span>Source</span>} variant="chip" value={String(query.source || "")} onChange={(v) => set({ source: v })}
+            options={[{ value: "", label: "All sources" }, ...sources.map((s: Any) => ({ value: String(s.index), label: `${s.index}. ${s.path}` }))]} />}
+          {tiers.length > 0 && <Picker name="skills.tier" label={<span>Tier</span>} variant="chip" value={query.tier || ""} onChange={(v) => set({ tier: v })}
+            options={[{ value: "", label: "All tiers" }, ...tiers.map((t: string) => ({ value: t, label: t }))]} />}
+          <Picker name="skills.problem" label={<span>Problem</span>} variant="chip" value={query.finding || ""} onChange={(v) => set({ finding: v })}
+            options={[{ value: "", label: "Any" }, { value: "DUPLICATE", label: "Duplicate" }, { value: "FORK", label: "Fork" },
+              { value: "PARSE", label: "Parse error" }, { value: "none", label: "No problem" }]} />
+        </div>
+      </div>
+      {base.length === 0 ? (
+        <div className="sh-card p-10 text-center" data-state="no-match">
+          <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
+          <p className="mt-2 font-display font-bold">No skill here</p>
+          <p className="text-sm text-muted-foreground">Try another agent tool with the switch at the top.</p>
+        </div>
+      ) : (
+        <DataTable name="skills" title={`${shown.length} ${shown.length === 1 ? "skill" : "skills"}`} rows={shown} columns={columns}
+          filterOn={["name", "description", "tools", "tiers"]} onOpen={(r) => ctx.go({ view: "skill", name: r.name })} />
+      )}
+    </Page>
+  );
+}
