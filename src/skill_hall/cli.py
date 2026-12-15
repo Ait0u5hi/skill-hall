@@ -31,8 +31,8 @@ from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, MIN_PRO
     write_record
 from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
     write_check
-from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, load_proposers, propose, \
-    proposers_file, resolve_proposer, skill_name
+from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, improve_view, load_proposers, \
+    propose, proposers_file, resolve_proposer, skill_name
 from .library import LibraryError, init_library, run_check
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
@@ -634,9 +634,14 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
     settings = None if published else settings_view(
         cfg, home, served_host=host, served_port=server.port,
         password_set=read_password(password_file(cfg.path)) is not None)
+    improve = None if published else improve_view(state_dir(os.environ, home), cfg.path)
+    if improve is not None:
+        improve["state"] = HomeScrubber(home).path(state_dir(os.environ, home))
+        if improve["proposers_error"]:
+            improve["proposers_error"] = HomeScrubber(home).text(improve["proposers_error"])
     out = run / ("export" if n == 0 else f"export-{n}")
     manifest = write_bundle(catalog, cfg, home, out, publish=published, measures=measures, signin=True,
-                            settings=settings)
+                            settings=settings, improve=improve)
     before = server.bundle_dir
     server.load(out, manifest)
     if before is not None and before != out and before.parent == run:

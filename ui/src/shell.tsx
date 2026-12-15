@@ -19,13 +19,14 @@ export const NAV: Array<[string, string]> = [["overview", "Cockpit"], ["skills",
   ["scorecard", "Scorecard"], ["tools", "Agent tools"], ["sources", "Sources"]];
 // The sidebar's views, in order: Trends stands for the Scorecard and Trends pair (one section, two tabs).
 export const SIDE: Array<[string, string]> = [["overview", "Cockpit"], ["skills", "Skills"], ["evals", "Evals"],
-  ["trends", "Trends"], ["tools", "Agent tools"], ["sources", "Sources"], ["settings", "Settings"]];
-const SIDE_OF: Record<string, string> = { scorecard: "trends", trends: "trends" };
+  ["trends", "Trends"], ["improve", "Improve"], ["tools", "Agent tools"], ["sources", "Sources"], ["settings", "Settings"]];
+// By view: Improve shares the Evals section in the top bar and the tab bar, and has its own place in the sidebar.
+const SIDE_OF: Record<string, string> = { scorecard: "trends", trends: "trends", improve: "improve" };
 const TABS = ["overview", "skills", "evals", "scorecard"]; // the phone's tab bar; the rest sit under More
 const IN_MORE = ["tools", "sources", "settings"];
 export const NAV_OF: Record<string, string> = { overview: "overview", skills: "skills", skill: "skills", diff: "skills",
   scorecard: "scorecard", trends: "scorecard", tools: "tools", sources: "sources", evals: "evals", result: "evals",
-  setup: "evals", settings: "settings" };
+  setup: "evals", settings: "settings", improve: "evals" };
 export const THEMES: Array<[string, string]> = [["", "System"], ["light", "Light"], ["dark", "Dark"]];
 const TRUST = "Runs on this machine; nothing is uploaded.";
 const READ_ONLY = "Read-only: the page never runs a command or changes a file.";
@@ -195,8 +196,8 @@ function ToolPicker(props: { catalog: Catalog; idx: Index; bundle: Bundle; tool:
 }
 
 // The sidebar: shown from 601 px up (next.css), hidden on a phone, where the tab bar and More do its job.
-function Sidebar(props: { catalog: Catalog; section: string; scanned: string; exact: string; attention: Route }) {
-  const current = SIDE_OF[props.section] || props.section;
+function Sidebar(props: { catalog: Catalog; section: string; view: string; scanned: string; exact: string; attention: Route }) {
+  const current = SIDE_OF[props.view] || props.section;
   return (
     <aside id="side" className="side" aria-label="Sidebar">
       <span className="brand">skill-hall</span>
@@ -253,7 +254,7 @@ export function Shell(props: { catalog: Catalog; bundle: Bundle; idx: Index; rou
             aria-haspopup="dialog" aria-label="Theme" title={`Theme: ${theme || "system"}`} />
         </div>
       </div>
-      <Sidebar catalog={catalog} section={section} scanned={scanned} exact={exactTime(catalog.generated_at)}
+      <Sidebar catalog={catalog} section={section} view={route.view} scanned={scanned} exact={exactTime(catalog.generated_at)}
         attention={attention} />
       <Pop id="trust-pop" label="Local, read-only">
         <p>{TRUST} {READ_ONLY}</p>

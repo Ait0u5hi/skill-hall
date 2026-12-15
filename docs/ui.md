@@ -247,11 +247,17 @@ on the page. `GET /api/machines` lists the machines for a signed-in browser.
 - **Trends**: runs per week by what we know about each skill, win rates, rising and fading skills,
   a heat map, and how runs ended. A model switch splits the runs by the model each used, read
   from Claude Code's cost events (`skill-hall collect`): a run takes the model of the API request
-  in its own session nearest its start, preferring a request tied to the same skill. The other
-  agent tools' hooks do not say which model ran, so their runs, and Claude Code's without
+  in its own session nearest its start, preferring a request tied to the same skill. skill-hall's
+  hooks for the other agent tools record no model, so their runs, and Claude Code's without
   `collect`, appear only under All models; the page says how many and from which tool. How runs
   ended and the win rates count every model. The model is kept in the address
   (`#/trends?model=NAME`).
+- **Improve**: the proposers (file, skillopt and command, then any named in `proposers.yaml`, by
+  name only: their command lines stay on this machine) with the command that runs each, and the
+  proposals kept under the state folder, newest first. Each proposal says what the newest
+  new-version eval of exactly its candidate decided: accepted (against the version it was made
+  from), not accepted, or not evaluated, with the next command (the eval, or `improve apply`). A
+  proposer's own claim is shown as a claim, never as a verdict. A published site leaves it out.
 - The **agent tool** switch at the top narrows every view to one agent tool. The browser remembers
   it, and the theme (system, light or dark).
 

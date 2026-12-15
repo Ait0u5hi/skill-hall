@@ -801,6 +801,12 @@ test("one model's trends replace the run series; runs with no model are counted 
   assert.deepEqual(m.modelGaps({}), { known: 0, unknown: 0, tools: [] });
 });
 
+test("the improve route takes nothing after it", () => {
+  assert.deepEqual(m.parseRoute("#/improve"), { view: "improve" });
+  assert.equal(m.formatRoute({ view: "improve" }), "#/improve");
+  assert.equal(m.parseRoute("#/improve/x").view, "notfound");
+});
+
 test("the trends route keeps only an offered range", () => {
   assert.deepEqual(m.parseRoute("#/trends"), { view: "trends", weeks: 12 });
   assert.deepEqual(m.parseRoute("#/trends?weeks=4"), { view: "trends", weeks: 4 });

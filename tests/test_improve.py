@@ -299,6 +299,52 @@ class ImproveTests(unittest.TestCase):
         self.assertEqual((self.skill / "evals" / "demo.eval.yaml").read_text(), "expect: the expected answer\n")
         self.assertEqual(sorted(p.name for p in self.skill.parent.iterdir()), ["demo-skill"])
 
+    # ------------------------------------------------------------------------------------------------ the web view
+
+    def view(self) -> dict:
+        config = self.tmp / "config" / "skill-hall" / "config.yaml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        (config.parent / "proposers.yaml").write_text(
+            f"proposers:\n  my-loop: {{command: [python3, {self.home}/loop.py, --skill, '{{skill_dir}}']}}\n")
+        return improve.improve_view(self.state / "skill-hall", config)
+
+    def test_the_view_lists_proposers_by_name_and_never_their_commands(self):
+        view = self.view()
+        self.assertEqual([p["name"] for p in view["proposers"]], ["file", "skillopt", "command", "my-loop"])
+        self.assertEqual(view["proposers"][-1], {"name": "my-loop", "kind": "command", "builtin": False,
+                                                 "about": "named in proposers.yaml"})
+        self.assertNotIn("loop.py", json.dumps(view))
+        self.assertEqual((view["proposals"], view["proposals_total"], view["proposers_error"]), ([], 0, None))
+
+    def test_a_broken_proposers_file_is_said_and_the_built_in_ones_stay(self):
+        config = self.tmp / "config" / "skill-hall" / "config.yaml"
+        config.parent.mkdir(parents=True)
+        (config.parent / "proposers.yaml").write_text("proposers:\n  skillopt: {command: [x]}\n")
+        view = improve.improve_view(self.state / "skill-hall", config)
+        self.assertEqual([p["name"] for p in view["proposers"]], ["file", "skillopt", "command"])
+        self.assertIn("proposer name", view["proposers_error"])
+
+    def test_each_proposal_takes_the_decision_of_the_eval_of_exactly_its_candidate(self):
+        cand = self.make_candidate()
+        (proposal,) = self.view()["proposals"]
+        self.assertEqual(proposal["status"], "not-evaluated")
+        self.assertEqual(proposal["skill"], "demo-skill")
+        self.assertEqual(proposal["proposer"], {"name": "file", "kind": "file"})
+        self.assertRegex(proposal["id"], r"^demo-skill/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$")
+        self.assertIsNone(proposal["judged"])
+        self.record(cand, decision="reject: worse than the version in use")
+        self.assertEqual(self.view()["proposals"][0]["status"], "not-accepted")
+        self.record(cand, current="0" * 64)
+        self.assertEqual(self.view()["proposals"][0]["status"], "not-accepted",
+                         "an accept against another version in use does not count")
+        self.record(cand)
+        (proposal,) = self.view()["proposals"]
+        self.assertEqual(proposal["status"], "accepted")
+        self.assertEqual(proposal["judged"], {"id": "2026-12-14T00-00-00Z", "decision": "accept"})
+        self.record(cand, folder="f" * 64)
+        self.assertEqual(self.view()["proposals"][0]["status"], "not-evaluated",
+                         "a record of another candidate says nothing about this one")
+
 
 class ProposersFileTests(unittest.TestCase):
     def setUp(self) -> None:

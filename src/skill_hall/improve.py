@@ -368,3 +368,87 @@ def apply(candidate: Path, skill_dir: Path, eval_dir: Path) -> Path:
             os.rename(old, skill_dir)
             raise
     return found
+
+
+# ------------------------------------------------------------------------------------------------- the web view
+
+PROPOSALS_SHOWN = 200
+BUILTIN_ABOUT = {
+    "file": "a candidate made elsewhere: --candidate PATH",
+    "skillopt": "SkillOpt's skillopt-sleep run, on a scratch copy",
+    "command": "any program: --command 'PROGRAM ARGS...'",
+}
+
+
+def _eval_of(eval_dir: Path, skill: str, candidate_folder_sha: str | None) -> dict | None:
+    """The newest new-version record that judged exactly this candidate folder: its id (the file name) and decision."""
+    folder = eval_dir / re.sub(r"[^A-Za-z0-9._-]", "_", skill)[:128]
+    if not candidate_folder_sha or not folder.is_dir():
+        return None
+    for path in sorted(folder.glob("*.json"), reverse=True):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or rec.get("kind") != "new-version" or rec.get("skill") != skill:
+            continue
+        versions = rec.get("versions") if isinstance(rec.get("versions"), dict) else {}
+        if versions.get("candidate_folder_sha256") != candidate_folder_sha:
+            continue
+        result = rec.get("result") if isinstance(rec.get("result"), dict) else {}
+        decision = result.get("decision")
+        return {"id": path.stem, "decision": decision if isinstance(decision, str) else None,
+                "against_sha256": versions.get("current_sha256") if isinstance(versions.get("current_sha256"), str)
+                else None}
+    return None
+
+
+def improve_view(state: Path, config_file: Path) -> dict:
+    """What the local view's Improve page shows: the proposers (built in, and those named in proposers.yaml, by name
+    only: their command lines stay on this machine) and the proposals kept under the state folder, newest first, each
+    with the decision of the newest new-version eval of exactly its candidate. A proposer's own claim is not shown as a
+    result: only an eval accepts. The local view only."""
+    proposers = [{"name": n, "kind": n, "builtin": True, "about": BUILTIN_ABOUT[n]} for n in BUILTIN]
+    problem = None
+    try:
+        named = load_proposers(proposers_file(config_file))
+    except ImproveError as exc:
+        named, problem = {}, str(exc)
+    proposers += [{"name": n, "kind": "command", "builtin": False, "about": "named in proposers.yaml"}
+                  for n in sorted(named)]
+    found = []
+    root = state / "improve"
+    for path in sorted(root.glob("*/*/proposal.json")) if root.is_dir() else []:
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or rec.get("schema") != SCHEMA or not isinstance(rec.get("skill"), str):
+            continue
+        versions = rec.get("versions") if isinstance(rec.get("versions"), dict) else {}
+        proposer = rec.get("proposer") if isinstance(rec.get("proposer"), dict) else {}
+        made_from = versions.get("current_sha256") if isinstance(versions.get("current_sha256"), str) else None
+        judged = _eval_of(eval_dir_of(state), rec["skill"], versions.get("candidate_folder_sha256"))
+        if judged is None:
+            status = "not-evaluated"
+        elif judged["decision"] == "accept" and judged["against_sha256"] == made_from:
+            status = "accepted"
+        else:
+            status = "not-accepted"
+        found.append({
+            "id": f"{path.parent.parent.name}/{path.parent.name}",
+            "skill": rec["skill"],
+            "generated_at": rec.get("generated_at") if isinstance(rec.get("generated_at"), str) else None,
+            "proposer": {"name": proposer.get("name") if isinstance(proposer.get("name"), str) else None,
+                         "kind": proposer.get("kind") if isinstance(proposer.get("kind"), str) else None},
+            "claimed": bool(rec.get("proposer_claim")),
+            "status": status,
+            "judged": judged and {"id": judged["id"], "decision": judged["decision"]},
+        })
+    found.sort(key=lambda p: (p["generated_at"] or "", p["id"]), reverse=True)
+    return {"proposers": proposers, "proposers_error": problem, "proposals": found[:PROPOSALS_SHOWN],
+            "proposals_total": len(found)}
+
+
+def eval_dir_of(state: Path) -> Path:
+    return state / "eval"

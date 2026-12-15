@@ -81,9 +81,19 @@ export function copyButton(source, label = "Copy command") {
 
 // ---------- The list ----------
 
+// Evals and Improve share one place in the navigation; this strip moves between them.
+export function evalTabs(current) {
+  return el("nav", { class: "subnav", "aria-label": "Evals views" },
+    [["evals", "Results"], ["improve", "Improve"]].map(([view, label]) => {
+      const link = hashLink({ view }, label);
+      if (view === current) setAttr(link, "aria-current", "page");
+      return link;
+    }));
+}
+
 export function evalsView(ctx) {
   const records = evalRecords(ctx.bundle);
-  const node = el("div", {}, heading("Evals"));
+  const node = el("div", {}, heading("Evals"), evalTabs("evals"));
   if (!records) {
     node.append(el("p", {}, NO_RECORDS));
     return { title: "Evals", node };
