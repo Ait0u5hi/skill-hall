@@ -7,8 +7,8 @@ import { append, el, hashLink, setAttr } from "./dom.js";
 import { copyButton, intervalTrack, verdictChip, when as whenEl } from "./evals.js";
 import {
   HEAT_STEPS, TREND_DEFAULT, TREND_KINDS, TREND_RANGES, changePct, columnUnits, countOf, durationText, heatLevel,
-  helpNumbers, helpState, own, pctText, risingFading, runsBefore, runsByVerdict, skillTrendRows, toolName,
-  trendNames, verdictKind, weekLabel,
+  helpNumbers, helpState, modelGaps, own, pctText, risingFading, runsBefore, runsByVerdict, skillTrendRows, toolName,
+  trendNames, trendsForModel, verdictKind, weekLabel,
 } from "./model.js";
 
 const UNITS = 40; // steps in a column's height (style.css: .fx-1 to .fx-40)
@@ -64,10 +64,39 @@ export function scoreTabs(current) {
 function rangePicker(ctx, weeks) {
   return el("div", { class: "filter-group", role: "group", "aria-label": "Time range" },
     TREND_RANGES.map(([n, word]) => {
-      const link = hashLink({ view: "trends", weeks: n }, word);
+      const link = hashLink({ view: "trends", weeks: n, model: ctx.route.model }, word);
       if (n === weeks) setAttr(link, "aria-current", "true");
       return link;
     }));
+}
+
+// The model picker: all models, then each model a run's cost events name, most runs first. Runs whose session has no
+// cost event with a model cannot be placed; the note says how many and from which agent tools.
+const NO_MODEL = "Only Claude Code reports the model, in the cost events skill-hall collect receives";
+
+function modelPicker(ctx, t, weeks, picked) {
+  const by = (t.models || {}).by_model || {};
+  const gaps = modelGaps(t);
+  const all = hashLink({ view: "trends", weeks }, "All models");
+  if (!picked) setAttr(all, "aria-current", "true");
+  const group = el("div", { class: "filter-group", role: "group", "aria-label": "Model" }, all,
+    Object.entries(by).map(([model, v]) => {
+      const link = hashLink({ view: "trends", weeks, model }, `${model} (${v.total})`);
+      if (model === picked) setAttr(link, "aria-current", "true");
+      return link;
+    }));
+  const where = (id) => (id === "claude-code" ? "Claude Code without skill-hall collect" : toolName(ctx.idx, id));
+  let note;
+  if (gaps.known === 0) {
+    note = `No run has a model yet. ${NO_MODEL}; other agent tools' hooks do not say which model ran.`;
+  } else if (gaps.unknown > 0) {
+    note = `${countOf(gaps.unknown, "run")} of ${gaps.known + gaps.unknown} have no model and are counted only under `
+      + `All models: ${gaps.tools.map(([id, k]) => `${where(id)} ${k}`).join(", ")}. ${NO_MODEL}.`;
+  } else {
+    note = "Every run has a model, taken from the API request in its session nearest its start.";
+  }
+  return el("div", { class: "model-pick", data: { models: String(Object.keys(by).length) } }, group,
+    el("p", { class: "note", data: { note: "model" } }, note));
 }
 
 function emptyState(ctx) {
@@ -219,11 +248,12 @@ function risingCard(ctx, rows) {
 
 // ---------- How runs ended: wall time and failed tool calls (skill-end events) ----------
 
-function endsCard(ctx, t, names, n) {
+function endsCard(ctx, t, names, n, picked = null) {
   const e = t.ends;
   const ended = e.ended.slice(-n).reduce((a, v) => a + v, 0);
   const card = el("section", { class: ["card", "trend", "wide"], "aria-labelledby": "t-ends", data: { chart: "ends" } },
-    el("p", { class: "note" }, "How runs ended: wall time from the skill's start to the end of its turn, and failed tool calls"));
+    el("p", { class: "note" }, "How runs ended: wall time from the skill's start to the end of its turn, and failed tool calls",
+      picked ? ". This card counts every model." : ""));
   if (!ended) {
     const command = el("pre", { class: "command", "aria-label": "The command that prints the hooks" }, INSTALL);
     card.append(el("h2", { id: "t-ends" }, "No run has an end recorded yet"),
@@ -285,8 +315,11 @@ function endsCard(ctx, t, names, n) {
 export function trendsView(ctx) {
   const m = ctx.bundle.measures;
   if (!m || !m.trends) return { title: "Trends", node: el("div", {}, heading("Trends"), scoreTabs("trends"), el("p", {}, NO_MEASURES)) };
-  const t = m.trends;
-  const n = Math.min(ctx.route.weeks || TREND_DEFAULT, t.weeks.length);
+  const all = m.trends;
+  const n = Math.min(ctx.route.weeks || TREND_DEFAULT, all.weeks.length);
+  const picked = ctx.route.model && trendsForModel(all, ctx.route.model) ? ctx.route.model : null;
+  // Runs, rising and fading and the heat map follow the picked model; how runs ended and win rates do not.
+  const t = picked ? trendsForModel(all, picked) : all;
   const names = trendNames(ctx.idx, ctx.tool);
   const rows = skillTrendRows(t, names, n);
   const node = el("div", { class: "trends" },
@@ -295,7 +328,11 @@ export function trendsView(ctx) {
     el("div", { class: "trend-bar" }, rangePicker(ctx, n),
       el("p", { class: "note" }, ctx.tool ? `Skills ${toolName(ctx.idx, ctx.tool)} loads. ` : "",
         "Usage from the agent tool's hook, run time and failures from its end hooks, verdicts from with/without tests. Made ",
-        whenEl(m.generated_at), ".")));
+        whenEl(m.generated_at), ".")),
+    modelPicker(ctx, all, n, picked),
+    ctx.route.model && !picked
+      ? el("p", { class: "note", data: { note: "model-missing" } }, `No run of ${ctx.route.model} is recorded; showing all models.`)
+      : null);
   const anyRuns = Object.values(t.runs || {}).some((runs) => runs.some((v) => v > 0));
   if (!anyRuns) {
     node.append(emptyState(ctx), el("div", { class: "trend-grid" }, winRateCard(ctx, names)));
@@ -304,6 +341,6 @@ export function trendsView(ctx) {
   node.append(runsCard(ctx, t, names, n),
     el("div", { class: "trend-grid" }, winRateCard(ctx, names), risingCard(ctx, rows)),
     heatCard(t, rows, n),
-    endsCard(ctx, t, names, n));
+    endsCard(ctx, all, names, n, picked));
   return { title: "Trends", node };
 }

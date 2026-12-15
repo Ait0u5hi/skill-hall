@@ -713,6 +713,13 @@ def eval_home(h) -> str:
     usage = h.home / ".local" / "state" / "skill-hall" / "usage"
     usage.mkdir(parents=True)
     (usage / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    # Cost events (skill-hall collect) name the model for three of the seven runs; the rest have none.
+    costs = [{"schema": "skill-cost/0", "ts": e["ts"], "skill": RESULT_SKILL, "tool": "claude-code",
+              "model": "agent-model", "outcome": "ok", "session": e["session"]}
+             for e in events if e["schema"] == "skill-use/0" and e["session"] in ("s1", "s3", "s9")]
+    cost = h.home / ".local" / "state" / "skill-hall" / "cost"
+    cost.mkdir(parents=True)
+    (cost / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in costs), encoding="utf-8")
     return "tidy-1"
 
 
@@ -757,6 +764,19 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         r.check(re.search(r"\d+ (attempt|prompt)s?\b", text) is not None and "1 attempts" not in text
                 and " - win" not in text, f"{label}: counts meet their nouns", text[:300])
         r.check(not stray_words(w), f"{label}: the result prints no empty part", str(stray_words(w)))
+        w.go(base + "#/trends")
+        picker = p.locator('.model-pick [role="group"] a')
+        names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]
+        r.check(names == ["All models", "agent-model (3)"], f"{label}: Trends offers each recorded model", str(names))
+        note = (p.locator('[data-note="model"]').text_content() or "").strip()
+        r.check(note.startswith("4 runs of 7 have no model") and "Claude Code without skill-hall collect 4" in note,
+                f"{label}: Trends says how many runs have no model, and from where", note)
+        picker.nth(1).click()
+        p.wait_for_function("() => location.hash === '#/trends?model=agent-model'")
+        runs = (p.locator('[data-chart="runs"] .stats dd').first.text_content() or "").strip()
+        r.check(runs == "3", f"{label}: picking a model counts only its runs", runs)
+        r.check("counts every model" in (p.locator('[data-chart="ends"]').text_content() or ""),
+                f"{label}: the ends card says it is not split by model")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
     finally:
         w.close()

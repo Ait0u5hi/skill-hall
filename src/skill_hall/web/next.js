@@ -804,9 +804,9 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 		}
 		return null;
 	}
-	var S = Object.assign, ae = Symbol.for("react.element"), oe = Symbol.for("react.transitional.element"), se = Symbol.for("react.portal"), ce = Symbol.for("react.fragment"), le = Symbol.for("react.strict_mode"), ue = Symbol.for("react.profiler"), de = Symbol.for("react.consumer"), C = Symbol.for("react.context"), fe = Symbol.for("react.forward_ref"), pe = Symbol.for("react.suspense"), me = Symbol.for("react.suspense_list"), he = Symbol.for("react.memo"), ge = Symbol.for("react.lazy"), _e = Symbol.for("react.activity"), ve = Symbol.for("react.legacy_hidden"), ye = Symbol.for("react.memo_cache_sentinel"), be = Symbol.for("react.view_transition"), w = Symbol.for("react.recoverable"), xe = Symbol.iterator;
+	var S = Object.assign, ae = Symbol.for("react.element"), oe = Symbol.for("react.transitional.element"), se = Symbol.for("react.portal"), ce = Symbol.for("react.fragment"), le = Symbol.for("react.strict_mode"), ue = Symbol.for("react.profiler"), de = Symbol.for("react.consumer"), C = Symbol.for("react.context"), fe = Symbol.for("react.forward_ref"), pe = Symbol.for("react.suspense"), me = Symbol.for("react.suspense_list"), he = Symbol.for("react.memo"), ge = Symbol.for("react.lazy"), _e = Symbol.for("react.activity"), ve = Symbol.for("react.legacy_hidden"), ye = Symbol.for("react.memo_cache_sentinel"), be = Symbol.for("react.view_transition"), xe = Symbol.for("react.recoverable"), w = Symbol.iterator;
 	function Se(e) {
-		return typeof e != "object" || !e ? null : (e = xe && e[xe] || e["@@iterator"], typeof e == "function" ? e : null);
+		return typeof e != "object" || !e ? null : (e = w && e[w] || e["@@iterator"], typeof e == "function" ? e : null);
 	}
 	var Ce = Symbol.for("react.client.reference");
 	function we(e) {
@@ -3081,7 +3081,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 	function ms(e) {
 		if (typeof e == "object" && e) {
 			if (typeof e.then == "function") return ps(e);
-			if (e.$$typeof === w) return;
+			if (e.$$typeof === xe) return;
 			if (e.$$typeof === C) return Na(e);
 		}
 		throw Error(s(438, String(e)));
@@ -9119,11 +9119,11 @@ function se(e) {
 	if (a === "sources" && o.length === 0) return { view: "sources" };
 	if (a === "scorecard" && o.length === 0) return { view: "scorecard" };
 	if (a === "trends" && o.length === 0) {
-		let e = Number.parseInt(new URLSearchParams(n).get("weeks") || "", 10);
-		return {
+		let e = new URLSearchParams(n), t = Number.parseInt(e.get("weeks") || "", 10), r = e.get("model"), i = {
 			view: "trends",
-			weeks: ye.some(([t]) => t === e) ? e : 12
+			weeks: ye.some(([e]) => e === t) ? t : 12
 		};
+		return r !== null && be.test(r) && (i.model = r), i;
 	}
 	if (a === "evals" && o.length === 0) {
 		let e = new URLSearchParams(n).get("show") || "all";
@@ -9166,7 +9166,12 @@ function ce(e) {
 		case "tools": return "#/tools";
 		case "sources": return "#/sources";
 		case "scorecard": return "#/scorecard";
-		case "trends": return e.weeks && e.weeks !== 12 && ye.some(([t]) => t === e.weeks) ? `#/trends?weeks=${e.weeks}` : "#/trends";
+		case "trends": {
+			let t = new URLSearchParams();
+			e.weeks && e.weeks !== 12 && ye.some(([t]) => t === e.weeks) && t.set("weeks", String(e.weeks)), typeof e.model == "string" && be.test(e.model) && t.set("model", e.model);
+			let n = t.toString();
+			return n ? `#/trends?${n}` : "#/trends";
+		}
 		case "evals": return e.show && e.show !== "all" && ge.has(e.show) ? `#/evals?show=${e.show}` : "#/evals";
 		case "settings": return e.section && e.section !== ve[0][0] ? `#/settings/${t(e.section)}` : "#/settings";
 		case "setup": {
@@ -9242,7 +9247,7 @@ var ve = [
 	[4, "4 weeks"],
 	[12, "12 weeks"],
 	[26, "26 weeks"]
-], be = e(((e) => {
+], be = /^[A-Za-z0-9.\-_:@/[\]]{1,100}$/, xe = e(((e) => {
 	var t = Symbol.for("react.transitional.element"), n = Symbol.for("react.fragment");
 	function r(e, n, r) {
 		var i = null;
@@ -9258,15 +9263,15 @@ var ve = [
 	}
 	e.Fragment = n, e.jsx = r, e.jsxs = r;
 })), w = e(((e, t) => {
-	t.exports = be();
-}))(), xe = [
+	t.exports = xe();
+}))(), Se = [
 	["overview", "Cockpit"],
 	["skills", "Skills"],
 	["evals", "Evals"],
 	["scorecard", "Scorecard"],
 	["tools", "Agent tools"],
 	["sources", "Sources"]
-], Se = [
+], Ce = [
 	["overview", "Cockpit"],
 	["skills", "Skills"],
 	["evals", "Evals"],
@@ -9274,19 +9279,19 @@ var ve = [
 	["tools", "Agent tools"],
 	["sources", "Sources"],
 	["settings", "Settings"]
-], Ce = {
+], we = {
 	scorecard: "trends",
 	trends: "trends"
-}, we = [
+}, Te = [
 	"overview",
 	"skills",
 	"evals",
 	"scorecard"
-], Te = [
+], T = [
 	"tools",
 	"sources",
 	"settings"
-], T = {
+], E = {
 	overview: "overview",
 	skills: "skills",
 	skill: "skills",
@@ -9299,19 +9304,19 @@ var ve = [
 	result: "evals",
 	setup: "evals",
 	settings: "settings"
-}, E = [
+}, Ee = [
 	["", "System"],
 	["light", "Light"],
 	["dark", "Dark"]
-], Ee = "Runs on this machine; nothing is uploaded.", De = "Read-only: the page never runs a command or changes a file.";
-function Oe(e) {
+], De = "Runs on this machine; nothing is uploaded.", Oe = "Read-only: the page never runs a command or changes a file.";
+function ke(e) {
 	let t = ce(e);
 	if (typeof t != "string" || !t.startsWith("#/")) throw Error("not a route of this page");
 	return t;
 }
-function ke(e) {
+function D(e) {
 	return (0, w.jsx)("a", {
-		href: Oe(e.route),
+		href: ke(e.route),
 		className: e.className,
 		title: e.title,
 		"aria-label": e.label,
@@ -9320,18 +9325,18 @@ function ke(e) {
 		children: e.children
 	});
 }
-function D(e) {
+function O(e) {
 	let t = document.getElementById(e);
 	return t && t.hasAttribute("popover") ? t : null;
 }
-function O(e) {
-	let t = D("more-pop"), n = D(e);
+function Ae(e) {
+	let t = O("more-pop"), n = O(e);
 	t && t.matches(":popover-open") && t.hidePopover(), n && !n.matches(":popover-open") && n.showPopover();
 }
-function Ae() {
+function je() {
 	for (let e of document.querySelectorAll(".top .pop")) e.matches(":popover-open") && e.hidePopover();
 }
-function je(e) {
+function Me(e) {
 	return (0, w.jsxs)("div", {
 		id: e.id,
 		className: ["pop", e.className].filter(Boolean).join(" "),
@@ -9344,14 +9349,14 @@ function je(e) {
 		}), e.children]
 	});
 }
-function Me(e) {
+function Ne(e) {
 	let t = Date.parse(String(e || ""));
 	return Number.isFinite(t) ? `${new Date(t).toLocaleString(void 0, {
 		dateStyle: "medium",
 		timeStyle: "short"
 	})} (${C(e)})` : String(e || "");
 }
-function Ne({ summary: e, route: t, marked: n = !0 }) {
+function Pe({ summary: e, route: t, marked: n = !0 }) {
 	let r = e.skills === 0 ? "none" : e.check === "pass" ? "pass" : "fail", i = (0, w.jsx)("span", {
 		className: `badge check-${r}`,
 		"data-check": n ? e.skills === 0 ? "none" : e.check : void 0,
@@ -9360,14 +9365,14 @@ function Ne({ summary: e, route: t, marked: n = !0 }) {
 	return r !== "fail" || !t ? (0, w.jsx)("span", {
 		className: "check",
 		children: i
-	}) : (0, w.jsx)(ke, {
+	}) : (0, w.jsx)(D, {
 		route: t,
 		className: "check",
 		title: "Open Needs attention",
 		children: i
 	});
 }
-function Pe(e) {
+function Fe(e) {
 	let [t, n] = (0, l.useState)({
 		line: "checking...",
 		signedIn: !1
@@ -9396,7 +9401,7 @@ function Pe(e) {
 		};
 	}, [e]), t;
 }
-function Fe({ from: e, label: t = "Copy" }) {
+function Ie({ from: e, label: t = "Copy" }) {
 	let [n, r] = (0, l.useState)(t), [i, a] = (0, l.useState)(""), [o, s] = (0, l.useState)("");
 	(0, l.useEffect)(() => {
 		if (n === t) return;
@@ -9440,7 +9445,7 @@ function Fe({ from: e, label: t = "Copy" }) {
 		]
 	});
 }
-function Ie() {
+function Le() {
 	let [e, t] = (0, l.useState)(!1);
 	return (0, w.jsx)("button", {
 		type: "button",
@@ -9452,7 +9457,7 @@ function Ie() {
 		children: "Sign out"
 	});
 }
-function Le(e) {
+function Re(e) {
 	let { catalog: t, idx: n, bundle: r, tool: i } = e, a = (e, t, n) => (0, w.jsxs)("option", {
 		value: e,
 		children: [
@@ -9490,8 +9495,8 @@ function Le(e) {
 		]
 	});
 }
-function Re(e) {
-	let t = Ce[e.section] || e.section;
+function ze(e) {
+	let t = we[e.section] || e.section;
 	return (0, w.jsxs)("aside", {
 		id: "side",
 		className: "side",
@@ -9506,7 +9511,7 @@ function Re(e) {
 				className: "side-nav",
 				children: (0, w.jsx)("ul", {
 					className: "side-list",
-					children: Se.map(([e, n]) => (0, w.jsx)("li", { children: (0, w.jsx)(ke, {
+					children: Ce.map(([e, n]) => (0, w.jsx)("li", { children: (0, w.jsx)(D, {
 						route: { view: e },
 						className: "side-item",
 						current: t === e,
@@ -9520,7 +9525,7 @@ function Re(e) {
 					className: "scanned",
 					title: e.exact,
 					children: e.scanned
-				}), (0, w.jsx)(Ne, {
+				}), (0, w.jsx)(Pe, {
 					summary: e.catalog.summary,
 					route: e.attention,
 					marked: !1
@@ -9529,11 +9534,11 @@ function Re(e) {
 		]
 	});
 }
-function ze(e) {
-	let { catalog: t, bundle: n, route: r, theme: i } = e, a = T[r.view] || "", o = me(window.location), s = Pe(n), c = `Scanned ${fe(t.generated_at) || C(t.generated_at)}`, l = {
+function Be(e) {
+	let { catalog: t, bundle: n, route: r, theme: i } = e, a = E[r.view] || "", o = me(window.location), s = Fe(n), c = `Scanned ${fe(t.generated_at) || C(t.generated_at)}`, l = {
 		view: "overview",
 		at: "attention"
-	}, u = (e, t, n, r) => (0, w.jsx)(ke, {
+	}, u = (e, t, n, r) => (0, w.jsx)(D, {
 		route: { view: e },
 		className: n,
 		current: a === e,
@@ -9561,7 +9566,7 @@ function ze(e) {
 						className: "top-nav",
 						children: (0, w.jsx)("ul", {
 							className: "nav",
-							children: xe.map(([e, t]) => (0, w.jsx)("li", { children: u(e, t) }, e))
+							children: Se.map(([e, t]) => (0, w.jsx)("li", { children: u(e, t) }, e))
 						})
 					}),
 					(0, w.jsxs)("div", {
@@ -9571,21 +9576,21 @@ function ze(e) {
 								className: "status",
 								children: [(0, w.jsx)("span", {
 									className: "scanned",
-									title: Me(t.generated_at),
+									title: Ne(t.generated_at),
 									children: c
-								}), (0, w.jsx)(Ne, {
+								}), (0, w.jsx)(Pe, {
 									summary: t.summary,
 									route: l
 								})]
 							}),
-							(0, w.jsx)(Le, {
+							(0, w.jsx)(Re, {
 								catalog: t,
 								idx: e.idx,
 								bundle: n,
 								tool: e.tool,
 								onTool: e.onTool
 							}),
-							(0, w.jsx)(ke, {
+							(0, w.jsx)(D, {
 								route: { view: "skills" },
 								className: "icon-button i-search phone-only",
 								label: "Search the skills",
@@ -9623,21 +9628,21 @@ function ze(e) {
 					})
 				]
 			}),
-			(0, w.jsx)(Re, {
+			(0, w.jsx)(ze, {
 				catalog: t,
 				section: a,
 				scanned: c,
-				exact: Me(t.generated_at),
+				exact: Ne(t.generated_at),
 				attention: l
 			}),
-			(0, w.jsxs)(je, {
+			(0, w.jsxs)(Me, {
 				id: "trust-pop",
 				label: "Local, read-only",
 				children: [
 					(0, w.jsxs)("p", { children: [
-						Ee,
+						De,
 						" ",
-						De
+						Oe
 					] }),
 					o && (0, w.jsx)("p", {
 						className: "callout warn",
@@ -9648,7 +9653,7 @@ function ze(e) {
 						className: "facts",
 						children: [
 							(0, w.jsx)("dt", { children: "Scanned" }),
-							(0, w.jsx)("dd", { children: `${fe(t.generated_at) || "-"}, ${Me(t.generated_at)}` }),
+							(0, w.jsx)("dd", { children: `${fe(t.generated_at) || "-"}, ${Ne(t.generated_at)}` }),
 							(0, w.jsx)("dt", { children: "Address" }),
 							(0, w.jsx)("dd", { children: (0, w.jsx)("code", { children: window.location.host || "a file on this machine" }) }),
 							(0, w.jsx)("dt", { children: "Page password" }),
@@ -9668,21 +9673,21 @@ function ze(e) {
 						"aria-label": "The command that rescans",
 						children: "skill-hall ui"
 					}),
-					(0, w.jsx)(Fe, { from: "rescan-command" }),
+					(0, w.jsx)(Ie, { from: "rescan-command" }),
 					s.signedIn && (0, w.jsx)("p", {
 						className: "sign-out-row",
-						children: (0, w.jsx)(Ie, {})
+						children: (0, w.jsx)(Le, {})
 					})
 				]
 			}),
-			(0, w.jsxs)(je, {
+			(0, w.jsxs)(Me, {
 				id: "theme-pop",
 				label: "Theme",
 				children: [(0, w.jsx)("div", {
 					className: "seg",
 					role: "group",
 					"aria-label": "Theme",
-					children: E.map(([t, n]) => (0, w.jsx)("button", {
+					children: Ee.map(([t, n]) => (0, w.jsx)("button", {
 						type: "button",
 						"aria-pressed": (i || "") === t,
 						className: (i || "") === t ? "on" : void 0,
@@ -9695,7 +9700,7 @@ function ze(e) {
 					children: "System follows this device's setting. The choice is kept in this browser."
 				})]
 			}),
-			(0, w.jsxs)(je, {
+			(0, w.jsxs)(Me, {
 				id: "more-pop",
 				label: "More",
 				className: "more-pop",
@@ -9709,23 +9714,23 @@ function ze(e) {
 							type: "button",
 							className: ["shield", o ? "warn" : ""].join(" ").trim(),
 							"aria-haspopup": "dialog",
-							onClick: () => O("trust-pop"),
+							onClick: () => Ae("trust-pop"),
 							children: "Local, read-only"
 						}) }),
 						(0, w.jsx)("li", { children: (0, w.jsx)("button", {
 							type: "button",
 							"aria-haspopup": "dialog",
-							onClick: () => O("theme-pop"),
+							onClick: () => Ae("theme-pop"),
 							children: "Theme"
 						}) }),
-						s.signedIn && (0, w.jsx)("li", { children: (0, w.jsx)(Ie, {}) })
+						s.signedIn && (0, w.jsx)("li", { children: (0, w.jsx)(Le, {}) })
 					]
 				}), (0, w.jsxs)("p", {
 					className: "note",
 					children: [
 						c,
 						" · ",
-						(0, w.jsx)(Ne, {
+						(0, w.jsx)(Pe, {
 							summary: t.summary,
 							marked: !1
 						})
@@ -9735,9 +9740,9 @@ function ze(e) {
 			(0, w.jsxs)("nav", {
 				id: "tabbar",
 				"aria-label": "Sections",
-				children: [we.map((e) => u(e, xe.find(([t]) => t === e)[1], "tab")), (0, w.jsx)("button", {
+				children: [Te.map((e) => u(e, Se.find(([t]) => t === e)[1], "tab")), (0, w.jsx)("button", {
 					type: "button",
-					className: ["tab", Te.includes(a) ? "current" : ""].join(" ").trim(),
+					className: ["tab", T.includes(a) ? "current" : ""].join(" ").trim(),
 					id: "more",
 					popoverTarget: "more-pop",
 					"aria-haspopup": "dialog",
@@ -9748,11 +9753,11 @@ function ze(e) {
 	});
 }
 // src/main.tsx
-var Be = {
+var Ve = {
 	theme: "skill-hall.theme",
 	tool: "skill-hall.agent-tool"
-}, Ve = {
-	...Object.fromEntries(xe),
+}, He = {
+	...Object.fromEntries(Se),
 	skill: "Skill",
 	diff: "Diff",
 	trends: "Trends",
@@ -9760,36 +9765,36 @@ var Be = {
 	setup: "New evaluation",
 	settings: "Settings"
 };
-function He(e) {
+function Ue(e) {
 	try {
 		return window.localStorage.getItem(e) || "";
 	} catch {
 		return "";
 	}
 }
-function Ue(e, t) {
+function We(e, t) {
 	try {
 		t ? window.localStorage.setItem(e, t) : window.localStorage.removeItem(e);
 	} catch {}
 }
-function We() {
+function Ge() {
 	let [e, t] = (0, l.useState)(() => {
-		let e = He(Be.theme);
-		return E.some(([t]) => t === e) ? e : "";
+		let e = Ue(Ve.theme);
+		return Ee.some(([t]) => t === e) ? e : "";
 	});
 	return (0, l.useEffect)(() => {
 		let t = document.documentElement;
-		e ? t.dataset.theme = e : delete t.dataset.theme, Ue(Be.theme, e);
+		e ? t.dataset.theme = e : delete t.dataset.theme, We(Ve.theme, e);
 	}, [e]), [e, t];
 }
-function Ge() {
+function Ke() {
 	let [e, t] = (0, l.useState)(() => se(window.location.hash));
 	return (0, l.useEffect)(() => {
 		let e = () => t(se(window.location.hash));
 		return window.addEventListener("hashchange", e), () => window.removeEventListener("hashchange", e);
 	}, []), e;
 }
-function Ke({ route: e, title: t }) {
+function qe({ route: e, title: t }) {
 	return (0, w.jsxs)(w.Fragment, { children: [
 		(0, w.jsx)("h1", {
 			tabIndex: -1,
@@ -9797,7 +9802,7 @@ function Ke({ route: e, title: t }) {
 		}),
 		(0, w.jsx)("p", { children: "This view has not moved to the new page yet." }),
 		(0, w.jsx)("p", { children: (0, w.jsxs)("a", {
-			href: `index.html${Oe(e)}`,
+			href: `index.html${ke(e)}`,
 			children: [
 				"Open ",
 				t,
@@ -9806,11 +9811,11 @@ function Ke({ route: e, title: t }) {
 		}) })
 	] });
 }
-function qe() {
-	let [e, t] = (0, l.useState)(null), [n, r] = (0, l.useState)(null), [i, a] = We(), [o, s] = (0, l.useState)(""), c = Ge(), u = (0, l.useRef)(null), d = (0, l.useRef)(!0);
+function Je() {
+	let [e, t] = (0, l.useState)(null), [n, r] = (0, l.useState)(null), [i, a] = Ge(), [o, s] = (0, l.useState)(""), c = Ke(), u = (0, l.useRef)(null), d = (0, l.useRef)(!0);
 	(0, l.useEffect)(() => {
 		Promise.all([v(), y()]).then(([e, n]) => {
-			let r = le(e), i = He(Be.tool);
+			let r = le(e), i = Ue(Ve.tool);
 			s(r.tools.has(i) ? i : ""), t({
 				catalog: e,
 				bundle: n,
@@ -9819,15 +9824,15 @@ function qe() {
 		}, (e) => r(e.message));
 	}, []);
 	let f = (0, l.useCallback)((e) => {
-		s(e), Ue(Be.tool, e);
-	}, []), p = Ve[c.view] || "skill-hall";
+		s(e), We(Ve.tool, e);
+	}, []), p = He[c.view] || "skill-hall";
 	return (0, l.useEffect)(() => {
-		document.title = `${p} - skill-hall`, e && (Ae(), d.current ? d.current = !1 : (window.scrollTo(0, 0), u.current?.querySelector("h1")?.focus({ preventScroll: !0 })));
+		document.title = `${p} - skill-hall`, e && (je(), d.current ? d.current = !1 : (window.scrollTo(0, 0), u.current?.querySelector("h1")?.focus({ preventScroll: !0 })));
 	}, [
 		c,
 		p,
 		e
-	]), e ? (0, w.jsxs)(w.Fragment, { children: [(0, w.jsx)(ze, {
+	]), e ? (0, w.jsxs)(w.Fragment, { children: [(0, w.jsx)(Be, {
 		catalog: e.catalog,
 		bundle: e.bundle,
 		idx: e.idx,
@@ -9841,7 +9846,7 @@ function qe() {
 		id: "main",
 		tabIndex: -1,
 		ref: u,
-		children: (0, w.jsx)(Ke, {
+		children: (0, w.jsx)(qe, {
 			route: c,
 			title: p
 		})
@@ -9865,4 +9870,4 @@ function qe() {
 		] }) : (0, w.jsx)("p", { children: "Loading the catalog..." })
 	});
 }
-(0, u.createRoot)(document.getElementById("root")).render((0, w.jsx)(l.StrictMode, { children: (0, w.jsx)(qe, {}) }));
+(0, u.createRoot)(document.getElementById("root")).render((0, w.jsx)(l.StrictMode, { children: (0, w.jsx)(Je, {}) }));

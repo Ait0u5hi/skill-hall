@@ -242,6 +242,14 @@ on the page. `GET /api/machines` lists the machines for a signed-in browser.
   to a session, and built-in skills), so its counts are a floor.
 - **Sources**: each configured source, its git revision and whether it has uncommitted changes,
   and how many skills it holds.
+- **Trends**: runs per week by what we know about each skill, win rates, rising and fading skills,
+  a heat map, and how runs ended. A model switch splits the runs by the model each used, read
+  from Claude Code's cost events (`skill-hall collect`): a run takes the model of the API request
+  in its own session nearest its start, preferring a request tied to the same skill. The other
+  agent tools' hooks do not say which model ran, so their runs, and Claude Code's without
+  `collect`, appear only under All models; the page says how many and from which tool. How runs
+  ended and the win rates count every model. The model is kept in the address
+  (`#/trends?model=NAME`).
 - The **agent tool** switch at the top narrows every view to one agent tool. The browser remembers
   it, and the theme (system, light or dark).
 
