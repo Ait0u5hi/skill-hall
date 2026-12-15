@@ -863,12 +863,12 @@ class WholePaths(Published):
 
 class TopLevelFolders(unittest.TestCase):
     def test_only_a_commonly_named_top_level_folder_is_left_unlabelled(self):
-        home = HomeScrubber(Path("/home/someone"))
+        home = HomeScrubber(Path("/home/someone"))  # public-text: allow (a made-up path for the test)
         catalog = {"sources": [{"path": "/opt/skills"}, {"path": "/clientname/skills"}]}
         anchors = bundle_module._external_paths(catalog, home)
         self.assertNotIn("/opt", anchors)
         self.assertIn("/clientname", anchors)
-        scrub = bundle_module.ExportScrubber(Path("/home/someone"), anchors)
+        scrub = bundle_module.ExportScrubber(Path("/home/someone"), anchors)  # public-text: allow (a made-up path for the test)
         self.assertNotIn("clientname", scrub.text("See /clientname/billing/invoice.txt and /clientname/notes.md."))
         self.assertEqual(scrub.text("under /opt/homebrew"), "under /opt/homebrew")
 
@@ -1177,34 +1177,34 @@ class OtherSpellings(SameExport):
         self.assertSameExport(*exports)
 
     def test_a_dashed_backup_of_the_folder_above_the_home_folder_leaves_no_name(self):
-        scrub = bundle_module.ExportScrubber(Path("/home/ann"), ["/mnt/disk/home", "/srv/client/repo"])
+        scrub = bundle_module.ExportScrubber(Path("/home/ann"), ["/mnt/disk/home", "/srv/client/repo"])  # public-text: allow (a made-up path for the test)
         self.assertEqual(scrub.text("projects/-mnt-disk-home-ann-x"), "projects/<external-1>~-x")
         self.assertEqual(scrub.text("projects/-mnt-old-home-ann"), "projects/-mnt-old~")
         self.assertEqual(scrub.text("\\/mnt\\/disk\\/home\\/ann\\/x"), "<external-1>~\\/x")
 
     def test_a_word_that_only_looks_like_a_dashed_path_is_kept(self):
-        scrub = bundle_module.ExportScrubber(Path("/home/ann"), ["/data", "/data/skills"])
-        for text in ("projects/-home-annex", "-home-ann_2", "curl --data @x", "meta-data", "my-data-set.md", "home-ann", "%2Fhome%2Fannex"):
+        scrub = bundle_module.ExportScrubber(Path("/home/ann"), ["/data", "/data/skills"])  # public-text: allow (a made-up path for the test)
+        for text in ("projects/-home-annex", "-home-ann_2", "curl --data @x", "meta-data", "my-data-set.md", "home-ann", "%2Fhome%2Fannex"):  # public-text: allow (a made-up path for the test)
             with self.subTest(text=text):
                 self.assertEqual(scrub.text(text), text)
         self.assertEqual(scrub.text("projects/-data-x and -data-skills-y"), "projects/<external-1>-x and <external-2>-y")
 
     def test_escapes_are_found_at_any_depth_and_in_either_case(self):
-        scrub = bundle_module.ExportScrubber(Path("/home/a né"), ["/srv/cli ent"])
-        for path, label in (("/home/a né", "~"), ("/srv/cli ent", "<external-1>")):
+        scrub = bundle_module.ExportScrubber(Path("/home/a né"), ["/srv/cli ent"])  # public-text: allow (a made-up path for the test)
+        for path, label in (("/home/a né", "~"), ("/srv/cli ent", "<external-1>")):  # public-text: allow (a made-up path for the test)
             text = path
             for depth in range(3):
                 text = json.dumps(text).replace("/", "\\/")
                 with self.subTest(text=text):
                     self.assertEqual(scrub.text(text).strip('\\"'), label)
-        for text in ("%2Fhome%2fa%20n%c3%A9", "/home/a%20n%C3%a9", "-home-a-n-", "/home/a n\\u00e9"):
+        for text in ("%2Fhome%2fa%20n%c3%A9", "/home/a%20n%C3%a9", "-home-a-n-", "/home/a n\\u00e9"):  # public-text: allow (a made-up path for the test)
             with self.subTest(text=text):
                 self.assertEqual(scrub.text(text), "~")
-        self.assertEqual(bundle_module._dashed("/home/a_b.c/\U0001f600"), "-home-a-b-c---")
+        self.assertEqual(bundle_module._dashed("/home/a_b.c/\U0001f600"), "-home-a-b-c---")  # public-text: allow (a made-up path for the test)
 
     def test_the_local_view_keeps_such_spellings(self):
-        scrub = bundle_module.ExportScrubber(Path("/home/ann"), [], withhold_links=False)
-        self.assertEqual(scrub.text("projects/-home-ann-x in /home/ann"), "projects/-home-ann-x in ~")
+        scrub = bundle_module.ExportScrubber(Path("/home/ann"), [], withhold_links=False)  # public-text: allow (a made-up path for the test)
+        self.assertEqual(scrub.text("projects/-home-ann-x in /home/ann"), "projects/-home-ann-x in ~")  # public-text: allow (a made-up path for the test)
 
 
 class LinkedParents(Published):

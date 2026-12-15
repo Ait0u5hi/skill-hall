@@ -13,9 +13,9 @@ VPY := $(VENV)/bin/python
 ci: public test test-js smoke
 	@echo "ci: every check passed"
 
-# Text is written for an outside reader: no internal-voice phrases, private-library ids, work-card
-# ids or files outside the public allowlist, in the tree or in the change's commits
-# (scripts/check_public_text.py).
+# Text is written for an outside reader: no internal-voice phrases, private names, paths or ids,
+# internal documents, or files outside .github/public-text-files.txt, in the tree or in the change's
+# commits (scripts/check_public_text.py, the shared check from gh-workflows; scripts/vendored.sha256).
 public:
 	$(PYTHON) scripts/check_public_text.py .
 

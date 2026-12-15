@@ -37,8 +37,21 @@ jobs:
       - name: make ui-check
         # The committed React build matches ui/src, built from the locked packages with install scripts off.
         run: make ui-check
+      - name: make public (with the private-name list)
+        # Only this step gets the secret, so no test sees it. A pull request from a fork gets no
+        # secrets; there the check runs without a list.
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+        run: |
+          if [ -z "$PRIVATE_NAMES" ]; then
+            git config publictext.names none
+          fi
+          make public PYTHON="$(command -v python3)"
       - name: make ci
-        run: make ci PYTHON="$(command -v python3)"
+        # make ci runs the public-text check again, without the list (the step above had it).
+        run: |
+          git config publictext.names none
+          make ci PYTHON="$(command -v python3)"
       - name: make dist-check
         # The release files build and install on their own, as the release workflow will build them.
         run: make dist-check PYTHON="$(command -v python3)"
