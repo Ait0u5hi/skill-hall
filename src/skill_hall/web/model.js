@@ -789,6 +789,16 @@ export function evalCommand(form, command) {
   return words.map((w, i) => (i < lead.length ? w : shellWord(w))).join(" ");
 }
 
+// A skill's Lint measure in words: the reference validator's verdict on the skill's reference copy, or the command
+// that gives one. A result for another version of the skill says so rather than pass for the version now.
+export function lintText(cell, name) {
+  const run = `skill-hall lint ${name || "SKILL"}`;
+  if (!cell) return `not run yet: ${run}`;
+  const said = cell.passed ? `passes ${cell.validator}`
+    : `${countOf(cell.problems, "problem")} (${cell.validator})${cell.first ? `: ${cell.first}` : ""}`;
+  return cell.current ? said : `${said}, for an earlier version: ${run} again`;
+}
+
 // The judge choices of the setup form. "other" (the one chosen first) asks for a model id typed beside it; sonnet, opus
 // and haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes no
 // --judge-model, so the judge runs on Claude Code's default model, which may be the agent's own.

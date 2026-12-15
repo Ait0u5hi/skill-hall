@@ -8,7 +8,7 @@ import { settingsView } from "./settings.js";
 import { scoreTabs, trendsView } from "./trends.js";
 import {
   KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
-  estimateTokens, filterRows, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
+  estimateTokens, filterRows, lintText, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
   searchedFolders, sharedBy, skillRows, sortRows, sourcesYaml, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
   verdictCounts, verdictKind, hurtSentence, knownForkSnippet, skillActions, skillTiles,
@@ -19,10 +19,11 @@ const MEASURES = [
   ["Cost", "skill-hall usage collect: the cost an agent tool reports while the skill is active"],
   ["Does it help", "the with/without test: with the skill, without it and with a placebo, judged blind (ADR 0006)"],
   ["Latest new version", "the new-version test (--candidate): the only gate that accepts a skill edit (ADR 0006)"],
-  ["Lint", "lint, which runs skills-ref first (ADR 0002)"],
+  ["Lint", "skill-hall lint: the Agent Skills reference validator (skills-ref), the one skill-hall check runs, on the "
+    + "skill's reference copy (ADR 0002)"],
   ["Scan", "the security scanner's results (SkillSpector, per the product brief)"],
 ];
-const NOT_YET = new Set(["Lint", "Scan"]);
+const NOT_YET = new Set(["Scan"]);
 const NO_MEASURES = "This page was made without the local scorecard (a published site leaves it out). "
   + "Run skill-hall ui on this machine to see it.";
 
@@ -709,7 +710,7 @@ export function versionText(cell) {
   return parts.join("; ");
 }
 
-function measureValue(name, row, days) {
+function measureValue(name, row, days, skill) {
   if (!row) return "not measured yet";
   switch (name) {
     case "Usage": return row.runs
@@ -720,6 +721,7 @@ function measureValue(name, row, days) {
       : `${money(row.cost_usd)} over ${countOf(days, "day")}, ${money(row.cost_per_run_usd)} a run`;
     case "Does it help": return helpsText(row.with_without);
     case "Latest new version": return versionText(row.new_version);
+    case "Lint": return lintText(row.lint, skill);
     default: return "not measured yet";
   }
 }
@@ -737,7 +739,7 @@ function measures(ctx, name) {
       caption: "Measures",
       columns: [
         { label: "Measure", cell: (r) => r[0] },
-        { label: "Value", cell: (r) => [NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days),
+        { label: "Value", cell: (r) => [NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days, name),
           when(r[0]) ? el("span", { class: "sub" }, "Last run ", whenEl(when(r[0]))) : null] },
       ],
       rows: MEASURES,

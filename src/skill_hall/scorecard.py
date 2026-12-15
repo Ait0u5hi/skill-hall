@@ -4,7 +4,7 @@ Usage comes from skill-use/0 events (usage.py), wall time, how each run ended an
 events (usage.py), cost from skill-cost/0 events (collect.py). A value nobody measured is
 null in scorecard.json and "-" in the tables, never zero: a skill with no cost events has no cost, not a free one.
 The with/without column is the latest `skill-hall eval` result for the skill (evaluate.py, ADR 0006), whenever it ran;
-lint and scan are not measured yet and say so.
+lint comes from `skill-hall lint` (lint.py); scan is not measured yet and says so.
 
 Names in the events that the catalog does not know as skills (custom commands, skills on another machine) are counted
 but not listed, as ADR 0005 says.
@@ -23,11 +23,12 @@ from typing import Iterable
 from . import __version__
 from .evaluate import all_records, cell_text, latest_records, records_for, ui_record, version_cell
 from .judge_check import all_checks, matching_check
+from .lint import lint_cells
 from .output import _cell
 from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, cost_dir, iso, read_events, usage_dir, within
 
 SCORECARD_SCHEMA = "skill-hall/scorecard@0"
-NOT_MEASURED = ("lint", "scan")
+NOT_MEASURED = ("scan",)
 NO_SKILL = "(no skill active)"
 REDACTED = "(name withheld by the agent tool)"
 UNCATALOGUED = "(skills not in the catalog)"
@@ -116,7 +117,7 @@ def _ends_out(acc: dict) -> dict | None:
 
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
                     now: datetime | None = None, evals: dict[str, dict | None] | None = None,
-                    ends: Iterable[dict] = ()) -> dict:
+                    ends: Iterable[dict] = (), lint: dict[str, dict] | None = None) -> dict:
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     since = now - timedelta(days=days)
     known = {s["name"] for s in catalog["skills"]}
@@ -195,6 +196,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
                      "cost_per_run_usd": round(total / row["runs"], 6) if total is not None and row["runs"] else None,
                      } if measured else None,
             "ends": _ends_out(row["ends"]),
+            "lint": (lint or {}).get(row["name"]),
             **{k: None for k in NOT_MEASURED},
             "with_without": (evals or {}).get(row["name"]),
         })
@@ -221,7 +223,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
 def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | None = None) -> dict:
     return build_scorecard(catalog, read_events(usage_dir(state), SCHEMA), read_events(cost_dir(state), COST_SCHEMA),
                            days, now, records_for((s["name"] for s in catalog["skills"]), state),
-                           read_events(usage_dir(state), END_SCHEMA))
+                           read_events(usage_dir(state), END_SCHEMA), lint_cells(catalog, state))
 
 
 UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
@@ -242,6 +244,7 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
             "projects": row["projects"], "weeks_used": row["weeks_used"], "last_used": row["last_used"],
             "cost_usd": cost.get("cost_usd"), "cost_per_run_usd": cost.get("cost_per_run_usd"),
             "with_without": row["with_without"], "new_version": version_cell(versions.get(row["name"])),
+            "lint": row["lint"],
         }
     checks = all_checks(state)
     evals = []
@@ -441,7 +444,7 @@ def render_markdown(card: dict) -> str:
         "- Time is wall time from the skill's start to the end of its turn (or the next skill), people's waits "
         "included. Failed tools counts tool calls that failed while the skill was active."
         f"{'' if src.get('end_events') else NO_ENDS}",
-        "- Lint and scan: not measured yet",
+        "- Lint: `skill-hall lint` (the reference validator) on each skill; scan: not measured yet",
         "",
         "## Skills",
         "",

@@ -33,7 +33,8 @@ from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, termin
     write_check
 from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, improve_view, load_proposers, \
     propose, proposers_file, resolve_proposer, skill_name
-from .library import LibraryError, init_library, run_check
+from .library import LibraryError, find_skills_ref, init_library, run_check, skills_ref_version
+from .lint import lint_catalog
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -158,6 +159,19 @@ def _parser() -> argparse.ArgumentParser:
     card.add_argument("--out", metavar="DIR", help="output folder (default: $XDG_STATE_HOME/skill-hall/)")
     card.add_argument("--days", type=int, default=None,
                       help="how many days back to read (default: usage.window_days in the configuration, else 30)")
+
+    lint = sub.add_parser(
+        "lint",
+        help="run the Agent Skills reference validator on each catalogued skill and keep the results",
+        description="Build the catalog and run the reference validator `skill-hall check` uses (skills-ref, its "
+                    "agentskills command) on each skill's reference copy, wherever it lives; keep each result under "
+                    "$XDG_STATE_HOME/skill-hall/lint/ for the web view's Lint measure and the scorecard. Exit 0 when "
+                    "every skill linted passes, 1 when one does not, 2 on a usage error.",
+    )
+    lint.add_argument("skills", nargs="*", metavar="SKILL", help="only these skills (default: every catalogued skill)")
+    lint.add_argument("--config", metavar="PATH", help=config_help)
+    lint.add_argument("--skills-ref", metavar="COMMAND",
+                      help="the reference validator's command (default: agentskills beside this Python, else on PATH)")
 
     ev = sub.add_parser(
         "eval",
@@ -379,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 2
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
-            "scorecard": _scorecard, "eval": _eval, "judge-check": _judge_check,
+            "scorecard": _scorecard, "lint": _lint, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check,
             "improve": _improve, "hub": _hub, "harvest": _harvest, "papercut": _papercut}[args.command](args)
 
@@ -952,6 +966,33 @@ def _collect(args: argparse.Namespace, home: Path) -> int:
         server.server_close()
     print(f"skill-hall usage collect: kept {server.written} events")
     return 0
+
+
+def _lint(args: argparse.Namespace) -> int:
+    home, scrub, cfg = _load(args)
+    if cfg is None:
+        return 2
+    try:
+        command = find_skills_ref(args.skills_ref)
+        version = skills_ref_version(command)
+    except LibraryError as exc:
+        print(f"skill-hall lint: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    catalog = build_catalog(cfg, home)
+    known = {s["name"] for s in catalog["skills"]}
+    unknown = [n for n in args.skills if n not in known]
+    if unknown:
+        print(f"skill-hall lint: not a catalogued skill: {', '.join(scrub.text(n) for n in unknown)}", file=sys.stderr)
+        return 2
+    records = lint_catalog(catalog, state_dir(os.environ, home), home, command, version, args.skills or None)
+    for rec in records:
+        if rec["passed"]:
+            print(f"PASS  {rec['skill']}")
+        else:
+            print(f"FAIL  {rec['skill']}: {scrub.text('; '.join(rec['problems']))}")
+    failed = sum(1 for r in records if not r["passed"])
+    print(f"skills-ref {version}: {len(records)} skill(s) linted, {failed} with problems")
+    return 1 if failed else 0
 
 
 def _scorecard(args: argparse.Namespace) -> int:

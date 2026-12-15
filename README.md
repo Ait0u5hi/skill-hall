@@ -164,7 +164,8 @@ the prompts stay on your machine.
 | `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
 | `skill-hall usage` | Works today for Claude Code, Codex, Gemini CLI, Antigravity and OpenCode | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
-| `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run and the latest with/without verdict; lint and scan to come |
+| `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run, the latest with/without verdict and lint; scan to come |
+| `skill-hall lint` | Works today | Runs the Agent Skills reference validator that `check` uses on each catalogued skill, wherever it lives, and keeps each result for the scorecard and the web view |
 | `skill-hall init`, `check` | Work today | Write a skill library with tier folders, and check one: layout, reference validator, tier policy, CODEOWNERS, frozen evals |
 | `skill-hall improve` | Works today | Runs a proposer (SkillOpt, your own loop, a file) on a copy of a skill without its evals, keeps the candidate, and hands it to `eval --candidate`, the only acceptor; `apply` copies only an accepted candidate |
 | `skill-hall hub` | Works today | One `ui --host` collects the usage events of every machine that holds one of its keys (`hub keys add`, `hub join`, `hub push`); see docs/ui.md |
