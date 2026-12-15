@@ -1,9 +1,11 @@
 // The Settings view: what the configuration file says, section by section, after agent-workroom's Settings (sections on
-// the left, rows on the right). The page only reads: every change is shown as the lines to put in the file, with Copy,
-// or as the `skill-hall config` command where one exists. Nothing here writes, and the server takes no write.
+// the left, rows on the right). Every change to the file is shown as the lines to put in it, with Copy, or as the
+// `skill-hall config` command where one exists; the page never writes the file. The one change made from here is
+// revoking a hub machine's key (Page access), which goes to the server as POST api/machines/revoke.
 // bundle.settings (bundle.settings_view) is written for the local view only; a published site has none.
 
-import { el, hashLink, setAttr } from "./dom.js";
+import { confirmButton, getJSON, postJSON } from "./actions.js";
+import { el, fill, hashLink, setAttr } from "./dom.js";
 import { copyButton } from "./evals.js";
 import {
   SETTINGS_SECTIONS, USAGE_WINDOWS, agentYaml, configCommand, countOf, forksYaml, ignoreYaml, sourcesYaml, toolName,
@@ -139,6 +141,36 @@ function accessSection(s) {
   ];
 }
 
+// The machines that send their usage here (skill-hall hub), read live from GET api/machines, each with Revoke. A
+// revoked machine's next push is refused at once; `skill-hall hub keys add NAME` gives it a new key.
+function machinesBlock() {
+  const list = el("div", { data: { machines: "loading" } }, el("p", { class: "note" }, "Reading the machines..."));
+  const draw = async () => {
+    const said = await getJSON("api/machines").catch(() => null);
+    const machines = said && Array.isArray(said.machines) ? said.machines : null;
+    list.dataset.machines = machines === null ? "unknown" : String(machines.length);
+    if (machines === null) return fill(list, el("p", { class: "note" }, "The machines could not be read."));
+    if (!machines.length) {
+      return fill(list, el("p", { class: "note" }, "No machine sends its usage here: this skill-hall ui is not a hub, "
+        + "or no machine has a key yet (skill-hall hub keys add NAME)."));
+    }
+    return fill(list, el("ul", { class: "machines" }, machines.map((m) => el("li", { data: { machine: m.name } },
+      el("div", { class: "machine-head" }, el("strong", {}, m.name),
+        el("span", { class: "note" }, `${countOf(m.events || 0, "event")}; last push ${m.last_push || "never"}`)),
+      confirmButton("Revoke", `Revoke the key of ${m.name}? Its next push is refused; a new key needs `
+        + `skill-hall hub keys add ${m.name}.`, async () => {
+        const [status, answer] = await postJSON("api/machines/revoke", { name: m.name });
+        if (status !== 200) throw new Error((answer && answer.error) || `The server refused (${status}).`);
+        draw();
+        return `Revoked ${m.name}.`;
+      }, { revoke: m.name })))));
+  };
+  draw();
+  return el("div", { class: "setting-extra" }, el("h3", { class: "settings-sub" }, "Machines that send usage here"),
+    el("p", { class: "note" }, "On a hub, each machine pushes its usage with a key of its own. Revoking a key is the one "
+      + "change this page makes here."), list);
+}
+
 // The usage window: how many days of use the counts on this page cover. A short window calls a skill used once a
 // season unused; a long one keeps counting a skill nobody runs any more.
 function otherSection(s) {
@@ -178,7 +210,7 @@ export function settingsView(ctx) {
     ignore: () => ignoreSection(s),
     forks: () => forksSection(s),
     agents: () => agentsSection(ctx, s),
-    access: () => accessSection(s),
+    access: () => [accessSection(s), ctx.bundle.signin === true ? machinesBlock() : null],
     other: () => otherSection(s),
   }[current] || (() => sourcesSection(ctx, s));
   return {

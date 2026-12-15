@@ -1,9 +1,12 @@
 // The Improve page: the tools that propose new versions of skills, and the proposals kept on this machine, each with
 // what the evaluation of exactly its candidate decided. A proposer only proposes: SkillOpt, a team's own loop, a
-// person. The only thing that accepts a candidate is the evaluator's --candidate run, and `skill-hall improve apply` copies one over
-// the skill only when such a record accepts it against the version in use. The page reads only: each step is the
-// command to run, with Copy. bundle.improve (improve.improve_view) is written for the local view only.
+// person. The only thing that accepts a candidate is the evaluator's --candidate run, and `skill-hall improve apply`
+// copies one over the skill only when such a record accepts it against the version in use. Each step is the command
+// to run, with Copy; an accepted proposal with one copy to go to can also be applied from here (POST
+// api/improve/apply, which goes through the same check). bundle.improve (improve.improve_view) is written for the
+// local view only.
 
+import { confirmButton, postJSON, reloadAfter } from "./actions.js";
 import { el, hashLink } from "./dom.js";
 import { copyButton, evalTabs, verdictChip, when as whenEl } from "./evals.js";
 import { countOf, shellWord } from "./model.js";
@@ -64,11 +67,31 @@ function candidatePath(imp, p) {
   return `${imp.state || "~/.local/state/skill-hall"}/improve/${p.id}/candidate/${p.skill}/SKILL.md`;
 }
 
+async function applyIt(p) {
+  const [status, said] = await postJSON("api/improve/apply", { proposal: p.id });
+  if (status !== 200 || !said) throw new Error((said && said.error) || `The server refused (${status}).`);
+  reloadAfter(said.job);
+  return `Applied to ${said.folder}${said.note ? ` (${said.note})` : ""}; reading the skills again...`;
+}
+
+function applyStep(ctx, imp, p, cand) {
+  const targets = p.targets || [];
+  const folder = pathWord(cand.replace(/\/SKILL\.md$/, ""));
+  if (targets.length === 0) {
+    return [el("p", { class: "note", data: { apply: "none" } }, "No copy of the skill is still the version this was made "
+      + "from, so there is nothing to apply it to: propose again from the version in use.")];
+  }
+  const commands = targets.map((t) => command(`skill-hall improve apply ${folder} ${pathWord(t)}`, `Apply ${p.skill}`));
+  if (targets.length > 1 || ctx.bundle.signin !== true) return commands.flat();
+  return [confirmButton("Apply", `Copy this candidate over ${targets[0]}? The version there now is replaced.`,
+    () => applyIt(p), { apply: p.id }), ...commands.flat()];
+}
+
 function proposalRow(ctx, imp, p) {
   const [word, kind, sub] = STATUS[p.status] || STATUS["not-evaluated"];
   const cand = candidatePath(imp, p);
   const next = p.status === "accepted"
-    ? command(`skill-hall improve apply ${shellWord(cand.replace(/\/SKILL\.md$/, ""))} SKILL_DIR`, `Apply ${p.skill}`)
+    ? applyStep(ctx, imp, p, cand)
     : p.status === "not-evaluated"
       ? command([...evaluator(ctx), "SPEC", "--skill", shellWord(p.skill), "--candidate", pathWord(cand)].join(" "),
         `Evaluate ${p.skill}`)

@@ -160,14 +160,17 @@ sign-in, as any stop does.
 
 ## Actions
 
-Two things can be started from the page, or from anything that may read it: your own browser
-on this machine, or one signed in with the page password. A browser that is not signed in gets
-401 and nothing starts. Each answers 202 with the new job.
+Two jobs can be started from the page, and two quick changes made, by anything that may read
+it: your own browser on this machine, or one signed in with the page password. A browser that
+is not signed in gets 401 and nothing happens. A job answers 202 with the new job; a quick
+change answers 200 with what was done. The page asks once more before a quick change.
 
 | Request | What it does |
 |---|---|
 | `POST /api/rescan` with `{}` | Reads every skills folder again and serves the new page files; reload the page's data after it ends |
 | `POST /api/evals` with `{"spec": "~/specs/x.eval.yaml", "skill": "x", "k": 3, "model": "...", "judge_model": "...", "arms": ["with", "without"]}` | Runs `skill-hall eval` on that spec; only `spec` is needed |
+| `POST /api/machines/revoke` with `{"name": "laptop"}` | On a hub, revokes that machine's key, as `skill-hall hub keys revoke laptop` does; its next push is refused. Settings, Page access lists the machines with Revoke. 404 when the view is not a hub or no such machine has a key |
+| `POST /api/improve/apply` with `{"proposal": "<skill>/<time>"}` | Copies a kept proposal's candidate over the one copy of the skill that is still the version it was made from, as `skill-hall improve apply` does: only when an eval record accepts exactly that candidate against exactly that version (else 409, with the reason). A plugin's, a built-in or a synced copy is never written. Two such copies: 409, apply from a terminal. Then a rescan starts, and its job is in the answer |
 | `GET /api/jobs` | The last 20 jobs, newest first: `id`, `kind`, `state` (`queued`, `running`, `done`, `failed`), `started`, `ended`, `summary`, and `spec` and `skill` for an eval |
 | `GET /api/jobs/<id>` | One job, with the last 40 lines of an eval's output in `log_tail` |
 

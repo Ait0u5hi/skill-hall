@@ -45,6 +45,7 @@ import yaml
 
 from . import __version__
 from .library import front_matter
+from .paths import expand_user_path
 
 SCHEMA = "skill-hall/proposal@0"
 BUILTIN = ("file", "skillopt", "command")
@@ -444,6 +445,7 @@ def improve_view(state: Path, config_file: Path) -> dict:
             "claimed": bool(rec.get("proposer_claim")),
             "status": status,
             "judged": judged and {"id": judged["id"], "decision": judged["decision"]},
+            "made_from_sha256": made_from,
         })
     found.sort(key=lambda p: (p["generated_at"] or "", p["id"]), reverse=True)
     return {"proposers": proposers, "proposers_error": problem, "proposals": found[:PROPOSALS_SHOWN],
@@ -452,3 +454,61 @@ def improve_view(state: Path, config_file: Path) -> dict:
 
 def eval_dir_of(state: Path) -> Path:
     return state / "eval"
+
+
+PROPOSAL_ID = re.compile(r"[A-Za-z0-9._-]{1,128}/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ")
+# The roles of agent-tool folders whose copies are not the user's to change: a plugin's, the app's own, or a copy
+# claude.ai keeps in step (catalog.py, agents.py).
+NOT_YOURS = ("plugin", "builtin", "synced")
+
+
+def apply_targets(catalog: dict, skill: str, made_from: str | None, home: Path) -> list[Path]:
+    """The copies of a skill an accepted proposal may be applied to: each copy of that name whose SKILL.md is still
+    the version the proposal was made from, in a configured source or a folder of the user's own (never a plugin's,
+    a built-in or a synced copy). The catalog writes paths from ~; they are read against home."""
+    if not made_from:
+        return []
+    roles = {str(f["path"]): f.get("role") for t in catalog.get("agent_tools", []) for f in t.get("folders", [])}
+    out = []
+    for inst in catalog.get("instances", []):
+        if inst.get("name") != skill:
+            continue
+        reached = [roles.get(str(r.get("via"))) for r in inst.get("reached_by", [])]
+        if not inst.get("sources") and (not reached or any(role in NOT_YOURS for role in reached)):
+            continue
+        folder = expand_user_path(str(inst["path"]), home)
+        if folder is None:
+            continue
+        try:
+            if folder.is_symlink() or file_sha256(folder / "SKILL.md") != made_from:
+                continue
+        except OSError:
+            continue
+        out.append(folder)
+    return sorted(set(out), key=str)
+
+
+def apply_proposal(state: Path, catalog: dict, proposal_id: object, home: Path) -> tuple[str, Path, Path]:
+    """Apply a kept proposal from the page: its candidate over the one copy of the skill that is still the version it
+    was made from, through apply() (so only an eval's accept of exactly those files lets it through). Returns (skill,
+    the folder written, the accepting record). ImproveError when anything is not exactly so."""
+    if not isinstance(proposal_id, str) or not PROPOSAL_ID.fullmatch(proposal_id):
+        raise ImproveError("proposal: the id of a kept proposal, as the Improve page shows it")
+    folder = state / "improve" / proposal_id
+    try:
+        rec = json.loads((folder / "proposal.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ImproveError("there is no such proposal") from None
+    skill = rec.get("skill") if isinstance(rec, dict) else None
+    if not isinstance(skill, str) or rec.get("schema") != SCHEMA:
+        raise ImproveError("there is no such proposal")
+    versions = rec.get("versions") if isinstance(rec.get("versions"), dict) else {}
+    targets = apply_targets(catalog, skill, versions.get("current_sha256"), home)
+    if not targets:
+        raise ImproveError(f"no copy of {skill} is still the version this proposal was made from")
+    if len(targets) > 1:
+        raise ImproveError(f"{len(targets)} copies of {skill} are the version this proposal was made from: apply it "
+                           "to one from a terminal with skill-hall improve apply")
+    candidate = folder / "candidate" / skill
+    found = apply(candidate, targets[0], eval_dir_of(state))
+    return skill, targets[0], found

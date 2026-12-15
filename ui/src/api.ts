@@ -131,5 +131,9 @@ export const startEval = (request: EvalRequest) => postJSON<{ job: Job }>("api/e
 export const listJobs = () => getJSON<{ jobs: Job[] }>("api/jobs").then((r) => r.jobs);
 export const getJob = (id: number) => getJSON<Job>(`api/jobs/${Math.trunc(id)}`);
 export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
+export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
+export const applyProposal = (proposal: string) =>
+  postJSON<{ applied: string; folder: string; record: string; job: Job | null; note?: string }>("api/improve/apply",
+    { proposal });
 
 export const finished = (job: Job) => job.state === "done" || job.state === "failed";

@@ -24,15 +24,15 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, settings_vi
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import USAGE_WINDOWS, Config, ConfigError, load_config
-from .hub import Hub, HubError, Keys, join, joined, keys_file, push
-from .jobs import Jobs
+from .hub import MACHINE, Hub, HubError, Keys, join, joined, keys_file, push
+from .jobs import JobRefused, Jobs
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, MIN_PROMPTS, Container, EvalError, \
     candidate_lines, claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, \
     write_record
 from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
     write_check
-from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, improve_view, load_proposers, \
-    propose, proposers_file, resolve_proposer, skill_name
+from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, apply_proposal, apply_targets, \
+    improve_view, load_proposers, propose, proposers_file, resolve_proposer, skill_name
 from .library import LibraryError, find_skills_ref, init_library, run_check, skills_ref_version
 from .lint import lint_catalog
 from .output import check_word, summary_lines, write_outputs
@@ -651,6 +651,10 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
     improve = None if published else improve_view(state_dir(os.environ, home), cfg.path)
     if improve is not None:
         improve["state"] = HomeScrubber(home).path(state_dir(os.environ, home))
+        for p in improve["proposals"]:  # where an accepted one would go: the copies still at its starting version
+            p["targets"] = [HomeScrubber(home).path(f) for f in apply_targets(catalog, p["skill"],
+                                                                              p.pop("made_from_sha256"), home)] \
+                if p["status"] == "accepted" else []
         if improve["proposers_error"]:
             improve["proposers_error"] = HomeScrubber(home).text(improve["proposers_error"])
     out = run / ("export" if n == 0 else f"export-{n}")
@@ -666,7 +670,9 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
 def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, catalog: dict) -> Jobs:
     """The rescan and eval jobs the page can start (the local view only: a published view starts nothing)."""
     lock = threading.Lock()
-    state = {"n": 0, "skills": {s["name"] for s in catalog.get("skills", []) if isinstance(s.get("name"), str)}}
+    acting = threading.Lock()
+    state = {"n": 0, "skills": {s["name"] for s in catalog.get("skills", []) if isinstance(s.get("name"), str)},
+             "catalog": catalog}
 
     def rescan() -> str:
         with lock:
@@ -678,10 +684,36 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             finally:
                 os.umask(umask)
             state["skills"] = {s["name"] for s in fresh.get("skills", []) if isinstance(s.get("name"), str)}
+            state["catalog"] = fresh
             s = fresh["summary"]
             return f"{s['skills']} skills, check {check_word(s)}"
 
-    return Jobs(home, run / "jobs", rescan, shlex.split(hook_command(home=None)), lambda: set(state["skills"]))
+    def act(path: str, given: dict) -> dict:
+        """Revoke a hub machine's key, or apply an accepted proposal; one at a time."""
+        if path == "/api/machines/revoke":
+            if set(given) - {"name"}:
+                raise JobRefused(400, "send only the machine's name")
+            name = given.get("name")
+            if server.hub is None:
+                raise JobRefused(404, "this skill-hall ui is not a hub")
+            if not isinstance(name, str) or not MACHINE.match(name):
+                raise JobRefused(400, "name: a machine name as skill-hall hub keys list shows it")
+            with acting:
+                if not server.hub.keys.revoke(name):
+                    raise JobRefused(404, f"no machine named {name} has a key")
+            return {"revoked": name}
+        if set(given) - {"proposal"}:
+            raise JobRefused(400, "send only the proposal's id")
+        with acting:
+            try:
+                skill, folder, record = apply_proposal(state_dir(os.environ, home), state["catalog"],
+                                                       given.get("proposal"), home)
+            except ImproveError as exc:
+                raise JobRefused(409, HomeScrubber(home).text(str(exc))) from None
+        return {"applied": skill, "folder": HomeScrubber(home).path(folder), "record": record.stem, "rescan": True}
+
+    return Jobs(home, run / "jobs", rescan, shlex.split(hook_command(home=None)), lambda: set(state["skills"]),
+                act=act)
 
 
 def _ui(args: argparse.Namespace) -> int:

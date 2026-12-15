@@ -1076,3 +1076,14 @@ button.more-text {
 .proposal:first-child, .proposers li:first-child { border-top: 0; }
 .proposal-head, .proposer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .proposal .note, .proposers .note { margin: 4px 0; }
+
+/* The page's few changes: a button that asks once more */
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.confirm .confirm-q { flex-basis: 100%; margin: 0; }
+.confirm .note { flex-basis: 100%; margin: 0; }
+.confirm .note:empty { display: none; }
+button.danger { color: var(--red); border-color: currentColor; }
+.machines { list-style: none; margin: 0; padding: 0; }
+.machines li { padding: 8px 0; border-top: 1px solid var(--line); }
+.machines li:first-child { border-top: 0; }
+.machine-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }

@@ -11,7 +11,7 @@ and the browser that opens it chooses the password. Wrong passwords and setup co
 nothing is checked for a while (429). HTTPS and single sign-on are left to whatever the user puts in front.
 
 Every request is checked in this order: the method is GET or HEAD, or POST to one of the three sign-in endpoints or
-the two write actions, /api/rescan and /api/evals (else 405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
+the write actions, /api/rescan, /api/evals, /api/machines/revoke and /api/improve/apply (else 405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
 percent-decoding (else 404, so /../, %2e%2e and absolute paths never reach the disk). A listed file that cannot be read
 gets 404 too, with the same headers. POST bodies are JSON, at most BODY_LIMIT bytes, from the page's own origin (agent-workroom's check: the JSON content
 type, which a form on another site cannot send without asking first, an Origin of this address and a Sec-Fetch-Site of
@@ -59,7 +59,9 @@ SESSION_SECONDS = 7 * 24 * 3600  # how long a sign-in lasts; every session also 
 BODY_LIMIT = 4096  # bytes in a POST body
 FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
 SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup")
-WRITE_PATHS = ("/api/rescan", "/api/evals")  # the changes the page can ask for: jobs.py
+JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
+ACT_PATHS = ("/api/machines/revoke", "/api/improve/apply")  # the quick changes it can ask for, done at once
+WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
 POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + (EVENTS_PATH,)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
@@ -493,12 +495,17 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- The write actions (jobs.py) ----------
 
     def _write(self, path: str) -> None:
-        """Start a rescan or an eval, for a request that is this user's own or signed in."""
+        """Start a rescan or an eval, or make one of the quick changes (revoke a hub machine, apply an accepted
+        proposal), for a request that is this user's own or signed in. A published view (--as-published) has no
+        jobs, so it changes nothing (503)."""
         given = self._admit()
         jobs = self.server.jobs
         if jobs is None:
             raise Refused(503, "this server runs no jobs")
         try:
+            if path in ACT_PATHS:
+                self._json(200, jobs.act(path, given))
+                return
             job = jobs.start_rescan() if path == "/api/rescan" else jobs.start_eval(given)
         except JobRefused as no:
             raise Refused(no.status, no.reason, {"job": no.job} if no.job is not None else None) from None
