@@ -789,11 +789,23 @@ SHELL_JS = """() => {
 }"""
 
 
+SIDE_LINKS = ["Cockpit", "Skills", "Evals", "Trends", "Agent tools", "Sources", "Settings"]
+# The React sidebar: its box, the top bar's, its links, the one marked current, and whether the page scrolls sideways.
+SIDE_JS = """() => {
+  const box = (s) => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === 'none') return null;
+    const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.height)]; };
+  return { box: box('#side'), bar: box('#top .bar'), links: [...document.querySelectorAll('#side .side-item')].map((a) => a.textContent),
+    current: [...document.querySelectorAll('#side [aria-current="page"]')].map((a) => a.textContent),
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+}"""
+
+
 def react_preview(r: Report, browser, base: str, label: str) -> None:
     """The React view (next.html, built from ui/) draws the shared shell under the same policy, with no error, dialog
-    or policy violation, at desktop and 390 px: the top bar and tab bar sit where the current view puts them, each
-    popover opens alone and inside the screen, a More button swaps the menu for its popover, the theme choice applies,
-    and a view not moved yet links to the current view."""
+    or policy violation, at desktop and 390 px. On a phone the top bar and tab bar sit where the current view puts
+    them; on a desktop a sidebar to the left of the top bar lists every view and marks the current one. Each popover
+    opens alone and inside the screen, a More button swaps the menu for its popover, the theme choice applies, and a
+    view not moved yet links to the current view."""
     root = base.rsplit("/", 1)[0] + "/"  # the export's base ends in index.html
     for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
         w = Watched(browser, viewport)
@@ -805,7 +817,14 @@ def react_preview(r: Report, browser, base: str, label: str) -> None:
             p.goto(root + "next.html#/evals", wait_until="load")
             p.wait_for_selector("#top .bar .controls")
             new = p.evaluate(SHELL_JS)
-            r.check(new == old, f"{label}: the React shell matches the current view's at {size}", f"{new} != {old}")
+            if viewport is PHONE:
+                r.check(new == old, f"{label}: the React shell matches the current view's at {size}", f"{new} != {old}")
+            else:
+                side = p.evaluate(SIDE_JS)
+                r.check(side["links"] == SIDE_LINKS and side["current"] == ["Evals"]
+                        and side["box"] and side["bar"] and side["box"][0] == 0 and side["bar"][0] >= side["box"][2]
+                        and side["overflow"] is False,
+                        f"{label}: the React sidebar lists every view left of the top bar and marks the current one", str(side))
             r.check(h1(w) == "Evals" and p.locator('main a[href="index.html#/evals"]').count() == 1,
                     f"{label}: a view not moved yet links to the current view, {size}")
             opens = ([("more", lambda: p.click("#more")),
@@ -836,9 +855,9 @@ def react_preview(r: Report, browser, base: str, label: str) -> None:
                 r.check(not p.locator("#more-pop").is_visible() and "current" in (p.locator("#more").get_attribute("class") or ""),
                         f"{label}: in the React view More opens a view, closes and is marked")
             else:
-                p.locator("#top .nav").get_by_role("link", name="Skills").click()
+                p.locator("#side").get_by_role("link", name="Skills").click()
                 p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Skills'")
-                r.check(p.locator('#top .nav a[aria-current="page"]').text_content() == "Skills"
+                r.check(p.locator('#side a[aria-current="page"]').text_content() == "Skills"
                         and p.evaluate("() => document.activeElement && document.activeElement.tagName") == "H1",
                         f"{label}: in the React view a new view is marked and its heading takes focus")
             r.check(w.errors == [] and w.dialogs == [] and w.violations() == [],

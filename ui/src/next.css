@@ -1,3 +1,29 @@
 /* The React view draws the same elements and class names as the current view, so style.css (linked first by
-   next.html) styles both. Rules only the React view needs go here. */
+   next.html) styles both. Rules only the React view needs go here: the sidebar (601 px and up). */
 #root { display: contents; }
+
+.side { display: none; }
+
+@media (min-width: 601px) {
+  body { padding-left: 15rem; }
+  .side {
+    display: flex; flex-direction: column; gap: 4px;
+    position: fixed; inset: 0 auto 0 0; width: 15rem; z-index: 3;
+    padding: 16px 12px; overflow-y: auto;
+    background: var(--panel); border-right: 1px solid var(--border);
+  }
+  .side .brand { padding: 4px 10px 12px; }
+  .side-nav { flex: 1; }
+  .side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .side-item {
+    display: flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 6px;
+    color: var(--text-2); text-decoration: none;
+  }
+  .side-item:hover { color: var(--text); background: var(--tint); }
+  .side-item[aria-current="page"] { color: var(--text); background: var(--tint); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+  .side-foot { margin: 0; padding: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    font-size: 13px; color: var(--text-2); border-top: 1px solid var(--border); }
+  /* What the sidebar now carries leaves the top bar: brand, view links, the scan and check chips, Settings. */
+  #top .bar .brand, #top .top-nav, #top .controls .status, #top .controls .settings-link { display: none; }
+  #top .page-title { display: block; flex: 1 1 auto; min-width: 0; font-weight: 700; }
+}

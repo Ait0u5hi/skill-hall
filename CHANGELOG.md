@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- The React view at `next.html` puts the views in a sidebar on the desktop, wider than 600 px;
+  the top bar keeps the page title and the controls. Phones keep the tab bar at the bottom,
+  unchanged.
 - `usage.window_days` in the configuration sets how many days of use the web view's Cockpit, each
   skill's measures and `skill-hall scorecard` count: 30 (the default), 60, 90 or 180.
   `skill-hall config set usage.window_days 90` writes it, and Settings, under Usage and checks,
