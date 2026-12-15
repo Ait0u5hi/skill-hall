@@ -395,9 +395,9 @@ What goes into the files `site` writes (and `ui --as-published` serves):
   usual ways to write a path, not every way: no warning does not mean that no such path is published,
   so read your skills' texts before you publish them.
 - The home folder's path and the labelled ones are also replaced where they are written with dashes, as
-  Claude Code names a project's folder (`~/.claude/projects/-home-x-repo` reads `~/.claude/projects/~-repo`),
-  with escaped slashes, as JSON may hold them (`\/home\/x`), and percent-encoded, as in a web address
-  (`%2Fhome%2Fx`, `/home/x%20y`). With dashes, a dash may follow, so `-home-x-ray` reads `~-ray`, while
+  Claude Code names a project's folder (`~/.claude/projects/-home-x-repo` reads `~/.claude/projects/~-repo`), <!-- public-text: allow -->
+  with escaped slashes, as JSON may hold them (`\/home\/x`), and percent-encoded, as in a web address <!-- public-text: allow -->
+  (`%2Fhome%2Fx`, `/home/x%20y`). With dashes, a dash may follow, so `-home-x-ray` reads `~-ray`, while <!-- public-text: allow -->
   `-home-xray` is kept. The dashed form of a path of one name (`-data`) is replaced only at the start of a
   name in a path, since it is a part of many words. Other spellings are not looked for: a name without its
   path, one with its parts joined in another way, or a file in UTF-16.

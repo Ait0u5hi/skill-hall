@@ -361,7 +361,7 @@ class Withheld(unittest.TestCase):
         self.assertIn("published as written", warnings[0])
 
     def test_external_folders_cover_a_copy_at_the_top_and_leave_top_level_parents_alone(self):
-        home = HomeScrubber(Path("/home/someone"))
+        home = HomeScrubber(Path("/home/someone"))  # public-text: allow (a made-up path for the test)
         catalog = {"config": {"path": "~/.config/skill-hall/config.yaml"},
                    "sources": [{"path": "/opt/skills", "git": None},
                                {"path": "/srv/private-repo/skills", "git": None}],
@@ -371,7 +371,7 @@ class Withheld(unittest.TestCase):
         self.assertIn("/alpha", anchors, "a copy directly under / is labelled itself")
         self.assertIn("/srv/private-repo", anchors, "a source's parent folder is labelled")
         self.assertNotIn("/opt", anchors, "a top-level parent such as /opt is not: it names no one's project")
-        scrub = bundle_module.ExportScrubber(Path("/home/someone"), anchors)
+        scrub = bundle_module.ExportScrubber(Path("/home/someone"), anchors)  # public-text: allow (a made-up path for the test)
         self.assertEqual(scrub.text("installed under /opt/homebrew"), "installed under /opt/homebrew")
 
     def test_a_linked_parent_folder_never_publishes_a_file_from_outside(self):

@@ -570,8 +570,9 @@ def _dashed(path: str) -> str:
 
 
 def _spellings(path: str) -> set[tuple[str, str]]:
-    """Patterns, each as its start and the rest, for a path as written, as JSON holds it (\\/home\\/x, with more backslashes
-    when the JSON is itself in a string), and as a web address does (%2Fhome%2Fx, or /home/x%20y, codes in either case)."""
+    """Patterns, each as its start and the rest, for a path as written, as JSON holds it (\\/home\\/<user>, with more
+    backslashes when the JSON is itself in a string), and as a web address does (%2Fhome%2F<user>, or /home/<user>%20y,
+    codes in either case)."""
     held = {path, json.dumps(path)[1:-1], json.dumps(path, ensure_ascii=False)[1:-1]}
     parts = {"\\": r"\\{1,9}", "/": r"\\{0,9}/"}
     rests = {"".join(parts.get(c) or re.escape(c) for c in form[1:]) for form in held}
