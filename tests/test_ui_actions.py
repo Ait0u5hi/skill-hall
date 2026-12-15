@@ -181,7 +181,7 @@ class Served(_Served):
 
     def test_signed_out_nothing_starts_and_no_job_is_shown(self):
         server = self.serve_with_jobs(protected=True)
-        for path in ("/api/rescan", "/api/evals"):
+        for path in ("/api/rescan", "/api/evals", "/api/machines/revoke", "/api/improve/apply"):
             self.assertEqual(request(server.port, "POST", path, headers=JSON, body=b"{}")[0], 401)
         self.assertEqual(request(server.port, "GET", "/api/jobs")[0], 401)
         self.assertEqual(request(server.port, "GET", "/api/jobs/1")[0], 401)
@@ -247,12 +247,81 @@ class Served(_Served):
                          body=b"{}")[0]
         self.assertEqual(status, 202)
 
+    def test_a_quick_change_answers_200_with_what_was_done(self):
+        server = self.serve_with_jobs(protected=True)
+        seen = []
+
+        def act(path, given):
+            seen.append((path, given))
+            if given.get("name") == "nobody":
+                raise JobRefused(404, "no machine named nobody has a key")
+            return {"revoked": given["name"]} if path == "/api/machines/revoke" else {"applied": "alpha", "rescan": True}
+        server.jobs.act_fn = act
+        session = session_of(self.sign_in(server)[1])
+        status, _, body = request(server.port, "POST", "/api/machines/revoke", cookie=session, headers=JSON,
+                                  body=b'{"name": "laptop"}')
+        self.assertEqual((status, json.loads(body)), (200, {"revoked": "laptop"}))
+        status, _, body = request(server.port, "POST", "/api/machines/revoke", cookie=session, headers=JSON,
+                                  body=b'{"name": "nobody"}')
+        self.assertEqual((status, json.loads(body)["error"]), (404, "no machine named nobody has a key"))
+        status, _, body = request(server.port, "POST", "/api/improve/apply", cookie=session, headers=JSON,
+                                  body=b'{"proposal": "alpha/2026-12-01T00-00-00Z"}')
+        answer = json.loads(body)
+        self.assertEqual((status, answer["applied"], answer["job"]["kind"]), (200, "alpha", "rescan"),
+                         "an apply starts a rescan so the page shows the new version")
+        self.assertNotIn("rescan", answer)
+        self.assertEqual([p for p, _ in seen], ["/api/machines/revoke", "/api/machines/revoke", "/api/improve/apply"])
+        status = request(server.port, "POST", "/api/improve/apply", cookie=session, body=b"{}",
+                         headers={**JSON, "Origin": "http://evil.example"})[0]
+        self.assertEqual(status, 403)
+        self.assertEqual(len(seen), 3, "a post from another site reaches nothing")
+
     def test_a_server_with_no_jobs_answers_503_and_lists_none(self):
         server = self.serve(protected=True)
         session = session_of(self.sign_in(server)[1])
-        self.assertEqual(request(server.port, "POST", "/api/rescan", cookie=session, headers=JSON, body=b"{}")[0],
-                         503)
+        for path in ("/api/rescan", "/api/machines/revoke", "/api/improve/apply"):
+            self.assertEqual(request(server.port, "POST", path, cookie=session, headers=JSON, body=b"{}")[0], 503,
+                             path)
         self.assertEqual(json.loads(request(server.port, "GET", "/api/jobs", cookie=session)[2]), {"jobs": []})
+
+
+class QuickChanges(Home):
+    """The quick changes skill-hall ui wires up (cli._ui_jobs): revoke a hub machine, apply a proposal."""
+
+    def jobs(self, hub):
+        from types import SimpleNamespace
+
+        from skill_hall.cli import _ui_jobs
+        cfg = SimpleNamespace(path=self.home / ".config" / "skill-hall" / "config.yaml")
+        server = SimpleNamespace(hub=hub)
+        return _ui_jobs(cfg, self.home, self.home / "run", server, "127.0.0.1", {"skills": [], "instances": []})
+
+    def test_revoke_takes_a_machine_name_and_nothing_else(self):
+        from skill_hall.hub import Hub, Keys
+        keys = Keys(self.home / "hub-keys.json")
+        keys.add("laptop")
+        jobs = self.jobs(Hub(keys, self.home / "state"))
+        for given, status in (({"name": "laptop", "also": 1}, 400), ({"name": "../x"}, 400), ({"name": 7}, 400),
+                              ({"name": "desk"}, 404)):
+            with self.subTest(given=given), self.assertRaises(JobRefused) as caught:
+                jobs.act("/api/machines/revoke", given)
+            self.assertEqual(caught.exception.status, status)
+        self.assertEqual(jobs.act("/api/machines/revoke", {"name": "laptop"}), {"revoked": "laptop"})
+        self.assertEqual(keys.listing(), [])
+
+    def test_revoke_on_a_view_that_is_not_a_hub_is_404(self):
+        with self.assertRaises(JobRefused) as caught:
+            self.jobs(None).act("/api/machines/revoke", {"name": "laptop"})
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_apply_of_a_proposal_that_is_not_there_is_409_and_names_no_path(self):
+        jobs = self.jobs(None)
+        for given, status in (({"proposal": "alpha/2026-12-01T00-00-00Z"}, 409), ({"proposal": "../.."}, 409),
+                              ({"proposal": "x", "skill_dir": "/tmp"}, 400)):
+            with self.subTest(given=given), self.assertRaises(JobRefused) as caught:
+                jobs.act("/api/improve/apply", given)
+            self.assertEqual(caught.exception.status, status)
+            self.assertNotIn(str(self.home), caught.exception.reason)
 
 
 if __name__ == "__main__":

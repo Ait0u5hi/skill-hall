@@ -5,6 +5,14 @@ change commands or file formats.
 
 ## Unreleased
 
+- Two changes can be made from the web view, each asked once more before it is sent: revoking a
+  hub machine's key (Settings, Page access, which now lists the machines that push to the hub) and
+  applying an accepted proposal (Improve). They are `POST /api/machines/revoke` and
+  `POST /api/improve/apply`, under the same rules as the other actions: JSON from the page's own
+  origin, this user's own browser or a signed-in one, and refused (503) by a view started with
+  `--as-published`. Applying goes through the same check as `skill-hall improve apply`, writes
+  only the one copy still at the version the proposal was made from (never a plugin's, built-in or
+  synced copy), and rescans.
 - `skill-hall lint [SKILL...]` runs the Agent Skills reference validator, the one
   `skill-hall check` runs on a library, on each catalogued skill's reference copy wherever it
   lives, and keeps each result under the state folder with the skill's folder written as

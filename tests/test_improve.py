@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -344,6 +345,56 @@ class ImproveTests(unittest.TestCase):
         self.record(cand, folder="f" * 64)
         self.assertEqual(self.view()["proposals"][0]["status"], "not-evaluated",
                          "a record of another candidate says nothing about this one")
+
+    # -------------------------------------------------------------------------------------- applying from the page
+
+    def catalog(self, *extra: dict) -> dict:
+        own = {"name": "demo-skill", "path": self.skill, "sources": [{"source": 0, "in_layout": True}], "reached_by": []}
+        return {"agent_tools": [{"id": "claude-code", "folders": [{"path": self.tmp / "plugins", "role": "plugin"}]}],
+                "instances": [own, *extra]}
+
+    def proposal_id(self) -> str:
+        (proposal,) = self.view()["proposals"]
+        return proposal["id"]
+
+    def test_apply_from_the_page_goes_through_the_same_accept_check(self):
+        cand = self.make_candidate()
+        pid = self.proposal_id()
+        with self.assertRaisesRegex(improve.ImproveError, "no eval record accepts"):
+            improve.apply_proposal(self.state / "skill-hall", self.catalog(), pid, self.home)
+        self.assertEqual((self.skill / "SKILL.md").read_text(), SKILL)
+        self.record(cand)
+        skill, folder, record = improve.apply_proposal(self.state / "skill-hall", self.catalog(), pid, self.home)
+        self.assertEqual((skill, folder, record.name), ("demo-skill", self.skill, "2026-12-14T00-00-00Z.json"))
+        self.assertIn("A better step.", (self.skill / "SKILL.md").read_text())
+        with self.assertRaisesRegex(improve.ImproveError, "no copy of demo-skill is still the version"):
+            improve.apply_proposal(self.state / "skill-hall", self.catalog(), pid, self.home)
+
+    def test_apply_from_the_page_needs_exactly_one_copy_of_the_users_own(self):
+        cand = self.make_candidate()
+        self.record(cand)
+        pid = self.proposal_id()
+        plugin_copy = self.tmp / "plugins" / "demo-skill"
+        shutil.copytree(self.skill, plugin_copy)
+        in_plugin = {"name": "demo-skill", "path": plugin_copy, "sources": [],
+                     "reached_by": [{"agent_tool": "claude-code", "via": self.tmp / "plugins"}]}
+        made_from = improve.file_sha256(self.skill / "SKILL.md")
+        self.assertEqual(improve.apply_targets(self.catalog(in_plugin), "demo-skill", made_from, self.home), [self.skill],
+                         "a plugin's copy is never a target")
+        second = self.home / "lib2" / "demo-skill"
+        shutil.copytree(self.skill, second)
+        both = self.catalog({"name": "demo-skill", "path": "~/lib2/demo-skill", "sources": [{"source": 1}],
+                             "reached_by": []})
+        self.assertEqual(improve.apply_targets(both, "demo-skill", made_from, self.home), [second, self.skill],
+                         "a path the catalog writes from ~ is read against the home folder")
+        with self.assertRaisesRegex(improve.ImproveError, "2 copies of demo-skill"):
+            improve.apply_proposal(self.state / "skill-hall", both, pid, self.home)
+        self.assertEqual((self.skill / "SKILL.md").read_text(), SKILL)
+        for bad in ("../../etc/passwd", "demo-skill/../x", "demo-skill/2026-12-14T00-00-00Z/..", 7, None):
+            with self.subTest(bad=bad), self.assertRaises(improve.ImproveError):
+                improve.apply_proposal(self.state / "skill-hall", self.catalog(), bad, self.home)
+        with self.assertRaisesRegex(improve.ImproveError, "no such proposal"):
+            improve.apply_proposal(self.state / "skill-hall", self.catalog(), "demo-skill/2020-01-01T00-00-00Z", self.home)
 
 
 class ProposersFileTests(unittest.TestCase):

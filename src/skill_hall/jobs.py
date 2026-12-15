@@ -146,8 +146,10 @@ class Jobs:
 
     def __init__(self, home: Path, log_dir: Path, rescan: Callable[[], str], command: list[str],
                  skills: Callable[[], set[str]], clock=time.time,
-                 popen: Callable[..., subprocess.Popen] = subprocess.Popen) -> None:
+                 popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+                 act: Callable[[str, dict], dict] | None = None) -> None:
         self.home = home
+        self.act_fn = act
         self.scrub = HomeScrubber(home)
         self.log_dir = log_dir
         self.rescan_fn = rescan
@@ -215,6 +217,20 @@ class Jobs:
             self.rescan_fn()  # the page then shows the new record
         except Exception:  # noqa: BLE001 - the eval's own result stands
             pass
+
+    def act(self, path: str, given: dict) -> dict:
+        """One of the page's quick changes, done at once (not a job): revoke a hub machine, or apply an accepted
+        proposal. act_fn (from the caller) does it and returns what to answer; JobRefused names why not."""
+        if self.act_fn is None:
+            raise JobRefused(503, "this server makes no changes")
+        answer = self.act_fn(path, given)
+        if answer.pop("rescan", False):  # the page's files must show the change
+            try:
+                answer["job"] = self.get(self.start_rescan().id)
+            except JobRefused as busy:
+                answer["job"] = self.get(busy.job) if busy.job is not None else None
+                answer["note"] = "a rescan was already running: rescan again to see the change"
+        return answer
 
     def list(self) -> list[dict]:
         with self.lock:

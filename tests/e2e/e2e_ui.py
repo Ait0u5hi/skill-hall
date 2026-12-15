@@ -522,6 +522,10 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
         r.check("skill-hall config set ui.host 0.0.0.0" in cmds, f"{label}: page access offers the config command", str(cmds))
         r.check(p.locator("button:not([data-copy])", has_text="Save").count() == 0,
                 f"{label}: no button pretends to save")
+        p.wait_for_selector('[data-machines]:not([data-machines="loading"])')
+        r.check(p.locator('[data-machines="0"]').count() == 1
+                and "this skill-hall ui is not a hub" in (p.locator('[data-machines]').text_content() or ""),
+                f"{label}: page access says no machine sends usage here, and why")
         w.go(base + "#/settings/other")
         r.check(p.locator('[data-state="not-in-file"]').count() == 1, f"{label}: usage and checks say they are not in the file")
         w.go(base + "#/sources")
@@ -805,6 +809,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
                 f"{label}: a proposal no eval has judged says so, and its proposer's claim is not a verdict", row_text)
         r.check(f"--candidate ~/.local/state/skill-hall/improve/{RESULT_SKILL}/2026-12-01T00-00-00Z/candidate/"
                 f"{RESULT_SKILL}/SKILL.md" in row_text, f"{label}: the next step is the eval of exactly its candidate")
+        r.check(row.locator("button", has_text="Apply").count() == 0, f"{label}: a proposal no eval accepted has no Apply")
         w.go(base + f"#/skill/{RESULT_SKILL}")
         measures = p.locator(".measures").text_content() or ""
         r.check(f"passes skills-ref 0.1.1, for an earlier version: skill-hall lint {RESULT_SKILL} again" in measures,
