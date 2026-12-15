@@ -26314,7 +26314,8 @@ var l3 = {
 	pi: "Pi",
 	zed: "Zed",
 	opencode: "OpenCode",
-	antigravity: "Antigravity"
+	antigravity: "Antigravity",
+	copilot: "GitHub Copilot"
 }, u3 = {
 	flat: "flat: <name>/SKILL.md",
 	tiers: "tiers: <tier>/<name>/SKILL.md"

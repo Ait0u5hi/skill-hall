@@ -14,7 +14,7 @@ import yaml
 
 from .paths import HomeScrubber, encodable, expand_user_path
 
-AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity")
+AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot")
 LAYOUTS = ("flat", "tiers")
 TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage")
 UI_KEYS = ("host", "port")

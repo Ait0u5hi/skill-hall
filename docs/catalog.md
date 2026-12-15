@@ -105,6 +105,7 @@ rule the page does not state is an assumption, written into that tool's `notes` 
 | Zed | `~/.agents/skills/` | children | not stated | https://zed.dev/docs/ai/skills | 2026-12-02 |
 | OpenCode | `~/.claude/skills/`, then `~/.agents/skills/`, then `~/.config/opencode/skills/` | any depth (read to 12 levels) | the folder registered later wins | https://opencode.ai/docs/skills | 2026-12-02 |
 | Antigravity | `~/.gemini/config/skills/`, then the app's built-in skills in `~/.gemini/antigravity/builtin/skills/` | children | a skill in `~/.gemini/config/skills/` overrides a built-in one | https://antigravity.google/docs/skills and the customization guide the app installs | 2026-12-14 |
+| GitHub Copilot | `~/.copilot/skills/`, then `~/.agents/skills/` | any depth (measured; a folder holding a `SKILL.md` is not searched further) | the first found wins, so `~/.copilot/skills/` (measured) | https://docs.github.com/en/copilot/concepts/agents/about-agent-skills, https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills and `copilot help skills` | 2026-12-15 |
 
 Claude Code's plugins are found by joining `enabledPlugins` in `~/.claude/settings.json` with the
 install records in `~/.claude/plugins/installed_plugins.json`. A plugin's skills are
@@ -127,6 +128,11 @@ What is not read, so every count for that tool is a floor:
   `~/.gemini/skills/`), and workspace `.agents/skills` folders. The app's built-in skills are
   read from the folder it installs them in; the guide says the app mounts them by name, so one it
   installs but does not mount would still be listed.
+- GitHub Copilot: built-in skills, which are not files on disk; plugin skills
+  (`~/.copilot/installed-plugins/`); folders added with `copilot skill add`, the `skillDirectories`
+  setting or `COPILOT_SKILLS_DIRS`; a `COPILOT_HOME` other than `~/.copilot`; project
+  `.github/skills`, `.agents/skills` and `.claude/skills` folders; and the extra folders VS Code's
+  `chat.agentSkillsLocations` setting adds.
 - kandev is not read: its documentation, read on 2026-12-02, does not describe a user skills folder.
 
 ### Which folders are catalogued
@@ -203,8 +209,8 @@ Every token figure is an estimate: bytes divided by 4, rounded up. No tokenizer 
 One agent tool reads two or more different copies, meaning different real folders, under one short
 name. The short name leaves out the prefix a tool adds (`<plugin>:`, `anthropic-skills:`). One
 folder reached twice through links is one copy, never a duplicate. `rule` says what the tool does
-with the copies, from its page: Claude Code and Codex list each copy, Pi keeps the first, OpenCode
-keeps the folder registered later, and the Zed and Antigravity pages do not say. A tool that keeps
+with the copies, from its page: Claude Code and Codex list each copy, Pi and GitHub Copilot keep the first,
+OpenCode keeps the folder registered later, and the Zed and Antigravity pages do not say. A tool that keeps
 one copy still counts: the copy someone edits may not be the one that loads.
 
 ### FORK
@@ -283,7 +289,7 @@ names an entry of `instances` and holds only within one catalog.
 | Field | Meaning |
 |---|---|
 | `agent_tools` | One entry per agent tool read, in a fixed order. A tool switched off in the configuration is left out. |
-| `agent_tools[].id` | `claude-code`, `codex`, `pi`, `zed`, `opencode` or `antigravity`. |
+| `agent_tools[].id` | `claude-code`, `codex`, `pi`, `zed`, `opencode`, `antigravity` or `copilot`. |
 | `agent_tools[].name` | The tool's name. |
 | `agent_tools[].docs` | The pages the adapter follows. |
 | `agent_tools[].docs[].url` | The page. |
@@ -330,7 +336,7 @@ names an entry of `instances` and holds only within one catalog.
 | `instances[].reached_by[].agent_tool` | The tool's id. |
 | `instances[].reached_by[].listed_as` | The name the tool shows, prefix included. |
 | `instances[].reached_by[].via` | The tool's folder it was found under. |
-| `instances[].reached_by[].loaded` | False when the tool keeps a different copy of this name instead (Pi, OpenCode). |
+| `instances[].reached_by[].loaded` | False when the tool keeps a different copy of this name instead (Pi, OpenCode, GitHub Copilot). |
 | `instances[].counted` | True when an agent tool loads it or it sits where its source's layout puts skills. |
 
 ### Skills
