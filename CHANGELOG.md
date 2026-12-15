@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- Each run records which files in the skill's own folder the agent read while the skill was
+  active, by their path in the folder: Claude Code's hooks block gains a read hook (run in the
+  background), and the run's skill-end event gains `files_read`. Nothing about files outside the
+  skill's folder is kept. A skill's measures in the web view list the most-read files with the
+  runs that read each, and say for which agent tools reads are not recorded yet (all but Claude
+  Code). Print the hooks block again (`skill-hall usage install claude-code`) to record reads.
 - Two changes can be made from the web view, each asked once more before it is sent: revoking a
   hub machine's key (Settings, Page access, which now lists the machines that push to the hub) and
   applying an accepted proposal (Improve). They are `POST /api/machines/revoke` and

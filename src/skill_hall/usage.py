@@ -34,6 +34,9 @@ SCHEMA = "skill-use/0"
 END_SCHEMA = "skill-end/0"
 COST_SCHEMA = "skill-cost/0"
 TOOLS = ("claude-code", "codex", "gemini-cli", "antigravity", "opencode")  # agent tools with an adapter (adapters.py)
+# The agent tools whose runs list the files they read (skill-end/0 files_read): skill-hall's hooks for the others do
+# not record reads yet, so their ends carry no files_read at all, which is not the same as an empty list.
+READS_RECORDED = ("claude-code",)
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$")  # a skill or command name, plugin prefix allowed
 _SOURCES = ("userSettings", "projectSettings", "policySettings", "localSettings", "plugin", "builtin", "bundled",
             "managed")
@@ -283,6 +286,69 @@ def open_skill(state: Path, start: Mapping[str, Any], prompt: str | None, now_s:
     })
 
 
+READS_KEPT = 50  # the most files one run's end event lists
+_READ_DEPTH = 8  # how far above a read file its skill folder may be
+
+
+def _skill_folder_of(path: Path, skill: str) -> Path | None:
+    """The folder of the open skill that holds a file: the nearest folder above it holding SKILL.md, when that folder
+    is named as the skill (for a plugin's skill, plugin:name, as the part after the colon)."""
+    want = skill.split(":", 1)[-1]
+    for folder in list(path.parents)[:_READ_DEPTH]:
+        if (folder / "SKILL.md").is_file():
+            return folder if folder.name == want else None
+    return None
+
+
+def note_read(state: Path, session: str, file_path: Any) -> None:
+    """Note a file the agent read while a skill is open, when the file is inside that skill's own folder: its path
+    relative to the folder (SKILL.md, references/api.md). Files elsewhere are not noted, nor is anything about them.
+    One appended line per read, as note_failure does."""
+    if not isinstance(file_path, str) or not os.path.isabs(file_path) or "\n" in file_path:
+        return
+    try:
+        opened = json.loads(_open_path(state, session).read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return
+    skill = _name(opened.get("skill")) if isinstance(opened, dict) else None
+    if skill is None:
+        return
+    path = Path(os.path.normpath(file_path))
+    folder = _skill_folder_of(path, skill)
+    if folder is None:
+        return
+    rel = path.relative_to(folder).as_posix()
+    if len(rel) > 200:
+        return
+    reads = open_dir(state) / f"{session}.read"
+    try:
+        if reads.stat().st_size > 64 * 1024:
+            return
+    except OSError:
+        pass
+    fd = os.open(reads, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, (json.dumps(rel) + "\n").encode("ascii"))
+    finally:
+        os.close(fd)
+
+
+def _reads(path: Path) -> list[str]:
+    out: list[str] = []
+    try:
+        lines = path.read_text(encoding="ascii").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return out
+    for line in lines:
+        try:
+            rel = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rel, str) and rel not in out:
+            out.append(rel)
+    return out[:READS_KEPT]
+
+
 def note_failure(state: Path, session: str, tool_name: Any) -> None:
     """Count one failed tool call against the session's open skill, if one is open. One appended line per call, so
     calls failing at once do not lose counts."""
@@ -311,6 +377,7 @@ def close_skill(state: Path, session: str, outcome: str, api_error: str | None, 
         if opened_prompt is not None and opened_prompt != prompt:
             return None
     fail = open_dir(state) / f"{session}.fail"
+    reads = open_dir(state) / f"{session}.read"
     claimed = path.with_name(f".{path.name}.closing.{os.getpid()}")
     try:
         os.replace(path, claimed)  # whoever renames it first closes it: two hooks never write two ends
@@ -351,6 +418,8 @@ def close_skill(state: Path, session: str, outcome: str, api_error: str | None, 
         }
         if isinstance(opened.get("project"), str):
             event["project"] = opened["project"]
+        if event["tool"] in READS_RECORDED:
+            event["files_read"] = _reads(reads)
         if outcome == "api-error" and not stale:
             event["api_error"] = api_error if api_error in _API_ERRORS else "unknown"
         append_event(usage_dir(state), event, now)
@@ -358,6 +427,7 @@ def close_skill(state: Path, session: str, outcome: str, api_error: str | None, 
     finally:
         claimed.unlink(missing_ok=True)
         fail.unlink(missing_ok=True)
+        reads.unlink(missing_ok=True)
 
 
 def handle_claude_code(data: Mapping[str, Any], state: Path, home: Path) -> None:
@@ -380,6 +450,9 @@ def handle_claude_code(data: Mapping[str, Any], state: Path, home: Path) -> None
     if event_name == "PostToolUseFailure":
         if data.get("is_interrupt") is not True:
             note_failure(state, session, data.get("tool_name"))
+    elif event_name == "PostToolUse" and data.get("tool_name") == "Read":
+        tool_input = data.get("tool_input")
+        note_read(state, session, tool_input.get("file_path") if isinstance(tool_input, dict) else None)
     elif event_name == "Stop":
         close_skill(state, session, "done", None, now_s, prompt)
     elif event_name == "StopFailure":
@@ -465,6 +538,7 @@ def claude_code_settings(command: str) -> dict:
     return {"hooks": {
         "PreToolUse": [{"matcher": "Skill", "hooks": start}],
         "UserPromptExpansion": [{"hooks": start}],
+        "PostToolUse": [{"matcher": "Read", "hooks": later}],
         "PostToolUseFailure": [{"hooks": later}],
         "Stop": [{"hooks": later}],
         "StopFailure": [{"hooks": later}],

@@ -799,6 +799,21 @@ export function lintText(cell, name) {
   return cell.current ? said : `${said}, for an earlier version: ${run} again`;
 }
 
+// The files a skill's runs read in its own folder, in words: how many runs listed their reads and the most-read
+// files with the runs that read each, then the agent tools whose runs carry no list (skill-hall's hooks for them do not
+// record reads), named by name(id). null when no run of the skill ended in the window.
+export function filesReadText(fr, name = (id) => id) {
+  if (!fr) return null;
+  const missing = Object.entries(fr.not_recorded || {}).filter(([, n]) => n > 0)
+    .map(([id, n]) => `${name(id)} ${n}`).join(", ");
+  const gap = missing ? `not recorded for ${missing}` : "";
+  if (!fr.runs) return gap ? `${gap[0].toUpperCase()}${gap.slice(1)}: skill-hall records reads from Claude Code only` : null;
+  const files = (fr.files || []).map(([path, n]) => `${path} in ${n}`);
+  const more = fr.files_total > files.length ? `, and ${countOf(fr.files_total - files.length, "more file")}` : "";
+  const read = files.length ? `: ${files.join(", ")}${more}` : ": no file in the skill's folder";
+  return `${countOf(fr.runs, "run")} listed ${fr.runs === 1 ? "its" : "their"} reads${read}${gap ? `; ${gap}` : ""}`;
+}
+
 // The judge choices of the setup form. "other" (the one chosen first) asks for a model id typed beside it; sonnet, opus
 // and haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes no
 // --judge-model, so the judge runs on Claude Code's default model, which may be the agent's own.

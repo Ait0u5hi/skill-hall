@@ -8,7 +8,7 @@ import { settingsView } from "./settings.js";
 import { scoreTabs, trendsView } from "./trends.js";
 import {
   KIND_ORDER, SCORE_FILTERS, SKILL_TABS, SKILL_TAB_LABELS, SORTS, SOURCE_SNIPPET, countOf, counts, diffRows, diffStats, emptyQuery,
-  estimateTokens, filterRows, lintText, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
+  estimateTokens, filesReadText, filterRows, lintText, findingsFor, formatValue, evalRecords, helpNumbers, helpState, hurtingSkills, labelsText,
   latestHelpRecord, loadedBy, nextStep, offered, own, paginate, rankFindings, recordState, scorecardRows,
   searchedFolders, sharedBy, skillRows, sortRows, sourcesYaml, splitFrontmatter, splitLines, tierCounts, tiersOf, toolName,
   verdictCounts, verdictKind, hurtSentence, knownForkSnippet, skillActions, skillTiles,
@@ -16,6 +16,8 @@ import {
 
 const MEASURES = [
   ["Usage", "skill-hall usage: the skill-use events an agent tool's hook writes (ADR 0005)"],
+  ["Files read", "the read hook (Claude Code): each file in the skill's own folder a run read, by its path in the folder; "
+    + "nothing about files elsewhere"],
   ["Cost", "skill-hall usage collect: the cost an agent tool reports while the skill is active"],
   ["Does it help", "the with/without test: with the skill, without it and with a placebo, judged blind (ADR 0006)"],
   ["Latest new version", "the new-version test (--candidate): the only gate that accepts a skill edit (ADR 0006)"],
@@ -710,7 +712,7 @@ export function versionText(cell) {
   return parts.join("; ");
 }
 
-function measureValue(name, row, days, skill) {
+function measureValue(name, row, days, skill, idx) {
   if (!row) return "not measured yet";
   switch (name) {
     case "Usage": return row.runs
@@ -719,6 +721,8 @@ function measureValue(name, row, days, skill) {
       : `no runs in the last ${countOf(days, "day")}`;
     case "Cost": return row.cost_usd === null || row.cost_usd === undefined ? "not measured"
       : `${money(row.cost_usd)} over ${countOf(days, "day")}, ${money(row.cost_per_run_usd)} a run`;
+    case "Files read": return filesReadText(row.files_read, (id) => toolName(idx, id))
+      || `no run ended in the last ${countOf(days, "day")}`;
     case "Does it help": return helpsText(row.with_without);
     case "Latest new version": return versionText(row.new_version);
     case "Lint": return lintText(row.lint, skill);
@@ -739,7 +743,7 @@ function measures(ctx, name) {
       caption: "Measures",
       columns: [
         { label: "Measure", cell: (r) => r[0] },
-        { label: "Value", cell: (r) => [NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days, name),
+        { label: "Value", cell: (r) => [NOT_YET.has(r[0]) || !m ? "not measured yet" : measureValue(r[0], row, m.days, name, ctx.idx),
           when(r[0]) ? el("span", { class: "sub" }, "Last run ", whenEl(when(r[0]))) : null] },
       ],
       rows: MEASURES,

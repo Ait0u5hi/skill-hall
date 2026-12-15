@@ -27,7 +27,7 @@ from skill_hall.usage import hook_command
 
 EVENT_KEYS = {"schema", "ts", "skill", "skill_sha256", "invoked_by", "tool", "session", "project", "command_source"}
 END_KEYS = {"schema", "ts", "skill", "started", "invoked_by", "tool", "session", "project", "outcome", "duration_ms",
-            "tool_failures", "failed_tools", "api_error"}
+            "tool_failures", "failed_tools", "api_error", "files_read"}
 
 
 def state_files(home: Path) -> list[Path]:
@@ -183,6 +183,35 @@ class Hook(unittest.TestCase):
         self.assertEqual(len(self.ends()), 1, "one end per start")
         self.assertEqual(list((self.h.home / ".local/state/skill-hall/open").iterdir()), [])
         self.assert_no_canary()
+
+    def test_a_run_lists_the_files_it_read_in_its_own_skill_folder_and_nothing_else(self):
+        skill = self.h.skill(".claude/skills", "alpha", files={"references/api.md": "x", "scripts/run.sh": "y"})
+        other = self.h.skill(".claude/skills", "beta", files={"notes.md": "z"})
+        secret = self.h.home / f"{self.canary}.txt"
+        secret.write_text("private")
+        self.turn(self.h.home, "PostToolUse", tool_name="Read", tool_input={"file_path": str(skill / "SKILL.md")})
+        self.start(self.h.home)
+        for path in (skill / "references" / "api.md", skill / "SKILL.md", skill / "references" / "api.md", secret,
+                     other / "notes.md", skill / "scripts" / ".." / ".." / "beta" / "notes.md"):
+            self.turn(self.h.home, "PostToolUse", tool_name="Read", tool_input={"file_path": str(path)},
+                      tool_response={"content": self.canary})
+        self.turn(self.h.home, "PostToolUse", tool_name="Bash", tool_input={"file_path": str(skill / "scripts" / "run.sh")})
+        self.turn(self.h.home, "PostToolUse", tool_name="Read", tool_input={"file_path": "relative/SKILL.md"})
+        self.turn(self.h.home, "Stop")
+        [end] = self.ends()
+        self.assertEqual(end["files_read"], ["references/api.md", "SKILL.md"],
+                         "once each, in order; never a file outside the open skill's folder, nor one before it opened")
+        self.start(self.h.home, prompt="p2")
+        self.turn(self.h.home, "Stop", prompt="p2")
+        self.assertEqual(self.ends()[-1]["files_read"], [], "a run that read nothing says so")
+        self.assertEqual(list((self.h.home / ".local/state/skill-hall/open").iterdir()), [])
+        self.assert_no_canary()
+
+    def test_the_hooks_block_asks_for_reads_in_the_background(self):
+        from skill_hall.usage import claude_code_settings
+        [entry] = claude_code_settings("skill-hall")["hooks"]["PostToolUse"]
+        self.assertEqual(entry["matcher"], "Read")
+        self.assertIs(entry["hooks"][0]["async"], True)
 
     def test_each_way_a_turn_ends(self):
         for event, extra, outcome in (("StopFailure", {"error": "rate_limit"}, "api-error"),

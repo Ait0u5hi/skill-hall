@@ -816,6 +816,19 @@ test("lint in words: the verdict, the command that gives one, and a result for a
     "passes skills-ref 0.1.1, for an earlier version: skill-hall lint alpha again");
 });
 
+test("files read: the runs that listed their reads, the most-read files, and the tools that list none", () => {
+  const name = (id) => ({ codex: "Codex" }[id] || id);
+  assert.equal(m.filesReadText(null), null);
+  assert.equal(m.filesReadText({ runs: 3, files: [["SKILL.md", 3], ["references/api.md", 1]], files_total: 2, not_recorded: {} }),
+    "3 runs listed their reads: SKILL.md in 3, references/api.md in 1");
+  assert.equal(m.filesReadText({ runs: 1, files: [["a.md", 1]], files_total: 4, not_recorded: { codex: 2 } }, name),
+    "1 run listed its reads: a.md in 1, and 3 more files; not recorded for Codex 2");
+  assert.equal(m.filesReadText({ runs: 2, files: [], files_total: 0, not_recorded: {} }),
+    "2 runs listed their reads: no file in the skill's folder");
+  assert.equal(m.filesReadText({ runs: 0, files: [], files_total: 0, not_recorded: { codex: 2 } }, name),
+    "Not recorded for Codex 2: skill-hall records reads from Claude Code only");
+});
+
 test("the trends route keeps only an offered range", () => {
   assert.deepEqual(m.parseRoute("#/trends"), { view: "trends", weeks: 12 });
   assert.deepEqual(m.parseRoute("#/trends?weeks=4"), { view: "trends", weeks: 4 });

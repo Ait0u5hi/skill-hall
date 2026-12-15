@@ -132,6 +132,17 @@ class Scorecard(unittest.TestCase):
         md = (self.h.out / "SCORECARD.md").read_text(encoding="utf-8")
         self.assertIn("| 4.0 s | 3 (2) | 1 / 0 |", md)
 
+    def test_files_read_count_runs_per_file_and_name_the_tools_that_list_none(self):
+        listed = [{**end("alpha", 1, 100), "files_read": ["SKILL.md", "references/api.md", "SKILL.md"]},
+                  {**end("alpha", 1, 100), "files_read": ["SKILL.md"]},
+                  {**end("alpha", 1, 100), "files_read": []},
+                  {**end("alpha", 1, 100), "tool": "codex"}]
+        self.write("usage", [use("alpha", 1)] + listed)
+        fr = self.row(self.card(), "alpha")["ends"]["files_read"]
+        self.assertEqual(fr["runs"], 3, "an empty list is a run that read nothing; no list is not recorded")
+        self.assertEqual(fr["files"], [["SKILL.md", 2], ["references/api.md", 1]], "runs per file, not reads")
+        self.assertEqual(fr["not_recorded"], {"codex": 1})
+
     def test_window_leaves_out_older_events(self):
         self.write("usage", [use("alpha", 1), use("alpha", 40)])
         self.write("cost", [cost("alpha", 40, 9.0)])

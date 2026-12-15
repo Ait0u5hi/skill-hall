@@ -250,7 +250,7 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
             r.check(needed in headings, f"{label}: the overview has {needed}", str(headings))
         measures = p.locator(".measures tbody tr")
         cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
-        r.check([c[0] for c in cells] == ["Usage", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
+        r.check([c[0] for c in cells] == ["Usage", "Files read", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
                 and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
         callout = p.locator('[data-callout="fork"]').first
         r.check(callout.count() == 1 and callout.get_by_role("link", name="Compare the copies").count() == 1,
@@ -723,7 +723,8 @@ def eval_home(h) -> str:
                        "tool": "claude-code", "session": f"s{days}"})
         events.append({"schema": "skill-end/0", "ts": ts, "skill": RESULT_SKILL, "started": ts, "invoked_by": "model",
                        "tool": "claude-code", "session": f"s{days}", "outcome": "done", "duration_ms": 4000 + days * 100,
-                       "tool_failures": 1 if days == 9 else 0, "failed_tools": {"Bash": 1} if days == 9 else {}})
+                       "tool_failures": 1 if days == 9 else 0, "failed_tools": {"Bash": 1} if days == 9 else {},
+                       **({"files_read": ["references/api.md"]} if days in (1, 3) else {})})
     # One kept proposal, not judged yet, and a proposer of one's own whose command names a path of this home.
     kept = h.home / ".local" / "state" / "skill-hall" / "improve" / RESULT_SKILL / "2026-12-01T00-00-00Z"
     kept.mkdir(parents=True)
@@ -814,6 +815,9 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         measures = p.locator(".measures").text_content() or ""
         r.check(f"passes skills-ref 0.1.1, for an earlier version: skill-hall lint {RESULT_SKILL} again" in measures,
                 f"{label}: a lint result for an earlier version says so", measures[:400])
+        r.check("2 runs listed their reads: references/api.md in 2" in measures
+                and re.search(r"not recorded for Claude Code \d", measures) is not None,
+                f"{label}: a skill's measures list the files its runs read, and the runs that list none", measures[:400])
         w.go(base + "#/trends")
         picker = p.locator('.model-pick [role="group"] a')
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]
