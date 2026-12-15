@@ -192,9 +192,37 @@ def no_scroll(w: Watched) -> tuple[bool, str]:
 
 # ---------- The walkthrough on the fixture ----------
 
+def picker(p, label: str):
+    """One of the kit's pickers: its trigger's name is its label, a space, then the choice shown."""
+    return p.get_by_role("button", name=re.compile("^" + re.escape(label) + " ")).first
+
+
+def pick(p, label: str, option: str) -> None:
+    """Choose in one of the kit's pickers."""
+    picker(p, label).click()
+    p.get_by_role("option", name=re.compile("^" + re.escape(option))).first.click()
+    p.wait_for_timeout(150)
+
+
+def skill_name(w: Watched) -> str:
+    """The skill's name in a skill page's title, without the verdict beside it."""
+    return (w.page.locator("main h1 [data-name]").first.text_content(timeout=5000) or "").strip()
+
+
+def tab_link(p, name: str):
+    return p.locator('nav[aria-label="Parts of this skill\'s page"]').get_by_role("link", name=name, exact=True)
+
+
+# The elements a skill's markup could make if it reached the page as HTML. The icons the page draws are svg, so svg
+# is not on the list; a skill's svg would come with one of these attributes or not at all.
+MADE_JS = """() => document.querySelectorAll('main img, main script, main iframe, main object, main embed, '
+  + 'a[href^="javascript"], [onerror], [onload], [onmouseover], main svg [onload]').length"""
+
+
 def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names: dict) -> None:
     s = catalog["summary"]
     tools = {t["id"]: t for t in catalog["agent_tools"]}
+    total = s["skills"]
     w = Watched(browser, DESKTOP)
     p = w.page
     try:
@@ -204,14 +232,15 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         want = {"skills": s["skills"], "copies": s["instances"], "duplicates": s["findings"]["DUPLICATE"],
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
         r.check(shown == {k: str(v) for k, v in want.items()}, f"{label}: overview counts equal catalog.json", str(shown))
-        step = p.locator("section.next").first.text_content() or ""
+        step = p.locator('section[aria-labelledby="next-step"]').text_content() or ""
         r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
-        r.check(p.locator("ol.attention > li").count() == len(catalog["findings"]), f"{label}: every finding is listed")
+        r.check(p.locator("section[aria-labelledby=attention] li[data-kind]").count() == len(catalog["findings"]),
+                f"{label}: every finding is listed")
         r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
-                f"{label}: the shield shows in the top bar")
+                f"{label}: the shield shows in the sidebar")
         p.click("#trust")
-        pop = p.locator("#trust-pop")
+        pop = p.locator('[data-slot="popover-content"]')
         pop.wait_for(state="visible")
         said = pop.text_content() or ""
         r.check("Runs on this machine; nothing is uploaded." in said and "skill-hall ui" in said and "Scanned" in said,
@@ -222,35 +251,36 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 f"{label}: the popover says whether a page password is on", line)
         r.check(pop.locator('[data-copy="button"]').count() == 1, f"{label}: the rescan command has a Copy button")
         p.keyboard.press("Escape")
-        r.check(not pop.is_visible(), f"{label}: Esc closes the shield's popover")
-        bar = p.locator("#top .bar").bounding_box()
-        r.check(bool(bar) and bar["height"] <= 48, f"{label}: the top bar is one row at 1280 px", str(bar))
-        r.check("ago" in (p.locator("#top .controls .scanned").text_content() or "") or "just now" in (p.locator("#top .controls .scanned").text_content() or ""),
-                f"{label}: the scan time reads relative", p.locator("#top .controls .scanned").text_content() or "")
-        r.check(bool(p.locator("#top .controls .scanned").get_attribute("title")), f"{label}: the exact scan time is in its title")
-        p.locator("#top .controls a.check").click()
+        p.wait_for_timeout(300)
+        r.check(pop.count() == 0 or not pop.is_visible(), f"{label}: Esc closes the shield's popover")
+        scanned = p.locator("[data-scanned]")
+        r.check("ago" in (scanned.text_content() or "") or "just now" in (scanned.text_content() or ""),
+                f"{label}: the scan time reads relative", scanned.text_content() or "")
+        r.check(bool(scanned.get_attribute("title")), f"{label}: the exact scan time is in its title")
+        p.locator('[data-check="fail"] a').click()
         p.wait_for_function("() => document.activeElement && document.activeElement.id === 'attention'")
         r.check("at=attention" in p.url, f"{label}: a failed check links to Needs attention, which takes focus", p.url)
-        w.go(base + "#/")
 
-        p.get_by_role("link", name="Open alpha").first.click()
+        w.go(base + "#/skills")
+        p.locator("main table").get_by_role("link", name="alpha", exact=True).click()
         p.wait_for_selector("#skill-panel", timeout=10000)
-        r.check(h1(w) == "alpha", f"{label}: a skill page opens from the list")
+        r.check(skill_name(w) == "alpha", f"{label}: a skill page opens from the list")
         r.check(not stray_words(w), f"{label}: the skill page prints no empty part", str(stray_words(w)))
-        tiles = p.locator(".tiles .tile").all_text_contents()
+        tiles = p.locator("[data-tile]").all_text_contents()
         r.check(len(tiles) == (1 if label == "export" else 4) and "Size" in tiles[-1],
                 f"{label}: the skill page leads with its tiles", str(tiles))
         r.check((p.locator('[data-state="no-measures"]').count() == 1) == (label == "export"),
                 f"{label}: a page without measures says so once")
-        tabs = [t.strip() for t in p.get_by_role("tab").all_text_contents()]
+        tabs = [t.strip() for t in p.locator('nav[aria-label="Parts of this skill\'s page"] a').all_text_contents()]
         r.check(tabs == ["Overview", "Copies", "SKILL.md", "Evals", "Files"]
-                and p.get_by_role("tab", name="Overview").get_attribute("aria-selected") == "true",
+                and tab_link(p, "Overview").get_attribute("aria-current") == "page",
                 f"{label}: the skill page has its five tabs, Overview chosen", str(tabs))
         headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
         for needed in ("Size", "Measures"):
             r.check(needed in headings, f"{label}: the overview has {needed}", str(headings))
-        measures = p.locator(".measures tbody tr")
-        cells = [measures.nth(i).locator("td").all_text_contents() for i in range(measures.count())]
+        rows = p.locator("[data-measure]")
+        cells = [(rows.nth(i).get_attribute("data-measure"), (rows.nth(i).locator("dd").text_content() or "").strip())
+                 for i in range(rows.count())]
         r.check([c[0] for c in cells] == ["Usage", "Files read", "Cost", "Does it help", "Latest new version", "Lint", "Scan"]
                 and (label != "export" or all(c[1] == "not measured yet" for c in cells)), f"{label}: the measures panel", str(cells))
         callout = p.locator('[data-callout="fork"]').first
@@ -261,148 +291,125 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check(snippet.startswith("known_forks:\n  - path: ") and callout.locator('[data-copy="button"]').count() == 1,
                 f"{label}: Register as a known fork shows the lines to copy", snippet)
 
-        p.get_by_role("tab", name="SKILL.md").click()
-        p.wait_for_selector("pre.lines > span", timeout=10000)
-        r.check(p.url.endswith("#/skill/alpha/text") and h1(w) == "alpha", f"{label}: the SKILL.md tab has its own address", p.url)
-        r.check(p.get_by_role("tab", name="SKILL.md").get_attribute("aria-selected") == "true",
-                f"{label}: the chosen tab is marked selected")
+        tab_link(p, "SKILL.md").click()
+        p.wait_for_selector("[data-line]", timeout=10000)
+        r.check(p.url.endswith("#/skill/alpha/text") and skill_name(w) == "alpha", f"{label}: the SKILL.md tab has its own address", p.url)
+        r.check(tab_link(p, "SKILL.md").get_attribute("aria-current") == "page", f"{label}: the chosen tab is marked current")
         headings = [t.strip() for t in p.locator("main h2, main h3").all_text_contents()]
         r.check("Front matter" in headings and "SKILL.md" in headings, f"{label}: the SKILL.md tab", str(headings))
-        r.check(p.locator("pre.lines > span.fm").count() >= 3, f"{label}: front-matter lines are marked")
-        focused = p.evaluate("() => document.activeElement && document.activeElement.getAttribute('role')")
-        r.check(focused == "tab", f"{label}: moving between tabs keeps focus on the tabs", str(focused))
-        p.keyboard.press("ArrowRight")
-        r.check(p.evaluate("() => document.activeElement.textContent") == "Evals", f"{label}: the arrow key moves along the tabs")
-        p.keyboard.press("End")
-        r.check(p.evaluate("() => document.activeElement.textContent") == "Files", f"{label}: End goes to the last tab")
-        p.keyboard.press("Enter")
+        r.check(p.locator('[data-line="fm"]').count() >= 3, f"{label}: front-matter lines are marked")
+        focused = p.evaluate("() => document.activeElement && document.activeElement.textContent")
+        r.check(focused == "SKILL.md", f"{label}: choosing a tab keeps focus on that tab", str(focused))
+        tab_link(p, "Files").click()
         p.wait_for_selector("#skill-panel[data-tab=files]", timeout=5000)
-        r.check(any(h.startswith("Files (") for h in p.locator("main h3").all_text_contents()), f"{label}: the Files tab")
+        r.check(any(h.startswith("Files (") for h in p.locator("main h2").all_text_contents()), f"{label}: the Files tab")
         p.go_back()
         p.wait_for_selector("#skill-panel[data-tab=text]", timeout=5000)
         r.check(p.url.endswith("/text"), f"{label}: back returns to the tab before", p.url)
 
-        p.get_by_role("tab", name="Copies").click()
+        tab_link(p, "Copies").click()
         p.wait_for_selector("#skill-panel[data-tab=copies]", timeout=5000)
         headings = [t.strip() for t in p.locator("main h2").all_text_contents()]
         r.check(any(h.startswith("Copies (") for h in headings), f"{label}: the Copies tab", str(headings))
-        r.check(p.locator("table.copies-table tbody tr").count() == 2 and p.locator("span.badge.reference").count() == 1
-                and p.locator("span.badge.differs").count() == 1, f"{label}: the copies table marks the reference and the copy that differs")
-        p.locator("table.copies-table").get_by_role("link", name="Compare").first.click()
-        p.wait_for_selector("pre.diff > span", timeout=10000)
+        r.check(p.locator("[data-instance]").count() == 2 and p.locator('[data-role="reference"]').count() == 1
+                and p.locator('[data-role="differs"]').count() == 1, f"{label}: the copies list marks the reference and the copy that differs")
+        p.locator("#skill-panel").get_by_role("link", name=re.compile("^Compare")).first.click()
+        p.wait_for_selector("[data-row]", timeout=10000)
         r.check(h1(w) == "Differences in alpha" and "#/skill/alpha/diff/" in p.url, f"{label}: the diff opens by its hash route")
-        r.check(p.locator("pre.diff span.add").count() > 0 and p.locator("pre.diff span.del").count() > 0,
+        r.check(p.locator('[data-row="add"]').count() > 0 and p.locator('[data-row="del"]').count() > 0,
                 f"{label}: the diff shows added and removed lines")
         p.go_back()
         p.wait_for_selector("#skill-panel[data-tab=copies]", timeout=10000)
-        r.check(h1(w) == "alpha", f"{label}: back returns to the skill page's tab")
+        r.check(skill_name(w) == "alpha", f"{label}: back returns to the skill page's tab")
 
         w.go(base + "#/skills")
-        total = s["skills"]
         r.check(count(w, "skills-list") == f"{total} of {total} skills shown", f"{label}: the skills list counts every skill")
-        r.check(p.locator(".pager").count() == 1 and "Page 1 of 2" in p.locator(".pager").text_content(),
-                f"{label}: the list comes in pages of 200")
-        p.get_by_role("link", name="Next page").click()
-        p.wait_for_selector('[data-page="2"]', timeout=5000)
-        r.check("Page 2 of 2" in p.locator(".pager").text_content(), f"{label}: the second page opens")
-        r.check(p.locator(".skill-list > li").count() == total - 200, f"{label}: the second page holds the rest")
-        w.go(base + "#/skills")
-        p.fill("#f-q", "gamma")
-        r.check(count(w, "skills-list") == f"1 of {total} skills shown", f"{label}: search narrows the list")
+        r.check(p.locator("main table tbody tr").count() == total, f"{label}: the list holds every skill", str(p.locator("main table tbody tr").count()))
+        p.get_by_placeholder("Filter").fill("gamma")
+        r.check(p.locator("main table tbody tr").count() == 1, f"{label}: the filter box narrows the list")
         gamma = next(i for i in catalog["instances"] if i["name"] == "gamma")
         n_tools = len({x["agent_tool"] for x in gamma["reached_by"]})
-        tools_line = (p.locator('.skill-card[data-skill="gamma"] [data-meta="tools"]').text_content() or "")
-        r.check(n_tools >= 2 and tools_line.startswith("in ") and len(tools_line[3:].split(", ")) == n_tools,
-                f"{label}: the card names each agent tool one folder reaches", f"{n_tools} {tools_line}")
-        p.fill("#f-q", "")
-        p.select_option("#f-finding", "FORK")
-        r.check(count(w, "skills-list") == f"1 of {total} skills shown", f"{label}: the finding filter")
-        p.select_option("#f-finding", "")
-        p.select_option("#f-tier", "core")
+        loaded = p.locator('main table tbody tr:has([data-skill="gamma"]) [data-loaded]').count()
+        r.check(n_tools >= 2 and loaded == n_tools, f"{label}: the row marks each agent tool one folder reaches", f"{n_tools} {loaded}")
+        p.get_by_placeholder("Filter").fill("")
+        pick(p, "Problem", "Fork")
+        r.check(count(w, "skills-list") == f"1 of {total} skills shown", f"{label}: the problem filter", count(w, "skills-list"))
+        pick(p, "Problem", "Any")
+        pick(p, "Tier", "core")
         r.check(count(w, "skills-list") == f"1 of {total} skills shown", f"{label}: the tier filter")
-        p.select_option("#f-tier", "")
-        p.select_option("#f-source", "2")
+        r.check("tier=core" in p.url, f"{label}: the filters are kept in the address", p.url)
+        pick(p, "Tier", "All tiers")
+        pick(p, "Source", "2.")
         r.check(count(w, "skills-list") == f"2 of {total} skills shown", f"{label}: the source filter")
-        p.select_option("#f-source", "")
-        p.select_option("#f-sort", "copies")
-        first = p.locator(".skill-list > li").first.locator("a").first.text_content()
-        r.check(first == "alpha", f"{label}: sorting by copies", str(first))
-        r.check("sort=copies" in p.url, f"{label}: the filters are kept in the address")
+        pick(p, "Source", "All sources")
+        p.locator("main table thead").get_by_role("button", name="Skill").click()
+        r.check(p.locator('main table th[aria-sort="ascending"]').count() == 1, f"{label}: a column sorts and says so")
 
         w.go(base + "#/skills")
-        p.fill("#f-q", "script")
+        p.get_by_placeholder("Filter").fill("script")
         p.get_by_role("link", name=names["hostile"], exact=True).click()
         p.wait_for_selector("#skill-panel", timeout=10000)
-        p.get_by_role("tab", name="SKILL.md").click()
-        p.wait_for_selector("pre.lines > span", timeout=10000)
-        r.check(h1(w) == names["hostile"], f"{label}: the hostile name shows as text")
-        lede = (p.locator("main p.lede").first.text_content() or "").strip()
+        tab_link(p, "SKILL.md").click()
+        p.wait_for_selector("[data-line]", timeout=10000)
+        r.check(skill_name(w) == names["hostile"], f"{label}: the hostile name shows as text")
+        lede = (p.locator("main [data-lede]").first.text_content() or "").strip()
         r.check(lede == ui_fixtures.HOSTILE_DESCRIPTION, f"{label}: the hostile description shows as text", lede)
-        body = "\n".join(p.locator("pre.lines > span").all_text_contents())
+        body = "\n".join(p.locator("[data-line]").all_text_contents())
         r.check("<script>alert(5)</script>" in body and "srcdoc" in body, f"{label}: the hostile body shows as text")
-        made = p.evaluate("() => document.querySelectorAll('main img, main script, main iframe, main svg, main object, "
-                          "main embed, a[href^=\"javascript\"], [onerror], [onload], [onmouseover]').length")
+        made = p.evaluate(MADE_JS)
         r.check(made == 0, f"{label}: no element came from the skill's markup", str(made))
 
         w.go(base + "#/skill/__proto__")
-        r.check(h1(w) == "__proto__", f"{label}: a skill named __proto__ opens")
+        r.check(skill_name(w) == "__proto__", f"{label}: a skill named __proto__ opens")
 
         w.go(base + "#/skill/" + _enc(names["withheld"]))
-        r.check(h1(w) == names["withheld"], f"{label}: a skill whose SKILL.md links outside its folder opens")
-        lede = (p.locator("main p.lede").first.text_content() or "").strip()
+        r.check(skill_name(w) == names["withheld"], f"{label}: a skill whose SKILL.md links outside its folder opens")
+        lede = (p.locator("main [data-lede]").first.text_content() or "").strip()
         r.check(lede.startswith("No description shown:"), f"{label}: its description is shown as withheld", lede)
         r.check(ui_fixtures.PRIVATE_TEXT.split(":")[0] not in p.content(),
                 f"{label}: nothing from the linked file reaches the page")
 
         w.go(base + "#/tools")
-        r.check(p.locator("section[data-tool]").count() == len(tools), f"{label}: the agent tools view lists every tool")
+        r.check(p.locator("[data-tool]").count() == len(tools), f"{label}: the agent tools view lists every tool")
         r.check(p.get_by_role("heading", name="Not read from disk").count() == len(tools),
                 f"{label}: each agent tool says what cannot be read from disk")
         w.go(base + "#/sources")
-        r.check(p.locator("table tbody tr").count() == len(catalog["sources"]), f"{label}: the sources view lists every source")
-        r.check(p.locator("table tbody").get_by_text("UNREADABLE").count() == 1, f"{label}: the missing source is marked")
+        r.check(p.locator("main table tbody tr").count() == len(catalog["sources"]), f"{label}: the sources view lists every source")
+        r.check(p.locator("main table tbody").get_by_text("not found").count() == 1, f"{label}: the missing source is marked")
 
-        # The agent-tool switch narrows every view.
+        # The agent-tool switch narrows every view, and is remembered.
         claude = [x for x in catalog["skills"] if "claude-code" in x["agent_tools"]]
         w.go(base + "#/")
-        p.select_option("#agent-tool", "claude-code")
+        pick(p, "Agent tool", "Claude Code")
         r.check(count(w, "skills") == str(len(claude)), f"{label}: the switch narrows the overview")
         w.go(base + "#/skills")
         r.check(count(w, "skills-list") == f"{len(claude)} of {len(claude)} skills shown", f"{label}: the switch narrows the skills")
         w.go(base + "#/skill/alpha")
         r.check(p.get_by_text("Claude Code loads 1 of 2 copies").count() == 1, f"{label}: the switch narrows the skill page")
         w.go(base + "#/skill/alpha/copies")
-        p.locator("table.copies-table").get_by_role("link", name="Compare").first.click()
-        p.wait_for_selector("pre.diff > span", timeout=10000)
+        p.locator("#skill-panel").get_by_role("link", name=re.compile("^Compare")).first.click()
+        p.wait_for_selector("[data-row]", timeout=10000)
         r.check(p.locator('[data-shown="claude-code"]').count() == 1, f"{label}: the switch narrows the diff")
         w.go(base + "#/tools")
-        r.check(p.locator("section[data-tool]").count() == 1 and p.locator('section[data-tool="claude-code"]').count() == 1,
+        r.check(p.locator("[data-tool]").count() == 1 and p.locator('[data-tool="claude-code"]').count() == 1,
                 f"{label}: the switch narrows the agent tools")
         w.go(base + "#/sources")
         r.check(p.get_by_role("columnheader", name="Loaded by Claude Code").count() == 1, f"{label}: the switch narrows the sources")
         p.reload()
         p.wait_for_selector("main h1")
-        r.check(p.locator("#agent-tool").input_value() == "claude-code", f"{label}: the switch is remembered")
-        p.select_option("#agent-tool", "")
+        r.check("Claude Code" in (picker(p, "Agent tool").text_content() or ""),
+                f"{label}: the switch is remembered")
+        pick(p, "Agent tool", "All agent tools")
 
-        # The theme control: System, Light, Dark in a popover behind the theme icon, remembered.
-        themes = []
-        for choice in ("light", "dark", "system"):
-            p.click("#theme")
-            p.click(f'[data-theme-choice="{choice}"]')
-            themes.append(p.evaluate("() => document.documentElement.dataset.theme || ''"))
-            pressed = p.locator('[data-theme-choice][aria-pressed="true"]').get_attribute("data-theme-choice")
-            r.check(pressed == choice, f"{label}: the theme control marks {choice} as chosen", str(pressed))
-            p.keyboard.press("Escape")
-        r.check(themes == ["light", "dark", ""], f"{label}: the theme control sets each theme", str(themes))
-        p.click("#theme")
-        p.click('[data-theme-choice="light"]')
+        # The theme switch: dark on the html element, remembered across a reload.
+        switch = p.get_by_role("switch", name="Dark mode")
+        switch.click()
+        r.check(p.evaluate("() => document.documentElement.classList.contains('dark')"), f"{label}: the theme switch turns dark on")
         p.reload()
         p.wait_for_selector("main h1")
-        r.check(p.evaluate("() => document.documentElement.dataset.theme") == "light", f"{label}: the theme is remembered")
-        p.click("#theme")
-        p.click('[data-theme-choice="system"]')
-        p.keyboard.press("Escape")
+        r.check(p.evaluate("() => document.documentElement.classList.contains('dark')"), f"{label}: the theme is remembered")
+        p.get_by_role("switch", name="Dark mode").click()
+        r.check(not p.evaluate("() => document.documentElement.classList.contains('dark')"), f"{label}: the theme switch turns it off")
 
         w.go(base + "#/skills")
         p.mouse.wheel(0, 4000)
@@ -430,19 +437,20 @@ Document.prototype.execCommand = function (cmd, ...rest) {
   return window.__refuseCopy ? false : ok; };"""
 
 
+
 def first_run(r: Report, browser, base: str, label: str) -> None:
     w = Watched(browser, DESKTOP)
     p = w.page
     try:
         w.go(base + "#/")
         r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens on an empty catalog")
-        text = p.locator("main").text_content() or ""
+        text = p.locator("main main").text_content() or ""
         r.check("No skills found yet" in text, f"{label}: an empty catalog says no skills found yet", text[:200])
         r.check("All clear" not in text and "Nothing needs attention" not in text,
                 f"{label}: an empty catalog is not all clear", text[:300])
         check = (p.locator("[data-check]").first.text_content() or "").strip()
         r.check(check == "nothing to check", f"{label}: the check reads nothing to check", check)
-        items = [t.strip() for t in p.locator("ul.searched > li").all_text_contents()]
+        items = [t.strip() for t in p.locator('ul[aria-label="Where the scan looked"] > li').all_text_contents()]
         r.check(len(items) >= 3 and all(t.startswith("~/") for t in items), f"{label}: each folder checked is listed from ~/", str(items))
         r.check(any(t.endswith(" empty") for t in items) and any(t.endswith("not on this machine") for t in items)
                 and any(t.endswith("no configuration file yet") for t in items), f"{label}: each folder says what it held", str(items))
@@ -465,12 +473,13 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
         p.wait_for_function("() => window.__copies.length === 1")
         copies = p.evaluate("() => window.__copies")
         r.check(copies == [["copy", snippet]], f"{label}: Copy selects the text and copies it the legacy way", str(copies))
-        r.check(button.text_content() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
-        p.wait_for_function("() => document.querySelector('main [data-copy=\"button\"]').textContent === 'Copy'", timeout=5000)
+        r.check((button.text_content() or "").strip() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
+        p.wait_for_function("() => document.querySelector('main [data-copy=\"button\"]').textContent.trim() === 'Copy'", timeout=5000)
         r.check(True, f"{label}: the button reads Copy again after 2 s")
         p.evaluate("() => { window.__refuseCopy = true; window.getSelection().removeAllRanges(); }")
         button.click()
         p.wait_for_function("() => window.__copies.length === 2")
+        p.wait_for_selector('main [data-copy="hint"]')
         hint = (p.locator('main [data-copy="hint"]').first.text_content() or "").strip()
         r.check(hint == "Selected. Press Ctrl+C (Cmd+C on a Mac).", f"{label}: a refused copy says what to press", hint)
         r.check(p.evaluate("() => String(window.getSelection())") == snippet, f"{label}: a refused copy leaves the text selected")
@@ -486,6 +495,11 @@ RESULT_SKILL = "tidy"
 
 
 
+def current_nav(p) -> list[str]:
+    """The sidebar entries marked current (the kit's sidebar sets data-active on the current one)."""
+    return [t.strip() for t in p.locator('[data-sidebar="menu-button"][data-active]').all_text_contents()]
+
+
 def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bool) -> None:
     """The Settings view: what the configuration file says, section by section, with no control that writes. The local
     view carries the file; an export says it was made without it."""
@@ -494,13 +508,12 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
     try:
         w.go(base + "#/settings")
         r.check(h1(w) == "Settings", f"{label}: the settings view opens")
-        r.check(p.locator('#top [data-view="settings"][aria-current="page"]').first.text_content() == "Settings",
-                f"{label}: the Settings nav item is current")
+        r.check(current_nav(p) == ["Settings"], f"{label}: the Settings entry is current", str(current_nav(p)))
         if not local:
-            text = p.locator("main").text_content() or ""
+            text = p.locator("main main").text_content() or ""
             r.check("made without the configuration" in text, f"{label}: an export says it has no configuration", text[:200])
             return
-        banner = (p.locator(".banner").first.text_content() or "").strip()
+        banner = (p.locator('main [role="note"]').first.text_content() or "").strip()
         r.check(banner.startswith("The page reads only."), f"{label}: the settings banner says the page only reads", banner)
         r.check((p.locator('[data-config="path"]').text_content() or "") == "~/.config/skill-hall/config.yaml",
                 f"{label}: the file's path is shown from ~")
@@ -508,27 +521,28 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
         r.check(rows.count() == len(catalog["sources"]), f"{label}: one row per source in the file", str(rows.count()))
         missing = [x["index"] for x in catalog["sources"] if x.get("exists") is False]
         flagged = [int(rows.nth(i).get_attribute("data-source")) for i in range(rows.count())
-                   if rows.nth(i).locator(".k-unreadable").count()]
+                   if "not found" in (rows.nth(i).text_content() or "")]
         r.check(missing and flagged == missing, f"{label}: a source not on this machine carries a not found chip",
                 f"{flagged} vs {missing}")
-        r.check(p.locator("main form, main input:not([type=search]), main textarea").count() == 0,
+        r.check(p.locator("main form, main input:not([type=search]), main textarea, main select").count() == 0,
                 f"{label}: the settings view holds no field that would write")
-        p.locator("details.change > summary").first.click()
-        shown = p.locator("details.change[open] pre").first.text_content() or ""
+        change = p.locator("main details", has=p.locator("summary", has_text="Remove source 1")).first
+        change.locator("summary").click()
+        shown = change.locator("pre").first.text_content() or ""
         r.check(shown.startswith("sources:") and catalog["sources"][0]["path"] not in shown.split("\n")[1],
                 f"{label}: the remove change is the sources block without that source", shown[:120])
         w.go(base + "#/settings/access")
+        r.check(current_nav(p) == ["Settings"], f"{label}: a settings section keeps Settings current")
         r.check(p.locator('[data-password="off"]').count() == 1, f"{label}: page access says no password is set")
-        cmds = [t.strip() for t in p.locator("main pre.command").all_text_contents()]
+        cmds = [t.strip() for t in p.locator('main [data-snippet="config-command"]').all_text_contents()]
         r.check("skill-hall config set ui.host 0.0.0.0" in cmds, f"{label}: page access offers the config command", str(cmds))
-        r.check(p.locator("button:not([data-copy])", has_text="Save").count() == 0,
-                f"{label}: no button pretends to save")
+        r.check(p.locator("main button", has_text="Save").count() == 0, f"{label}: no button pretends to save")
         p.wait_for_selector('[data-machines]:not([data-machines="loading"])')
         r.check(p.locator('[data-machines="0"]').count() == 1
                 and "this skill-hall ui is not a hub" in (p.locator('[data-machines]').text_content() or ""),
                 f"{label}: page access says no machine sends usage here, and why")
         w.go(base + "#/settings/other")
-        r.check(p.locator('[data-state="not-in-file"]').count() == 1, f"{label}: usage and checks say they are not in the file")
+        r.check(p.locator('[data-state="not-in-file"]').count() == 1, f"{label}: the usage window says when a change is read")
         w.go(base + "#/sources")
         r.check(p.locator('[data-snippet="file-sources"]').count() == 1, f"{label}: the sources view shows what the file says")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation in settings",
@@ -573,7 +587,7 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
         p.fill("#current", SIGN_IN_WORD)
         with p.expect_navigation(wait_until="load", timeout=20000):
             p.click("#signin button")
-        p.wait_for_selector("#top .nav", timeout=20000)
+        p.wait_for_selector('[data-sidebar="menu-button"]', timeout=20000)
         r.check(p.locator("#signin-part").count() == 0, "sign-in: the right password brings the page itself")
         p.goto("about:blank")
         p.goto(url + "#/settings/access", wait_until="load")
@@ -616,32 +630,34 @@ def eval_records(home: Path) -> None:
                                                   "prompts": 20, "reportable": True}, kind="new-version")
 
 
+
 def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]) -> None:
-    """The Evals list's filter chips (kept in the hash) and interval tracks, and the setup form's question cards,
-    skill picker and judge list."""
+    """The Evals list's filters (harm first, kept in the address) and interval tracks, and the setup form's question
+    cards, skill picker and judge list."""
     w = Watched(browser, DESKTOP)
     p = w.page
     try:
         w.go(base + "#/evals")
-        chips = [t.strip() for t in p.locator('[data-filter]').all_text_contents()]
-        r.check(chips == ["All 5", "Helps 1", "Hurts 1", "No verdict 1", "New versions 1"],
-                f"{label}: the Evals list has its filter chips, each with its count", str(chips))
+        show = p.locator('nav[aria-label="Show"]')
+        chips = [t.strip() for t in show.locator("[data-filter]").all_text_contents()]
+        r.check(chips == ["All 5", "Hurts 1", "Helps 1", "No verdict 1", "New versions 1"],
+                f"{label}: the Evals list has its filters, harm first, each with its count", str(chips))
         r.check(count(w, "evals-list") == "5 of 5 results shown", f"{label}: All shows every result", count(w, "evals-list"))
-        r.check(p.locator('.mini-track[data-track="interval"]').count() == 5, f"{label}: each result has an interval track")
-        r.check(p.locator(".mini-track .half").count() == 5, f"{label}: each track has its 50% line")
-        p.click('[data-filter="hurts"]')
-        r.check(p.evaluate("() => location.hash") == "#/evals?show=hurts", f"{label}: a chip is kept in the address")
+        r.check(p.locator("[data-record] [data-track]").count() == 5, f"{label}: each result has an interval track")
+        r.check(p.locator("[data-record] [data-half]").count() == 5, f"{label}: each track has its 50% line")
+        show.locator('[data-filter="hurts"]').click()
+        p.wait_for_function("() => location.hash === '#/evals?show=hurts'")
         r.check(count(w, "evals-list") == "1 of 5 results shown", f"{label}: Hurts keeps the result that hurts")
-        r.check("gamma" in (p.locator("main table").text_content() or ""), f"{label}: the result that hurts is gamma")
+        r.check("gamma" in (p.locator('[aria-label="Eval records"]').text_content() or ""), f"{label}: the result that hurts is gamma")
         w.go(base + "#/evals?show=new")
-        r.check(p.locator('[data-filter="new"]').get_attribute("aria-pressed") == "true"
-                and count(w, "evals-list") == "1 of 5 results shown", f"{label}: an address with a chip opens filtered")
+        r.check(p.locator('nav[aria-label="Show"] [data-filter="new"]').get_attribute("aria-current") == "page"
+                and count(w, "evals-list") == "1 of 5 results shown", f"{label}: an address with a filter opens filtered")
         w.go(base + "#/evals/new")
-        out = p.locator('[data-command="evaluate"]')
-        r.check(p.locator('fieldset.radio-cards input[type="radio"]').count() == 2
+        out = p.locator('[data-snippet="evaluate"]')
+        r.check(p.locator('[data-question] input[type="radio"]').count() == 2
                 and p.locator("#s-q-help").is_checked(), f"{label}: the question is two radio cards, Does it help? chosen")
         r.check(p.locator("#s-heldout").is_hidden(), f"{label}: the new-version fields wait for their question")
-        arms = p.locator("fieldset.arms input[type=checkbox]")
+        arms = p.locator("[data-arms] input[type=checkbox]")
         r.check(arms.count() == 3 and all(arms.nth(i).is_checked() for i in range(3))
                 and p.locator("#s-arm-with").is_disabled() and p.locator("#s-arm-without").is_disabled()
                 and p.locator("#s-arm-placebo").is_enabled(),
@@ -651,7 +667,7 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
         p.locator("#s-arm-placebo").check()
         r.check("--no-placebo" not in (out.text_content() or ""), f"{label}: putting it back takes the flag out")
         p.locator("#s-q-candidate").check()
-        r.check(p.locator("fieldset.arms").is_hidden(), f"{label}: a new version's question has no arms to choose")
+        r.check(p.locator("[data-arms]").is_hidden(), f"{label}: a new version's question has no arms to choose")
         r.check(p.locator("#s-heldout").is_visible() and "--candidate" in (out.text_content() or ""),
                 f"{label}: choosing the new-version card shows its fields and builds its command")
         offered = p.evaluate("() => [...document.querySelectorAll('#s-skill-names option')].map(o => o.value)")
@@ -661,7 +677,7 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
         p.fill("#s-skill", "alpha")
         r.check("--skill alpha" in (out.text_content() or ""), f"{label}: a picked skill goes into the command")
         p.fill("#s-skill", "no-such-skill")
-        r.check("No skill named no-such-skill" in (p.locator("ul.warnings").text_content() or ""),
+        r.check("No skill named no-such-skill" in (p.locator("[data-warnings]").text_content() or ""),
                 f"{label}: a skill the catalog lacks is named in a warning")
         r.check(p.locator("#s-judge-pick").input_value() == "other" and "--judge-model MODEL" in (out.text_content() or ""),
                 f"{label}: the judge list starts on another model, with MODEL to fill in", out.text_content() or "")
@@ -675,18 +691,22 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
         w.close()
 
 
+NO_MATCH_ROUTE = "#/skills?finding=PARSE&tier=core"
+
+
 def clear_filters(r: Report, browser, base: str, label: str) -> None:
     w = Watched(browser, DESKTOP)
     p = w.page
     try:
-        w.go(base + "#/skills?q=zzz-no-such-skill")
-        link = p.locator('[data-state="no-match"] a')
-        r.check(link.text_content() == "Clear search and filters", f"{label}: a search with no match offers Clear filters")
-        link.click()
+        w.go(base + NO_MATCH_ROUTE)
+        button = p.locator('[data-state="no-match"] button')
+        r.check((button.text_content() or "") == "Clear search and filters", f"{label}: filters with no match offer Clear")
+        button.click()
         p.wait_for_function("() => location.hash === '#/skills'")
-        p.wait_for_selector('[data-count="skills-list"]')
-        r.check(p.locator("#f-q").input_value() == "" and p.locator('[data-state="no-match"]').count() == 0,
-                f"{label}: Clear filters shows every skill again")
+        p.wait_for_selector("main table tbody tr")
+        shown = count(w, "skills-list")
+        r.check(p.locator('[data-state="no-match"]').count() == 0 and re.fullmatch(r"(\d+) of \1 skills shown", shown) is not None,
+                f"{label}: Clear shows every skill again", shown)
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error in Clear filters", str(w.errors))
     finally:
         w.close()
@@ -767,52 +787,53 @@ def eval_home(h) -> str:
     return "tidy-1"
 
 
+
 def result_page(r: Report, browser, base: str, label: str, record_id: str) -> None:
     w = Watched(browser, DESKTOP)
     p = w.page
     try:
         w.go(base + "#/evals")
-        r.check(p.locator("table tbody tr").count() == 1, f"{label}: the evals list shows the record")
-        moment = p.locator("main time.when").first
+        r.check(p.locator("[data-record]").count() == 1, f"{label}: the evals list shows the record")
+        moment = p.locator("[data-record] time").last
         when = (moment.text_content() or "").strip()
         r.check(when == "2 days ago", f"{label}: a recent time reads relative", when)
         r.check(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", moment.get_attribute("title") or "") is not None,
                 f"{label}: the exact UTC time is in the title", str(moment.get_attribute("title")))
         w.go(base + f"#/result/{RESULT_SKILL}/{record_id}")
         r.check(h1(w) == f"Does {RESULT_SKILL} help?", f"{label}: the result opens")
-        dots = p.locator('[data-strip="prompts"] > .dot')
-        classes = [dots.nth(i).get_attribute("class") for i in range(dots.count())]
-        r.check(classes == ["dot d-won"] * 12 + ["dot d-tied"] * 2 + ["dot d-lost"] * 6,
-                f"{label}: one dot a prompt, highest score first", str(classes))
+        r.check((p.locator('section[aria-labelledby="verdict"]').get_attribute("data-verdict") or "") == "helps",
+                f"{label}: the result leads with its verdict")
+        dots = p.locator('[data-strip="prompts"] > [data-result]')
+        results = [dots.nth(i).get_attribute("data-result") for i in range(dots.count())]
+        r.check(results == ["won"] * 12 + ["tied"] * 2 + ["lost"] * 6, f"{label}: one dot a prompt, highest score first", str(results))
         strip = p.locator('[data-strip="prompts"]')
         r.check(strip.get_attribute("role") == "img" and "12 won, 2 tied, 6 lost" in (strip.get_attribute("aria-label") or ""),
                 f"{label}: the strip is said in words", str(strip.get_attribute("aria-label")))
         r.check(all((dots.nth(i).get_attribute("title") or "").startswith("P") for i in range(dots.count())),
                 f"{label}: each dot names its prompt")
-        numbers = p.locator("details.numbers")
+        numbers = p.locator("details[data-numbers]")
         r.check(numbers.count() == 1 and numbers.get_attribute("open") is None
                 and (numbers.locator("summary").text_content() or "").strip() == "Show the numbers",
                 f"{label}: the per-prompt table sits closed behind Show the numbers")
         r.check(not numbers.locator("table").is_visible(), f"{label}: the table is hidden until opened")
         numbers.locator("summary").click()
         r.check(numbers.locator("table tbody tr").count() == 20, f"{label}: opened, the table lists every prompt")
-        marks = {(m.get_attribute("class") or "").split()[-1]: (m.text_content() or "").strip()
-                 for m in p.locator("ul.checks .mark").all()}
-        r.check(marks.get("m-info") == "i" and marks.get("m-ok") == "✓", f"{label}: information rows carry a neutral i", str(marks))
-        colours = p.evaluate("""() => [...document.querySelectorAll('ul.checks .mark')].map((m) =>
-          [m.className.split(' ').pop(), getComputedStyle(m).backgroundColor])""")
-        panel = p.evaluate("() => getComputedStyle(document.querySelector('.card')).backgroundColor")
-        r.check(all(bg == panel for cls, bg in colours if cls in ("m-info", "m-unchecked")),
-                f"{label}: only a pass or a fail is coloured", str(colours))
-        text = p.locator("main").text_content() or ""
+        marks = p.evaluate("""() => [...document.querySelectorAll('ul[aria-label="Checks behind this result"] > li')].map((li) =>
+          [li.dataset.state, getComputedStyle(li.querySelector('[aria-hidden]')).backgroundColor])""")
+        states = {m[0] for m in marks}
+        neutral = {bg for st, bg in marks if st in ("info", "unchecked")}
+        coloured = {bg for st, bg in marks if st in ("ok", "fail")}
+        r.check({"info", "ok"} <= states and len(neutral) == 1 and not (neutral & coloured),
+                f"{label}: only a pass or a fail is coloured; information rows are neutral", str(marks))
+        text = p.locator("main main").text_content() or ""
         r.check(re.search(r"\d+ (attempt|prompt)s?\b", text) is not None and "1 attempts" not in text
                 and " - win" not in text, f"{label}: counts meet their nouns", text[:300])
         r.check(not stray_words(w), f"{label}: the result prints no empty part", str(stray_words(w)))
         w.go(base + "#/improve")
-        names = [x.strip() for x in p.locator('[data-card="proposers"] .proposer-head strong').all_text_contents()]
+        names = [x.get_attribute("data-proposer") for x in p.locator("[data-proposer]").all()]
         r.check(names == ["file", "skillopt", "command", "my-loop"], f"{label}: Improve lists the proposers, yours last",
                 str(names))
-        r.check("loop/run.py" not in (p.locator("main").text_content() or ""),
+        r.check("loop/run.py" not in (p.locator("main main").text_content() or ""),
                 f"{label}: a proposer's command line stays off the page")
         row = p.locator(f'[data-proposal="{RESULT_SKILL}/2026-12-01T00-00-00Z"]')
         row_text = row.text_content() or ""
@@ -823,7 +844,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
                 f"{RESULT_SKILL}/SKILL.md" in row_text, f"{label}: the next step is the eval of exactly its candidate")
         r.check(row.locator("button", has_text="Apply").count() == 0, f"{label}: a proposal no eval accepted has no Apply")
         w.go(base + f"#/skill/{RESULT_SKILL}")
-        measures = p.locator(".measures").text_content() or ""
+        measures = p.locator("[data-measures]").text_content() or ""
         r.check(f"passes skills-ref 0.1.1, for an earlier version: skill-hall lint {RESULT_SKILL} again" in measures,
                 f"{label}: a lint result for an earlier version says so", measures[:400])
         r.check("2 runs listed their reads: references/api.md in 2" in measures
@@ -832,7 +853,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         r.check("1 finding (bandit): bandit B602 in scripts/run.py:2; not run: gitleaks, semgrep" in measures,
                 f"{label}: the scan measure names its finding and the scanners that did not run", measures[:400])
         w.go(base + "#/trends")
-        picker = p.locator('.model-pick [role="group"] a')
+        picker = p.locator('nav[aria-label="Model"] a')
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]
         r.check(names == ["All models", "agent-model (3)"], f"{label}: Trends offers each recorded model", str(names))
         note = (p.locator('[data-note="model"]').text_content() or "").strip()
@@ -840,17 +861,18 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
                 f"{label}: Trends says how many runs have no model, and from where", note)
         picker.nth(1).click()
         p.wait_for_function("() => location.hash === '#/trends?model=agent-model'")
-        runs = (p.locator('[data-chart="runs"] .stats dd').first.text_content() or "").strip()
+        runs = (p.locator('[data-chart="runs"] .wb-num').first.text_content() or "").strip()
         r.check(runs == "3", f"{label}: picking a model counts only its runs", runs)
-        r.check("counts every model" in (p.locator('[data-chart="ends"]').text_content() or ""),
+        r.check("counts every model" in (p.locator('section[aria-labelledby="t-ends"]').text_content() or ""),
                 f"{label}: the ends card says it is not split by model")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
     finally:
         w.close()
 
 
-ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/improve", "#/settings", "#/settings/agents",
-          "#/settings/access"]
+ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/alpha/evals",
+          "#/skill/alpha/files", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/scorecard",
+          "#/trends", "#/improve", "#/settings", "#/settings/agents", "#/settings/access", "#/settings/other"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:
@@ -868,29 +890,22 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
 
 
 SIDE_LINKS = ["Cockpit", "Skills", "Evals", "Trends", "Improve", "Agent tools", "Sources", "Settings"]
-REACT_ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/alpha/evals",
-                "#/skill/alpha/files", "#/evals", "#/evals/new", "#/scorecard", "#/trends", "#/improve", "#/tools",
-                "#/sources", "#/settings", "#/settings/access", "#/settings/other"]
-# The React view's sidebar: its links (the kit's sidebar buttons), the one marked current, whether the page scrolls
-# sideways, and whether the dark class is on.
-REACT_JS = """() => ({
+# The sidebar: its entries, the one marked current, whether the page scrolls sideways, and whether the dark class is on.
+VIEW_JS = """() => ({
   links: [...document.querySelectorAll('[data-sidebar="menu-button"]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
   current: [...document.querySelectorAll('[data-sidebar="menu-button"][data-active]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
   overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   tabbar: (() => { const t = document.getElementById('tabbar'); return t && getComputedStyle(t).display !== 'none'; })(),
   dark: document.documentElement.classList.contains('dark'),
-  h1: (document.querySelector('main h1') || {}).textContent || '',
 })"""
 
 
-def react_view(r: Report, browser, base: str, label: str, routes: list[str] | None = None) -> None:
-    """The React view (next.html, built from ui/ on the shared React kit) draws every view under the same policy,
-    with no error, dialog or policy violation and no sideways scroll, wide and at 390 px, light and dark. On a desktop
-    the sidebar lists every view and marks the current one; on a phone the tab bar shows and the sidebar is a sheet.
-    Moving to a view puts focus on its heading, and a skill's name reaches the page as text."""
-    root = base.rsplit("/", 1)[0] + "/"  # the export's base ends in index.html
-    full = routes is None  # the main fixture: also the sidebar's focus and the hostile skill
-    routes = routes or REACT_ROUTES
+def views(r: Report, browser, base: str, label: str, routes: list[str] | None = None) -> None:
+    """Every view draws with no error, dialog or policy violation and no sideways scroll, wide and at 390 px, light and
+    dark. On a desktop the sidebar lists every view and marks the current one; on a phone the tab bar shows and the
+    sidebar is a sheet. Choosing a view in the sidebar puts focus on its heading."""
+    full = routes is None  # the main fixture: also the sidebar's focus and the phone's sheet
+    routes = routes or ROUTES
     for scheme in ("light", "dark"):
         for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
             w = Watched(browser, viewport, scheme=scheme)
@@ -898,10 +913,9 @@ def react_view(r: Report, browser, base: str, label: str, routes: list[str] | No
             try:
                 bad = []
                 for route in routes:
-                    w.go(root + "next.html" + route)
-                    p.wait_for_selector("main h1")
+                    w.go(base + route)
                     p.wait_for_timeout(150)
-                    seen = p.evaluate(REACT_JS)
+                    seen = p.evaluate(VIEW_JS)
                     if seen["overflow"] > 0:
                         bad.append(f"{route} scrolls sideways by {seen['overflow']} px")
                     if seen["dark"] != (scheme == "dark"):
@@ -910,23 +924,16 @@ def react_view(r: Report, browser, base: str, label: str, routes: list[str] | No
                         bad.append(f"{route} has no tab bar")
                     if viewport is DESKTOP and (seen["links"] != SIDE_LINKS or len(seen["current"]) != 1):
                         bad.append(f"{route} sidebar {seen['links']} current {seen['current']}")
-                r.check(bad == [], f"{label}: the React view draws every view, {scheme}, {size}", "; ".join(bad[:6]))
+                r.check(bad == [], f"{label}: every view draws, {scheme}, {size}", "; ".join(bad[:6]))
                 if full and viewport is DESKTOP and scheme == "light":
-                    w.go(root + "next.html#/evals")
-                    p.wait_for_selector("main h1")
+                    w.go(base + "#/evals")
                     p.locator('[data-sidebar="menu-button"]', has_text="Skills").first.click()
                     p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Skills'")
                     r.check(p.evaluate("() => document.activeElement && document.activeElement.id") == "view-head"
                             and p.evaluate("() => location.hash") == "#/skills",
-                            f"{label}: in the React view the sidebar opens a view and its heading takes focus")
-                    w.go(root + "next.html#/skill/" + urllib.parse.quote(ui_fixtures.HOSTILE_NAME, safe=""))
-                    p.wait_for_selector("main h1")
-                    r.check(ui_fixtures.HOSTILE_NAME in (p.locator("main h1").text_content() or "")
-                            and p.locator("main img, main script").count() == 0,
-                            f"{label}: in the React view a hostile skill name shows as text")
+                            f"{label}: the sidebar opens a view and its heading takes focus")
                 if full and viewport is PHONE and scheme == "light":
-                    w.go(root + "next.html#/skills")
-                    p.wait_for_selector("#tabbar")
+                    w.go(base + "#/skills")
                     p.locator("#tabbar").get_by_role("button", name="More").click()
                     p.wait_for_timeout(400)
                     sheet = p.locator('[data-mobile="true"]')
@@ -936,7 +943,7 @@ def react_view(r: Report, browser, base: str, label: str, routes: list[str] | No
                     p.wait_for_timeout(400)
                     r.check(p.locator('[data-mobile="true"]').count() == 0, f"{label}: on a phone the sheet closes on a new view")
                 r.check(w.errors == [] and w.dialogs == [] and w.violations() == [],
-                        f"{label}: the React view draws with no error or violation, {scheme}, {size}",
+                        f"{label}: every view draws with no error or violation, {scheme}, {size}",
                         str(w.errors[:3] + w.violations()[:3]))
             finally:
                 w.close()
@@ -955,17 +962,6 @@ CLIPPED_JS = """() => [...document.querySelectorAll('main *')].filter((e) => {
 
 # Every open popover: where it sits, the tab bar's top edge (the bottom of the screen where there is no tab bar) and
 # the screen's size.
-OPEN_POPS_JS = """() => {
-  const bar = document.getElementById('tabbar');
-  const shown = bar && getComputedStyle(bar).display !== 'none';
-  return {
-    open: [...document.querySelectorAll('.pop')].filter((p) => p.matches(':popover-open')).map((p) => {
-      const r = p.getBoundingClientRect(); return { id: p.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-    }),
-    floor: shown ? bar.getBoundingClientRect().top : window.innerHeight,
-    width: window.innerWidth,
-  };
-}"""
 
 # Text that differs from one run to the next on the same code (the port, the scan's time) is set to one fixed form
 # just before a layers screenshot, so make shots-diff shows only what a change did.
@@ -984,7 +980,23 @@ STEADY_JS = r"""() => {
   }
 }"""
 
-LAYER_ROUTES = ROUTES + ["#/scorecard", "#/trends", "#/skills?q=zzz-no-such-skill"]
+
+# Every open popover: where it sits, the tab bar's top edge (the bottom of the screen where there is no tab bar) and
+# the screen's size.
+OPEN_POPS_JS = """() => {
+  const bar = document.getElementById('tabbar');
+  const shown = bar && getComputedStyle(bar).display !== 'none';
+  return {
+    open: [...document.querySelectorAll('[data-slot="popover-content"]')].filter((p) => p.offsetParent || p.getClientRects().length).map((p) => {
+      const r = p.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    }),
+    // An open sheet covers the tab bar, so a popover inside it may reach the bottom of the screen.
+    floor: shown && !document.querySelector('[data-mobile="true"]') ? bar.getBoundingClientRect().top : window.innerHeight,
+    width: window.innerWidth,
+  };
+}"""
+
+LAYER_ROUTES = ROUTES + [NO_MATCH_ROUTE]
 LAYER_SIZES = {"390": PHONE, "1280": DESKTOP}
 LAYER_SCHEMES = ("light", "dark")
 
@@ -994,9 +1006,9 @@ def shot_name(route: str) -> str:
 
 
 def layers(r: Report, browser, base: str, label: str, shots: Path, size: str, scheme: str) -> None:
-    """At one width and colour scheme, a screenshot of every page and of every menu and popover open, saved under
+    """At one width and colour scheme, a screenshot of every page and of every popover open, saved under
     shots/<size>-<scheme>/ for make shots-diff: no box cuts its content off at the side, and each popover opens alone,
-    inside the screen and above the phone's tab bar, never on top of another."""
+    inside the screen and above the phone's tab bar."""
     where = f"{size} px {scheme}"
     out = shots / f"{size}-{scheme}"
     out.mkdir(parents=True, exist_ok=True)
@@ -1010,19 +1022,22 @@ def layers(r: Report, browser, base: str, label: str, shots: Path, size: str, sc
             r.check(clipped == [], f"{label}: nothing is cut off at the side at {where} on {route}", str(clipped))
             p.evaluate(STEADY_JS)
             p.screenshot(path=str(out / f"{label}-{shot_name(route)}.png"), full_page=True, animations="disabled", caret="hide")
-        w.go(base + "#/settings")
+        w.go(base + "#/skills")
+
+        def more() -> None:
+            p.locator("#tabbar").get_by_role("button", name="More").click()
+            p.wait_for_timeout(400)
+
         if size == "390":
-            opens = [("more", lambda: p.click("#more")),
-                     ("trust", lambda: (p.click("#more"), p.locator("#more-pop .shield").click())),
-                     ("theme", lambda: (p.click("#more"), p.locator("#more-pop").get_by_role("button", name="Theme").click()))]
+            opens = [("trust", lambda: (more(), p.locator('[data-mobile="true"] #trust').click())),
+                     ("tool", lambda: picker(p, "Agent tool").click())]
         else:
             opens = [("trust", lambda: p.click("#trust")),
-                     ("theme", lambda: p.click("#theme"))]
+                     ("tool", lambda: picker(p, "Agent tool").click())]
         for key, open_it in opens:
-            p.keyboard.press("Escape")
-            p.wait_for_timeout(100)
+            w.go(base + "#/skills")
             open_it()
-            p.wait_for_timeout(250)
+            p.wait_for_timeout(300)
             seen = p.evaluate(OPEN_POPS_JS)
             r.check(len(seen["open"]) == 1, f"{label}: at {where}, {key} opens alone", str(seen["open"]))
             inside = all(o["left"] >= 0 and o["right"] <= seen["width"] and o["top"] >= 0 and o["bottom"] <= seen["floor"] + 1
@@ -1030,89 +1045,68 @@ def layers(r: Report, browser, base: str, label: str, shots: Path, size: str, sc
             r.check(inside, f"{label}: at {where}, {key} sits inside the screen, above any tab bar", str(seen))
             p.evaluate(STEADY_JS)
             p.screenshot(path=str(out / f"{label}-open-{key}.png"), animations="disabled", caret="hide")
+            p.keyboard.press("Escape")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the layers at {where}", str(w.errors[:3]))
     finally:
         w.close()
 
 
-FOCUS_HIDDEN_JS = """() => {
-  const a = document.activeElement, top = document.getElementById('top');
-  if (!a || a === document.body || top.contains(a)) return null;
-  const r = a.getBoundingClientRect(), h = top.getBoundingClientRect();
-  return { bottom: Math.round(r.bottom), header: Math.round(h.bottom), text: (a.textContent || '').trim().slice(0, 30) };
+# The element with focus, unless it sits in the tab bar or the sidebar: whether the phone's tab bar covers it.
+FOCUS_COVERED_JS = """() => {
+  const a = document.activeElement, bar = document.getElementById('tabbar');
+  if (!a || a === document.body || !bar || bar.contains(a) || a.closest('[data-sidebar]')) return null;
+  const r = a.getBoundingClientRect(), b = bar.getBoundingClientRect();
+  return { top: Math.round(r.top), bar: Math.round(b.top), text: (a.textContent || '').trim().slice(0, 30) };
 }"""
 
 
-def header_and_focus(r: Report, browser, base: str, label: str) -> None:
-    """The top bar never hides what it should not: moving focus back up a long page never lands on an element
-    wholly under the bar (WCAG 2.2, 2.4.11), at desktop and 390 px; and on a phone the bar does not stay over
-    more than 15% of the screen once the page is scrolled."""
-    for viewport, size in ((DESKTOP, "desktop"), (PHONE, "390 px")):
-        w = Watched(browser, viewport)
-        try:
-            w.go(base + "#/skills")
-            p = w.page
-            p.wait_for_selector('[data-page="1"]')
-            p.evaluate("() => { const all = document.querySelectorAll('main a[href], main button, main select, main input');"
-                       " all[all.length - 1].focus(); }")
+def focus_and_tabbar(r: Report, browser, base: str, label: str) -> None:
+    """On a phone the tab bar never hides what has focus: moving focus down a long page never lands on an element
+    wholly under the bar (WCAG 2.2, 2.4.11)."""
+    w = Watched(browser, PHONE)
+    p = w.page
+    try:
+        for route in ("#/skills", "#/skill/alpha"):
+            w.go(base + route)
+            p.evaluate("() => document.getElementById('view-head').focus()")
             hidden = []
             for _ in range(40):
-                p.keyboard.press("Shift+Tab")
-                seen = p.evaluate(FOCUS_HIDDEN_JS)
-                if seen and seen["bottom"] <= seen["header"]:
+                p.keyboard.press("Tab")
+                seen = p.evaluate(FOCUS_COVERED_JS)
+                if seen and seen["top"] >= seen["bar"]:
                     hidden.append(seen)
-            r.check(hidden == [], f"{label}: focus moving up the page is never hidden under the top bar, {size}",
-                    str(hidden[:3]))
-            if viewport is PHONE:
-                w.go(base + "#/skill/alpha")
-                p.mouse.wheel(0, 2500)
-                p.wait_for_timeout(200)
-                box = p.locator("#top").bounding_box() or {"y": 0, "height": 0}
-                covered = max(0.0, min(box["y"] + box["height"], PHONE["height"]) - max(box["y"], 0.0))
-                r.check(covered <= 0.15 * PHONE["height"], f"{label}: at 390 px the top bar covers at most 15% of the "
-                        "screen once the page is scrolled", f"{covered:.0f} px of {PHONE['height']}")
-            r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the top-bar checks, {size}",
-                    str(w.errors[:3]))
-        finally:
-            w.close()
+            r.check(hidden == [], f"{label}: at 390 px focus moving down {route} is never hidden under the tab bar", str(hidden[:3]))
+        r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the focus checks", str(w.errors[:3]))
+    finally:
+        w.close()
 
 
 def phone_bars(r: Report, browser, base: str, label: str) -> None:
-    """At 390 px: a one-line top bar (page title, the tool picker, search), a tab bar at the bottom with 48 px targets,
-    More holding the other views, the cockpit led by its next step, and one-line scorecard rows that open the skill."""
+    """At 390 px: a tab bar at the bottom with 48 px targets that marks the page, More holding the other views and
+    marked while one of them shows, and a page whose end clears the tab bar."""
     w = Watched(browser, PHONE)
     p = w.page
     try:
         w.go(base + "#/")
-        bar = p.locator("#top .bar").bounding_box()
-        r.check(bool(bar) and bar["height"] <= 48, f"{label}: the phone's top bar is one line", str(bar))
-        r.check((p.locator("#top .page-title").text_content() or "") == "Cockpit", f"{label}: the top bar names the page")
-        r.check(not p.locator("#top .top-nav").is_visible() and not p.locator("#top .controls .shield").is_visible(),
-                f"{label}: the desktop navigation and shield leave the phone's top bar")
-        tabs = p.locator("#tabbar .tab")
+        r.check(not p.locator('[data-sidebar="menu-button"]').first.is_visible(), f"{label}: on a phone the sidebar is put away")
+        tabs = p.locator("#tabbar > *")
         heights = [tabs.nth(i).bounding_box()["height"] for i in range(tabs.count())]
         r.check(tabs.count() == 5 and min(heights) >= 48, f"{label}: five tabs of at least 48 px", str(heights))
         r.check(p.locator('#tabbar a[aria-current="page"]').text_content() == "Cockpit", f"{label}: the tab bar marks the page")
-        order = p.evaluate("""() => ['section.next', 'dl.strip', 'section[aria-labelledby=helps]', 'dl.counts']
-          .map((s) => { const e = document.querySelector('main ' + s); return e ? Math.round(e.getBoundingClientRect().top) : null; })""")
-        r.check(order[0] is not None and order[1] is not None and order[0] < order[1],
-                f"{label}: on a phone the next step comes before the counts", str(order))
-        r.check(p.locator("main dl.counts").is_visible() is False and p.locator("main dl.strip").is_visible(),
-                f"{label}: on a phone three counts replace the grid")
-        p.click("#more")
-        p.locator("#more-pop").wait_for(state="visible")
-        p.locator("#more-pop").get_by_role("link", name="Sources").click()
+        p.locator("#tabbar").get_by_role("button", name="More").click()
+        sheet = p.locator('[data-mobile="true"]')
+        sheet.wait_for(state="visible")
+        sheet.locator('[data-sidebar="menu-button"]', has_text="Sources").click()
         p.wait_for_function("() => (document.querySelector('main h1') || {}).textContent === 'Sources'")
-        r.check(h1(w) == "Sources" and not p.locator("#more-pop").is_visible(), f"{label}: More opens the other views and closes")
-        r.check("current" in (p.locator("#more").get_attribute("class") or ""), f"{label}: More is marked while one of its views shows")
-        p.locator("#top .i-search").click()
-        p.wait_for_function("() => document.activeElement && document.activeElement.id === 'f-q'")
-        r.check(h1(w) == "Skills", f"{label}: search opens the skills with the search box focused")
+        p.wait_for_timeout(400)
+        r.check(h1(w) == "Sources" and p.locator('[data-mobile="true"]').count() == 0, f"{label}: More opens the other views and closes")
+        r.check(p.locator("#tabbar button").get_attribute("data-current") == "true", f"{label}: More is marked while one of its views shows")
         tab_top = p.locator("#tabbar").bounding_box()["y"]
         p.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
         p.wait_for_timeout(200)
-        last = p.locator("main > *").last.bounding_box()
-        r.check(last["y"] + last["height"] <= tab_top + 1, f"{label}: the end of the page clears the tab bar", f"{last} {tab_top}")
+        end = p.evaluate("() => Math.max(...[...document.querySelector('[data-view]').children]"
+                         ".filter((e) => e.id !== 'tabbar').map((e) => e.getBoundingClientRect().bottom))")
+        r.check(end <= tab_top + 1, f"{label}: the end of the page clears the tab bar", f"{end} {tab_top}")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error in the phone bars", str(w.errors[:3]))
     finally:
         w.close()
@@ -1170,22 +1164,20 @@ def stage(r: Report, label: str, name: str, function, *args) -> None:
         r.check(False, f"{label}: the {name} stage stopped", str(exc).splitlines()[0][:200])
 
 
+
 def plant_innerhtml(folder: Path) -> None:
-    """In an export, or in the folder of each `skill-hall ui` run under a cache folder."""
-    if not (folder / "views.js").is_file():
+    """In an export, or in the folder of each `skill-hall ui` run under a cache folder: the page's script sets a
+    string as markup before anything else, which the policy's Trusted Types rule must refuse."""
+    if not (folder / "app.js").is_file():
         runs = sorted(folder.glob("run-*/export/"))
         if not runs:
             raise SystemExit(f"no page files to plant in {folder}")
         for run in runs:
             plant_innerhtml(run)
         return
-    views = folder / "views.js"
-    text = views.read_text(encoding="utf-8")
-    target = 'el("p", { class: "what" }, f.message)'
-    if target not in text:
-        raise SystemExit("the renderer to plant was not found")
-    views.write_text(text.replace(target, '(() => { const p = el("p", { class: "what" }); p.innerHTML = f.message; return p; })()'),
-                     encoding="utf-8")
+    page = folder / "app.js"
+    page.write_text('document.createElement("p").innerHTML = "<b>planted</b>";\n' + page.read_text(encoding="utf-8"),
+                    encoding="utf-8")
 
 
 def fixture_run(args, r: Report) -> None:
@@ -1212,7 +1204,7 @@ def fixture_run(args, r: Report) -> None:
         if args.plant == "innerhtml":
             plant_innerhtml(site)
             plant_innerhtml(cache)
-            print("PLANT  one renderer uses innerHTML, in the export and in the served folder", flush=True)
+            print("PLANT  the page sets a string as markup, in the export and in the served folder", flush=True)
         static = StaticServer(site)
         try:
             with sync_playwright() as pw:
@@ -1232,11 +1224,9 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, label, "walkthrough", walkthrough, r, browser, base, catalog, label, names)
                     stage(r, label, "settings", settings, r, browser, base, catalog, label, label == "ui")
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
-                          ROUTES + ["#/skill/" + _enc(names["hostile"])])
-                    stage(r, label, "top bar", header_and_focus, r, browser, base, label)
-                    stage(r, label, "react view", react_view, r, browser, base, label)
-                    stage(r, label, "react accessibility", accessibility, r, browser, base.rsplit("/", 1)[0] + "/next.html", label, axe,
-                          ["#/", "#/skills", "#/skill/alpha", "#/evals/new", "#/settings"])
+                          ROUTES + ["#/skill/" + _enc(names["hostile"]), NO_MATCH_ROUTE])
+                    stage(r, label, "views", views, r, browser, base, label)
+                    stage(r, label, "focus and tab bar", focus_and_tabbar, r, browser, base, label)
                     stage(r, label, "clear filters", clear_filters, r, browser, base, label)
                     stage(r, label, "phone bars", phone_bars, r, browser, base, label)
                     for size in LAYER_SIZES:
@@ -1260,17 +1250,12 @@ def fixture_run(args, r: Report) -> None:
                 results_ui = UiProcess(args.skill_hall, results.home, results.root / "cache")
                 try:
                     print("----  ui with one recorded result", flush=True)
+                    result_routes = ["#/", "#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends",
+                                     "#/improve", f"#/skill/{RESULT_SKILL}", f"#/skill/{RESULT_SKILL}/evals"]
                     stage(r, "result", "result page", result_page, r, browser, results_ui.url, "result", record_id)
-                    stage(r, "result", "390 px", phone_width, r, browser, results_ui.url, "result",
-                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends", "#/improve",
-                           f"#/skill/{RESULT_SKILL}"])
-                    stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe,
-                          ["#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/trends"])
-                    stage(r, "result", "react view", react_view, r, browser, results_ui.url + "index.html", "result",
-                          ["#/", "#/evals", f"#/result/{RESULT_SKILL}/{record_id}", "#/scorecard", "#/trends",
-                           f"#/skill/{RESULT_SKILL}", f"#/skill/{RESULT_SKILL}/evals"])
-                    stage(r, "result", "react accessibility", accessibility, r, browser, results_ui.url + "next.html", "result",
-                          axe, ["#/", f"#/result/{RESULT_SKILL}/{record_id}", "#/trends", f"#/skill/{RESULT_SKILL}"])
+                    stage(r, "result", "390 px", phone_width, r, browser, results_ui.url, "result", result_routes)
+                    stage(r, "result", "views", views, r, browser, results_ui.url, "result", result_routes)
+                    stage(r, "result", "accessibility", accessibility, r, browser, results_ui.url, "result", axe, result_routes)
                 finally:
                     results_ui.stop()
                 rated = Home(cleanups)
@@ -1283,9 +1268,9 @@ def fixture_run(args, r: Report) -> None:
                     print("----  ui with eval records: the Evals list and the setup form", flush=True)
                     stage(r, "evals", "evals and setup", evals_and_setup, r, browser, rated_ui.url, "evals", rated_names)
                     stage(r, "evals", "390 px", phone_width, r, browser, rated_ui.url, "evals",
-                          ["#/evals", "#/evals?show=hurts", "#/evals/new"])
+                          ["#/", "#/evals", "#/evals?show=hurts", "#/evals/new"])
                     stage(r, "evals", "accessibility", accessibility, r, browser, rated_ui.url, "evals", axe,
-                          ["#/evals", "#/evals/new"])
+                          ["#/", "#/evals", "#/evals/new"])
                 finally:
                     rated_ui.stop()
                 if args.plant is None:
@@ -1338,7 +1323,7 @@ def real_run(args, r: Report) -> None:
                 r.check(count(w, "skills-list") == f"{s['skills']} of {s['skills']} skills shown", "real: the skills list counts every skill")
                 w.go(ui.url + "#/tools")
                 for t in catalog["agent_tools"]:
-                    card = w.page.locator(f'section[data-tool="{t["id"]}"]')
+                    card = w.page.locator(f'[data-tool="{t["id"]}"]')
                     dups = sum(1 for f in catalog["findings"] if f["kind"] == "DUPLICATE" and f.get("agent_tool") == t["id"])
                     loads = card.locator('[data-count="loads"]').text_content()
                     tool_dups = card.locator('[data-count="tool-duplicates"]').text_content()
@@ -1403,3 +1388,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
