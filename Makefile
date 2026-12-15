@@ -42,9 +42,9 @@ test-js:
 	node --test tests/js/*.test.mjs
 
 # The React web view (ui/): React and Vite, pinned in ui/package-lock.json, installed with scripts off, built into
-# src/skill_hall/web/ as next.js and next.css. The built files are committed so that the package, an sdist and an
+# src/skill_hall/web/ as app.js and app.css. The built files are committed so that the package, an sdist and an
 # install from git need no Node; ui-check (in CI) builds again and fails when they differ from the commit.
-UI_BUILT := src/skill_hall/web/next.js src/skill_hall/web/next.css
+UI_BUILT := src/skill_hall/web/app.js src/skill_hall/web/app.css
 
 ui:
 	cd ui && npm ci --ignore-scripts --no-audit --no-fund && npm run build

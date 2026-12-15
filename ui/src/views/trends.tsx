@@ -31,12 +31,12 @@ export function ScorecardView() {
     id: r.name, name: r.name, rank: i, runs: r.runs || 0, cost: typeof r.cost_usd === "number" ? r.cost_usd : -1, version: versionText(r.new_version), r,
   }));
   const columns: Column<ScoreRow>[] = [
-    { key: "name", label: "Skill", sort: true, render: (x) => <Link to={{ view: "skill", name: x.name }} className="font-semibold hover:underline">{x.name}</Link> },
+    { key: "name", label: "Skill", sort: true, render: (x) => <span className="block min-w-0 max-w-[16rem] whitespace-normal break-words"><Link to={{ view: "skill", name: x.name }} className="font-semibold hover:underline">{x.name}</Link></span> },
     { key: "rank", label: "Does it help", sort: true, render: (x) => (
       <span className="flex flex-wrap items-center gap-2"><Verdict kind={x.r.help.kind} word={x.r.help.word} />
         {x.r.with_without && <span className="hidden font-mono text-[11px] text-muted-foreground lg:inline">{M.helpNumbers(x.r.with_without)}</span>}</span>
     ) },
-    { key: "runs", label: "Runs", sort: true, align: "right", mono: true },
+    { key: "runs", label: "Runs", sort: true, align: "right", mono: true, wide: true },
     { key: "cost", label: "Cost", sort: true, align: "right", mono: true, wide: true, render: (x) => M.moneyText(x.r.cost_usd) },
     { key: "version", label: "Latest new version", wide: true, render: (x) => <span className="text-xs">{x.version}</span> },
   ];
@@ -290,7 +290,7 @@ export function TrendsView() {
   const gaps = M.modelGaps(all);
   const anyRuns = Object.values(t.runs || {}).some((runs: Any) => runs.some((v: number) => v > 0));
   const modelNote = gaps.known === 0 ? "No run has a model yet: only Claude Code reports the model, in the cost events skill-hall collect receives."
-    : gaps.unknown > 0 ? `${M.countOf(gaps.unknown, "run")} of ${gaps.known + gaps.unknown} have no model and count only under All models.`
+    : gaps.unknown > 0 ? `${M.countOf(gaps.unknown, "run")} of ${gaps.known + gaps.unknown} have no model and count only under All models: ${gaps.tools.map(([id, k]: [string, number]) => `${id === "claude-code" ? "Claude Code without skill-hall collect" : M.toolName(ctx.idx, id)} ${k}`).join(", ")}. Only Claude Code reports the model, in the cost events skill-hall collect receives.`
       : "Every run has a model, taken from the API request in its session nearest its start.";
   return (
     <Page title="Trends" crumbs={["skill-hall", "trends"]} actions={<ToolPicker />}

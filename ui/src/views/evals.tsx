@@ -56,7 +56,7 @@ export function EvalsView() {
               {rows.map((r: Any) => {
                 const st = M.recordState(r);
                 return (
-                  <li key={`${r.skill}/${r.id}`} className={cn("grid gap-x-4 gap-y-2 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(9rem,1fr)_8rem_10rem] md:items-center", st.kind === "hurts" && "bg-hurts-bg/40")}>
+                  <li key={`${r.skill}/${r.id}`} data-record={`${r.skill}/${r.id}`} className={cn("grid gap-x-4 gap-y-2 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(9rem,1fr)_8rem_10rem] md:items-center", st.kind === "hurts" && "bg-hurts-bg/40")}>
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <Verdict kind={st.kind} word={st.word} />
                       <Link to={{ view: "result", name: r.skill, id: r.id }} className="min-w-0 truncate font-semibold hover:underline">{r.skill}</Link>
@@ -82,7 +82,7 @@ export function EvalsView() {
 // ---------- One result ----------
 
 const MARK = { ok: Check, fail: X, info: Info, unchecked: CircleHelp } as const;
-const MARK_STYLE: Record<string, string> = { ok: "bg-helps-bg text-helps", fail: "bg-hurts-bg text-hurts", info: "bg-info-bg text-info", unchecked: "bg-muted text-muted-foreground" };
+const MARK_STYLE: Record<string, string> = { ok: "bg-helps-bg text-helps", fail: "bg-hurts-bg text-hurts", info: "bg-muted text-muted-foreground", unchecked: "bg-muted text-muted-foreground" };
 const STATE_WORDS: Record<string, string> = { ok: "passed", fail: "failed", info: "for information", unchecked: "unchecked" };
 
 function Checks({ checks, label }: { checks: Any[]; label: string }) {
@@ -211,13 +211,16 @@ function Prompts({ comparison, title }: { comparison: Any; title: string }) {
     )}>
       <div role="img" data-strip="prompts" aria-label={`${M.countOf(rows.length, "prompt")}, highest score first: ${tally.won} won, ${tally.tied} tied, ${tally.lost} lost`}
         className="flex flex-wrap gap-1.5">
-        {byScore.map((r: Any) => <span key={r.label} title={`${r.label}: ${M.pctText(r.score)}, ${r.result === "-" ? "not scored" : r.result}`} className={cn("size-4 rounded-sm", DOT[r.result])} />)}
+        {byScore.map((r: Any) => <span key={r.label} data-result={r.result} title={`${r.label}: ${M.pctText(r.score)}, ${r.result === "-" ? "not scored" : r.result}`} className={cn("size-4 rounded-sm", DOT[r.result])} />)}
       </div>
-      <details className="mt-4">
+      <details className="mt-4" data-numbers="">
         <summary className="cursor-pointer text-sm font-medium">Show the numbers</summary>
-        <ul className="mt-2 grid grid-cols-2 gap-x-6 font-mono text-xs sm:grid-cols-3 lg:grid-cols-4">
-          {rows.map((r: Any) => <li key={r.label} className="flex justify-between border-b py-1"><span>{r.label}</span><span className={cn(r.result === "lost" && "text-hurts", r.result === "won" && "text-helps")}>{M.pctText(r.score)}</span></li>)}
-        </ul>
+        <div className="mt-2 max-h-80 overflow-auto" role="region" tabIndex={0} aria-label="Each prompt's score">
+          <table className="w-full font-mono text-xs">
+            <thead><tr><th scope="col" className="border-b py-1 text-left font-medium text-muted-foreground">Prompt</th><th scope="col" className="border-b py-1 text-right font-medium text-muted-foreground">Score</th><th scope="col" className="border-b py-1 text-right font-medium text-muted-foreground">Result</th></tr></thead>
+            <tbody>{rows.map((r: Any) => <tr key={r.label}><th scope="row" className="border-b py-1 text-left font-normal">{r.label}</th><td className="border-b py-1 text-right">{M.pctText(r.score)}</td><td className={cn("border-b py-1 text-right", r.result === "lost" && "text-hurts", r.result === "won" && "text-helps")}>{r.result === "-" ? "not scored" : r.result}</td></tr>)}</tbody>
+          </table>
+        </div>
       </details>
       <Note className="mt-3">The record keeps no prompt text or answer, so pairs cannot be shown side by side here.</Note>
     </Card>

@@ -1,11 +1,10 @@
 // node --test: the web view's pure logic (routes, the agent-tool filter, findings, rows, filters, sorting, pages,
-// the front-matter split, the diff model) and dom.js's attribute list.
+// the front-matter split, the diff model).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as m from "../../src/skill_hall/web/model.js";
-import { allowedAttribute, allowedTag } from "../../src/skill_hall/web/dom.js";
 
 const HEX = "a".repeat(64);
 
@@ -219,17 +218,6 @@ test("own() never returns what an object inherits", () => {
   assert.equal(m.own(null, "a"), undefined);
 });
 
-test("dom.js takes no attribute that loads, runs or styles content", () => {
-  for (const name of ["href", "src", "srcset", "srcdoc", "style", "onclick", "onerror", "onload", "action",
-    "formaction", "xlink:href", "aria-label onclick", "data", "poster", "background"]) {
-    assert.equal(allowedAttribute(name), false, name);
-  }
-  for (const name of ["id", "role", "for", "type", "value", "aria-label", "aria-current", "tabindex", "selected",
-    "checked", "list"]) {
-    assert.equal(allowedAttribute(name), true, name);
-  }
-});
-
 test("small formatters", () => {
   assert.equal(m.estimateTokens(10), 3);
   assert.equal(m.estimateTokens(0), 0);
@@ -271,17 +259,6 @@ test("offered keeps a chosen value the list no longer holds, so the control show
   assert.deepEqual(m.offered(options, "core", "x"), options);
   assert.deepEqual(m.offered(options, "", "x"), options);
   assert.deepEqual(m.offered(options, "domain", "not here"), [...options, ["domain", "domain (not here)"]]);
-});
-
-test("el builds only the elements on its list", () => {
-  for (const tag of ["div", "p", "span", "a", "table", "pre", "select", "option", "input", "button", "nav", "section",
-    "details", "summary", "time", "fieldset", "legend", "datalist"]) {
-    assert.equal(allowedTag(tag), true, tag);
-  }
-  for (const tag of ["script", "style", "iframe", "object", "embed", "base", "meta", "link", "form", "frame", "img",
-    "svg", "math", "template", "SCRIPT", "a ", ""]) {
-    assert.equal(allowedTag(tag), false, tag);
-  }
 });
 
 // ---------- Eval records ----------
@@ -762,10 +739,6 @@ test("the tool picker's sub-line counts skills and says usage only when events c
   assert.equal(m.toolSubline(idx, "codex", measures), "1 skill");
   assert.equal(m.toolSubline(idx, "claude-code", null), "2 skills", "a published site says nothing about usage");
   assert.equal(m.toolSubline(idx, "claude-code", { sources: {} }), "2 skills", "an older scorecard without by_tool");
-});
-
-test("dom.js takes the popover attributes and still refuses the rest", () => {
-  for (const name of ["popover", "popovertarget", "popovertargetaction"]) assert.equal(allowedAttribute(name), true, name);
 });
 
 // ---------- Trends ----------

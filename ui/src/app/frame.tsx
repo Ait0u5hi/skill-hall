@@ -139,9 +139,9 @@ function Footer() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
-        <span title={M.formatTime(catalog.generated_at)}>Scanned {M.relativeTime(catalog.generated_at) || M.formatTime(catalog.generated_at)}</span>
+        <span data-scanned="" title={M.formatTime(catalog.generated_at)}>Scanned {M.relativeTime(catalog.generated_at) || M.formatTime(catalog.generated_at)}</span>
         {kind === "fail"
-          ? <Link to={{ view: "overview", at: "attention" }} className="rounded-full bg-hurts-bg px-2 py-0.5 font-semibold text-hurts hover:underline" label="Open Needs attention">{M.checkWord(s)}</Link>
+          ? <span data-check="fail"><Link to={{ view: "overview", at: "attention" }} className="rounded-full bg-hurts-bg px-2 py-0.5 font-semibold text-hurts hover:underline" label="Open Needs attention">{M.checkWord(s)}</Link></span>
           : <span data-check={kind} className={cn("rounded-full px-2 py-0.5 font-semibold", kind === "pass" ? "bg-helps-bg text-helps" : "bg-muted")}>{M.checkWord(s)}</span>}
       </div>
       <div className="flex items-center justify-between gap-2">
@@ -158,7 +158,7 @@ export function ToolPicker() {
   const n = catalog.summary.skills;
   const options = [{ value: "", label: "All agent tools", description: `${n} ${n === 1 ? "skill" : "skills"}` },
     ...catalog.agent_tools.map((t: { id: string; name: string }) => ({ value: t.id, label: t.name, description: M.toolSubline(idx, t.id, bundle.measures || null) }))];
-  return <Picker name="agent-tool" label={<span>Agent tool</span>} variant="chip" options={options} value={tool} onChange={setTool} className="max-w-full" />;
+  return <Picker name="agent-tool" label={<span>{"Agent tool "}</span>} variant="chip" options={options} value={tool} onChange={setTool} className="max-w-full" />;
 }
 
 // The phone: closes the sheet when the view changes, and draws the bottom tab bar (four views and the menu).
@@ -178,7 +178,7 @@ function PhoneNav({ section }: { section: string }) {
           <Icon className="size-5" aria-hidden />{label}
         </a>
       ))}
-      <button type="button" onClick={() => { logAction("tab.menu"); toggleSidebar(); }}
+      <button type="button" data-current={inMenu ? "true" : undefined} onClick={() => { logAction("tab.menu"); toggleSidebar(); }}
         className={cn("flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground", inMenu && "text-primary")}>
         <Menu className="size-5" aria-hidden />More
       </button>
@@ -191,8 +191,9 @@ function ViewArea({ section }: { section: string }) {
   const first = useRef(true);
   const View = VIEWS[route.view] || NotFound;
   // A new view starts at the top with focus on its heading (not on the first draw, and not when only a filter in
-  // the address changed); #/?at=attention scrolls to Needs attention.
-  const key = `${route.view}|${route.name ?? ""}|${route.tab ?? ""}|${route.id ?? ""}|${route.section ?? ""}`;
+  // the address or a skill's tab changed: focus stays on the tab just chosen); #/?at=attention scrolls to Needs
+  // attention.
+  const key = `${route.view}|${route.name ?? ""}|${route.id ?? ""}|${route.section ?? ""}`;
   useEffect(() => {
     if (route.at === "attention") {
       const at = document.getElementById("attention");

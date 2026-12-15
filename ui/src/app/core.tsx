@@ -122,9 +122,9 @@ export function Track({ interval, rate, kind, noise, className }: {
 }) {
   const pct = (x: number) => `${Math.max(0, Math.min(100, x * 100))}%`;
   return (
-    <span aria-hidden className={cn("relative block h-3 w-full min-w-24 rounded-full bg-muted", className)}>
+    <span aria-hidden data-track="interval" className={cn("relative block h-3 w-full min-w-24 rounded-full bg-muted", className)}>
       {noise && <span className="absolute inset-y-0 rounded-full bg-info/15" style={{ left: pct(noise[0]), right: `calc(100% - ${pct(noise[1])})` }} />}
-      <span className="absolute inset-y-[-2px] left-1/2 border-l border-dashed border-muted-foreground/60" />
+      <span data-half="" className="absolute inset-y-[-2px] left-1/2 border-l border-dashed border-muted-foreground/60" />
       {interval && <span className={cn("absolute inset-y-0.5 rounded-full", TRACK_FILL[kind] || TRACK_FILL.none)}
         style={{ left: pct(interval[0]), right: `calc(100% - ${pct(interval[1])})` }} />}
       {typeof rate === "number" && <span className={cn("absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card", TRACK_MARK[kind] || TRACK_MARK.none)}
@@ -257,7 +257,7 @@ export function LinkSegments({ value, options, label }: { value: string; options
   return (
     <nav aria-label={label} className="inline-flex max-w-full flex-wrap gap-1 rounded-full bg-muted p-1">
       {options.map(([key, text, to]) => (
-        <a key={key} href={hashHref(to)} aria-current={key === value ? "page" : undefined}
+        <a key={key} href={hashHref(to)} aria-current={key === value ? "page" : undefined} data-filter={key}
           onClick={() => logAction("tab.open", { to: hashHref(to) })}
           className={cn("inline-flex h-8 items-center rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             key === value && "bg-card text-foreground shadow-sm")}>
