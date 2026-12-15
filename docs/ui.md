@@ -5,8 +5,10 @@
 run the catalog first, so the page is a scan taken when the command started, and it says when
 ("Scanned ...").
 
-The page is plain ES modules over the catalog's JSON, served by the command or written out, and
-its colours and type are held to the contrast that `tests/test_ui_contrast.py` measures.
+The page is a React view over the catalog's JSON, built ahead of time into one script and one
+stylesheet (no Node is needed to run it), served by the command or written out. Its colours come
+from Skill Hall's exported theme and are held to the contrast that `tests/test_ui_contrast.py`
+measures.
 
 ## Running it
 
@@ -229,31 +231,44 @@ on the page. `GET /api/machines` lists the machines for a signed-in browser.
 
 ## What it shows
 
-- **Overview**: the counts (skills, copies, variants and each kind of finding), the one next step,
-  and every finding ranked: DUPLICATE, then FORK, then PARSE, then UNREADABLE. With nothing to fix,
-  it says so.
-- **Skills**: search, filters (source, finding, tier), sorting (name, findings, copies, size,
-  agent tools) and pages of 200. The filters live in the address, so a filtered list can be
-  bookmarked. A skill that one folder gives to several agent tools carries a "shared by N agent
-  tools" tag.
-- **A skill's page**: the description and front matter; its findings; each variant with its copies
-  (where each lives, which agent tool loads it and under what name, which source holds it); the
-  size in lines, bytes and estimated tokens (labelled as estimates); the measures panel; the
-  SKILL.md text with line numbers, the front matter shaded; and the files.
+A sidebar lists the views (Measure: Cockpit, Skills, Evals, Trends, Improve; Catalog: Agent tools,
+Sources, Settings) with counts, the New evaluation button, and at its foot when the catalog was
+scanned, the check, where the page runs and the theme switch. At 767 px and under a tab bar at the
+bottom holds Cockpit, Skills, Evals, Trends and More, which opens the sidebar as a sheet.
+
+- **Cockpit**: harm first. A skill whose latest with/without test says it makes answers worse
+  opens the page in red, with its win rate and the two ways forward. Then the numbers (hurts,
+  helps, skills, runs), how many skills help, have no detectable effect or were never tested, the
+  one next step, the latest results, the tiers, the catalog's counts, and every finding ranked:
+  harm, then DUPLICATE, FORK, PARSE and UNREADABLE. With nothing to fix, it says so.
+- **Skills**: one row per skill, the ones that hurt first: verdict, runs, the agent tools that
+  load it and its size. Quick views (Hurts, No test, Problems, Unused) with counts, filters
+  (source, tier, problem) kept in the address so a filtered list can be bookmarked, a filter box
+  and sortable columns. A skill that one folder gives to several agent tools carries a "shared by
+  N agent tools" tag.
+- **A skill's page**: its verdict and the one thing to do about it first, then its tiles, the
+  blind win rate, and five tabs, each its own address: Overview (measures, size), Copies (each
+  variant with its copies: where each lives, which agent tool loads it and under what name, which
+  source holds it), SKILL.md (the text with line numbers, the front matter shaded), Evals and
+  Files.
 - **A diff**: each fork against the reference variant (the copy in the first source, in
   configuration order), made by the command with Python's difflib.
+- **Evals**: every result recorded on this machine, newest first, with filters (Hurts first) kept
+  in the address; each result opens on its verdict, then its win rates and intervals, the trust
+  checks, the prompts and what each arm cost. **New evaluation** builds the command, and where
+  `skill-hall ui` serves the page it can start a with/without test.
 - **Agent tools**: for each agent tool, the folders it reads, the skills it lists from disk, its
   duplicates, and what cannot be read from disk (for Claude Code: skills that claude.ai supplies
   to a session, and built-in skills), so its counts are a floor.
 - **Sources**: each configured source, its git revision and whether it has uncommitted changes,
   and how many skills it holds.
-- **Trends**: runs per week by what we know about each skill, win rates, rising and fading skills,
-  a heat map, and how runs ended. A model switch splits the runs by the model each used, read
-  from Claude Code's cost events (`skill-hall collect`): a run takes the model of the API request
-  in its own session nearest its start, preferring a request tied to the same skill. skill-hall's
-  hooks for the other agent tools record no model, so their runs, and Claude Code's without
-  `collect`, appear only under All models; the page says how many and from which tool. How runs
-  ended and the win rates count every model. The model is kept in the address
+- **Trends** and the **Scorecard**: runs per week by what we know about each skill, win rates,
+  rising and fading skills, a heat map, and how runs ended. A model switch splits the runs by the
+  model each used, read from Claude Code's cost events (`skill-hall collect`): a run takes the
+  model of the API request in its own session nearest its start, preferring a request tied to the
+  same skill. skill-hall's hooks for the other agent tools record no model, so their runs, and
+  Claude Code's without `collect`, appear only under All models; the page says how many and from
+  which tool. How runs ended and the win rates count every model. The model is kept in the address
   (`#/trends?model=NAME`).
 - **Improve**: the proposers (file, skillopt and command, then any named in `proposers.yaml`, by
   name only: their command lines stay on this machine) with the command that runs each, and the
@@ -261,25 +276,27 @@ on the page. `GET /api/machines` lists the machines for a signed-in browser.
   new-version eval of exactly its candidate decided: accepted (against the version it was made
   from), not accepted, or not evaluated, with the next command (the eval, or `improve apply`). A
   proposer's own claim is shown as a claim, never as a verdict. A published site leaves it out.
-- The **agent tool** switch at the top narrows every view to one agent tool. The browser remembers
-  it, and the theme (system, light or dark).
+- **Settings**: what the configuration file says, a section at a time, each change shown as the
+  lines or the `skill-hall config` command to make it.
+- The **agent tool** switch narrows every view to one agent tool. The browser remembers it, and the
+  theme (light or dark; the system's until you choose).
+- Every click that does something is logged in the browser's console as a `[wb]` line and a
+  `wb:action` event.
 
 The measures panel reads "not measured yet" for usage, with/without and cost per call, and names
 the record that will fill each one. Lint and Scan show the newest `skill-hall lint` and
 `skill-hall scan` results for the skill (for Scan, which scanners ran and which did not), say when
 a result was for an earlier version of the skill, and give the command when there is none.
 
-On screens 900 px and wider the top bar stays pinned; narrower, it scrolls away with the page.
-
 ## What keeps it safe
 
 A skill's text comes from whoever wrote it, so the page treats every string from the catalog or a
 skill as text, never as markup or code.
 
-- Every string reaches the page through `textContent`, and elements come from a fixed list (no
-  script, style, iframe, object, embed, base, meta, link, form, img or svg). The one place a link
-  target is set builds `#/...` routes from encoded names. A unit test (`tests/test_ui_sinks.py`)
-  fails if any shipped script:
+- Every string reaches the page as React text, which is never parsed as markup, and every link
+  target is a `#/...` route built from encoded names. A unit test (`tests/test_ui_sinks.py`) reads
+  the page's source (`ui/src/`, the vendored kit included; not the built `app.js`) and the
+  hand-written scripts (`model.js`, `signin.js`), and fails if any of them:
   - uses an HTML or code sink (`innerHTML`, `setHTMLUnsafe`, `eval` called or passed, and the
     like);
   - sets an `on*` handler, or a URL property (`href`, `src`, `host`, `pathname` and the rest)
@@ -288,7 +305,11 @@ skill as text, never as markup or code.
     function;
   - uses `Object.assign`, `Object.defineProperty`, `Reflect` or attribute nodes, each of which sets
     a name the search cannot see;
-  - outside `dom.js`, sets a property by a computed name or calls `createElement`.
+  - uses `dangerouslySetInnerHTML`, `createPortal` or a ref to set markup, a URL or a style;
+  - in a hand-written script, sets an attribute, a property by a computed name, or calls
+    `createElement`.
+
+  In the vendored folders it allows three named misreadings, each by its exact line.
 
   The test reads text, not the program, so it guards against slips rather than proving the page
   safe; the browser's Trusted Types rule below is the check that holds at run time.
@@ -389,39 +410,33 @@ An export holds the text of every skill it lists. Publishing it publishes them.
 
 - `make ci` runs the Python tests (server, bundle, sinks, contrast) and `node --test` over the
   page's pure logic (`tests/js/`).
-- The React view (`ui/`): React 19, Vite and Tailwind v4, pinned in `ui/package-lock.json` and
-  installed with `npm ci --ignore-scripts`. `make ui` builds it into `src/skill_hall/web/next.js` and
-  `next.css`, which are committed so that the package and an install from git need no Node;
-  `make ui-check` (in CI) fails when they differ from a fresh build. The page is `next.html`, under
-  the same policy as `index.html`; it links only `next.css`. It is built on the shared design
-  kit: shadcn/ui primitives (Base UI) in `ui/src/components/ui/`, the kit's parts (app shell, page
-  header, stat card, data table, picker, confirm, action log) in `ui/src/components/workbench/`
-  (pinned by `KIT-SOURCE`, never edited here), and Skill Hall's theme in `ui/src/design/`
-  (`theme.css`, `AI_RULES.md`, exported by the workbench's `tools/consume.py --format shadcn` and
-  pinned by `DESIGN-SOURCE`). `ui/src/index.css` adds the verdict colours as aliases of the theme's
-  status roles; nothing in `ui/src` writes a literal colour (`consume.py lint`). Base UI's own
-  style elements are turned off (`CSPProvider disableStyleElements`), since `style-src 'self'`
-  refuses them, and the views import kit parts one file at a time, so sonner (which writes a style
-  element when loaded) is not in the build. The sink search covers `ui/src/` (not the built file)
-  and also refuses `dangerouslySetInnerHTML`, a ref used to set markup, a URL or style, and
-  `createPortal`; in the vendored folders it allows three named misreadings, each by its exact
-  line. Every click that does something calls the kit's `logAction`: a `[wb]` console line and a
-  `wb:action` event. `ui/src/api.ts` is the typed client for the bundle files and the server's
-  `api/` routes. The views read their numbers through `model.js`, as the current view does.
-  Layout: a sidebar of views on a wide screen; at 767 px and under, a bottom tab bar (Cockpit,
-  Skills, Evals, Trends, More) and the sidebar as a sheet. `make e2e` draws every React view wide
-  and at 390 px, light and dark, and fails on a console error, a policy violation, sideways scroll,
-  a sidebar that does not mark the current view, or a serious axe finding.
+- The page (`ui/`): React 19, Vite and Tailwind v4, pinned in `ui/package-lock.json` and installed
+  with `npm ci --ignore-scripts`. `make ui` builds it into `src/skill_hall/web/app.js` and
+  `app.css`, which are committed so that the package and an install from git need no Node;
+  `make ui-check` (in CI) fails when they differ from a fresh build. `index.html` is written by
+  hand and links only those two files. The page is built on the shared React kit: shadcn/ui
+  primitives (Base UI) in `ui/src/components/ui/`, the kit's parts (app shell, page header, stat
+  card, data table, picker, confirm, action log) in `ui/src/components/workbench/` (pinned by
+  `KIT-SOURCE`, never edited here), and Skill Hall's theme in `ui/src/design/` (`theme.css`,
+  `AI_RULES.md`, exported by the workbench's `tools/consume.py --format shadcn` and pinned by
+  `DESIGN-SOURCE`). `ui/src/index.css` adds the verdict colours as aliases of the theme's status
+  roles; nothing in `ui/src` writes a literal colour (`consume.py lint`). Base UI's own style
+  elements are turned off (`CSPProvider disableStyleElements`), since `style-src 'self'` refuses
+  them, and the views import kit parts one file at a time, so sonner (which writes a style element
+  when loaded) is not in the build. `ui/src/api.ts` is the typed client for the bundle files and
+  the server's `api/` routes; the views read their numbers through `model.js`, which the node
+  tests cover.
 - `make e2e` drives Chromium with Playwright against `skill-hall ui`, and against the export served
   with no headers. Its fixture home holds every kind of finding, a skill whose name, description
   and body are hostile markup, a skill named `__proto__`, a skill whose SKILL.md links outside its
-  folder, and 205 more skills to fill two pages.
+  folder, and 205 more skills.
   The run fails on:
   - any console error, dialog or policy violation, on any page the run loads;
   - horizontal scroll at 390 px;
   - a serious or critical axe-core finding, in light and dark, at desktop and 390 px widths;
-  - a focused element landing wholly under the pinned top bar as focus moves back up a page, or
-    the bar covering more than 15% of a phone screen once the page is scrolled;
+  - a view that does not draw, wide and at 390 px, in light and dark, or a sidebar that does not
+    mark the current view;
+  - at 390 px, a focused element landing wholly under the tab bar as focus moves down a page;
   - at 390 and 1280 px, in light and dark: a box cutting its content off at the side, or a popover
     opening over another, outside the screen or under the phone's tab bar;
   - on the export, the meta policy failing to block `eval('1')` or a string assigned to
@@ -437,7 +452,8 @@ An export holds the text of every skill it lists. Publishing it publishes them.
 - Planted faults, each of which must make the run fail:
   - `.venv-e2e/bin/python tests/e2e/e2e_ui.py --skill-hall .venv/bin/skill-hall --axe <axe.min.js> --plant no-meta`:
     the export without its meta policy; both probes must then report that the code ran.
-  - `--plant innerhtml`: one renderer (the overview's list of findings) switched to `innerHTML`.
+  - `--plant innerhtml`: the page's script sets a string as markup before it draws, which the
+    policy's Trusted Types rule must refuse.
     Trusted Types must block it: the overview fails to draw, and the console and the policy report
     the block.
 - `make shots` saves a screenshot of every page and of each open menu, at 390 and 1280 px in light
