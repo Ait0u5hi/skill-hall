@@ -77,6 +77,26 @@ class ImproveTests(unittest.TestCase):
         self.assertEqual(record["versions"]["candidate_folder_sha256"], improve.folder_sha256(cand))
         self.assertIn("judge it with: skill-hall eval SPEC --candidate", result.stdout)
 
+    def test_two_proposals_in_the_same_second_are_both_kept(self):
+        """The keep folder is named by the second; a second run in that second takes the next one, not an error."""
+        cmd = self.proposer("""
+            import os, pathlib, uuid
+            md = pathlib.Path(os.environ["SKILL_HALL_SKILL_DIR"]) / "SKILL.md"
+            md.write_text(md.read_text() + "\\n" + uuid.uuid4().hex + "\\n")
+        """)
+        from skill_hall.improve import Proposer, propose
+        from datetime import datetime, timezone
+        at = datetime(2026, 12, 15, 5, 25, 52, tzinfo=timezone.utc)
+        state = self.state / "skill-hall"
+        prop = Proposer(name="command", kind="command", argv=[cmd])
+        first, rec1 = propose(self.skill, prop, state, self.env, now=at)
+        second, rec2 = propose(self.skill, prop, state, self.env, now=at)
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.parent.parent.name, "2026-12-15T05-25-52Z")
+        self.assertEqual(second.parent.parent.name, "2026-12-15T05-25-53Z")
+        self.assertEqual(rec2["generated_at"], "2026-12-15T05:25:53Z")
+        self.assertTrue(improve.PROPOSAL_ID.fullmatch(f"demo-skill/{second.parent.parent.name}"))
+
     def test_the_proposer_never_sees_the_evals(self):
         cmd = self.proposer("""
             import os, pathlib, sys
