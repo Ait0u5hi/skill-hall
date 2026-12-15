@@ -190,9 +190,9 @@ function OverviewTab({ skill, insts, reference, more }: { skill: Any; insts: Any
       )}
       <Card title="Measures" id="measures" eyebrow="what skill-hall recorded">
         {!m && <Note className="mb-3">{NO_MEASURES}</Note>}
-        <dl className="divide-y">
+        <dl className="divide-y" data-measures="">
           {MEASURES.map(([name, how]) => (
-            <div key={name} className="grid gap-1 py-3 sm:grid-cols-[11rem_minmax(0,1fr)]">
+            <div key={name} data-measure={name} className="grid gap-1 py-3 sm:grid-cols-[11rem_minmax(0,1fr)]">
               <dt className="text-sm font-medium" title={how}>{name}</dt>
               <dd className="min-w-0 text-sm">
                 {!m ? <span className="text-muted-foreground">not measured yet</span> : measureValue(name, row, m.days, skill.name, ctx.idx)}
@@ -229,11 +229,11 @@ function CopiesTab({ skill, insts }: { skill: Any; insts: Any[] }) {
           const variant: Any = variantOf.get(inst.variant);
           const diff = variant && !variant.reference ? M.own(M.own(ctx.bundle.diffs, skill.name), inst.variant) : null;
           return (
-            <li key={inst.id} className="space-y-2 py-4">
+            <li key={inst.id} data-instance="" className="space-y-2 py-4">
               <div className="flex flex-wrap items-center gap-2">
-                {variant && variant.reference ? <Chip className="bg-info-bg text-info">reference</Chip>
+                <span data-role={variant && variant.reference ? "reference" : registered.has(inst.id) ? "registered" : "differs"}>{variant && variant.reference ? <Chip className="bg-info-bg text-info">reference</Chip>
                   : registered.has(inst.id) ? <Chip className="bg-fork-bg text-fork">registered fork</Chip>
-                    : <Chip className="bg-dup-bg text-dup">differs</Chip>}
+                    : <Chip className="bg-dup-bg text-dup">differs</Chip>}</span>
                 <code className="sh-code">{inst.path}</code>
                 {diff && <Link to={{ view: "diff", name: skill.name, variant: inst.variant }} className="ml-auto text-sm font-medium text-primary hover:underline">
                   Compare: {diff.files_changed} {diff.files_changed === 1 ? "file differs" : "files differ"}</Link>}
@@ -305,7 +305,7 @@ function TextTab({ inst }: { inst: Any }) {
                 <Note className="mb-3">{M.countOf(lines.length, "line")}; the shaded lines are the front matter.{text.truncated ? ` Cut at ${ctx.bundle.caps.text_bytes} bytes; the file has ${text.bytes}.` : ""}</Note>
                 <pre tabIndex={0} aria-label="SKILL.md, numbered" className="max-h-[70vh] overflow-auto rounded-xl bg-muted/50 py-3 font-mono text-xs leading-relaxed">
                   {lines.map((line: string, i: number) => (
-                    <span key={i} className={cn("grid grid-cols-[3.5rem_1fr] pr-4", i <= fm.end && "bg-info-bg/60")}>
+                    <span key={i} data-line={i <= fm.end ? "fm" : "body"} className={cn("grid grid-cols-[3.5rem_1fr] pr-4", i <= fm.end && "bg-info-bg/60")}>
                       <span aria-hidden className="select-none pr-3 text-right text-muted-foreground/70">{i + 1}</span>
                       <span className="whitespace-pre-wrap break-words">{line || " "}</span>
                     </span>
@@ -399,7 +399,7 @@ export function SkillView() {
   return (
     <Page tabTitle={tab === "overview" ? skill.name : `${skill.name}: ${M.SKILL_TAB_LABELS[tab]}`}
       crumbs={["skills", skill.name]}
-      title={<span className="flex flex-wrap items-center gap-3 break-all">{skill.name} {m && <Verdict kind={help.kind} word={help.word} size="lg" />}</span>}
+      title={<span className="flex flex-wrap items-center gap-3 break-all"><span data-name="">{skill.name}</span> {m && <Verdict kind={help.kind} word={help.word} size="lg" />}</span>}
       actions={(
         <div className="flex flex-wrap items-center gap-2">
           <Link to={{ view: "setup", skill: skill.name, candidate: help.kind === "hurts" }} log="evaluation.new"
@@ -443,6 +443,13 @@ export function SkillView() {
 
 const ROW_STYLE: Record<string, string> = { add: "bg-helps-bg/70", del: "bg-hurts-bg/70", hunk: "bg-info-bg/60 text-info", meta: "text-muted-foreground", ctx: "" };
 
+// With an agent tool chosen: whether it loads this copy or another one.
+function copyLine(ctx: Any, skill: Any, variant: Any) {
+  const who = M.toolName(ctx.idx, ctx.tool);
+  const mine = skill.instances.map((id: string) => ctx.idx.instances.get(id)).filter((i: Any) => i && i.variant === variant.variant);
+  return mine.some((i: Any) => M.loadedBy(i, ctx.tool)) ? `${who} loads this copy.` : `${who} loads another copy, not this one.`;
+}
+
 export function DiffView() {
   const ctx = useApp();
   const skill = ctx.idx.skills.get(ctx.route.name);
@@ -466,6 +473,7 @@ export function DiffView() {
   const changed = d ? d.files.filter((f: Any) => f.status !== "same") : [];
   return (
     <Page title={`Differences in ${skill.name}`} crumbs={["skills", skill.name, "diff"]}>
+      {ctx.tool && <p data-shown={ctx.tool} className="-mt-2 text-sm text-muted-foreground">{copyLine(ctx, skill, variant)}</p>}
       <p className="-mt-2"><Link to={{ view: "skill", name: skill.name, tab: "copies" }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden />Back to {skill.name}</Link></p>
       {error ? <Note>The differences could not be loaded: {error}</Note> : !d ? <Note><span role="status">Loading the differences...</span></Note> : (
         <>
@@ -483,7 +491,7 @@ export function DiffView() {
                   ? <Note>Binary, or too large or too long to compare line by line; sizes {f.sizes?.[0] ?? "absent"} and {f.sizes?.[1] ?? "absent"} bytes.</Note>
                   : (
                     <pre tabIndex={0} aria-label={`Changes to ${f.path}`} className="max-h-[70vh] overflow-auto rounded-xl bg-muted/40 py-2 font-mono text-xs leading-relaxed">
-                      {M.diffRows(f.lines).map((row: Any, i: number) => <span key={i} className={cn("block whitespace-pre-wrap break-words px-3", ROW_STYLE[row.kind] || "")}>{row.text || " "}</span>)}
+                      {M.diffRows(f.lines).map((row: Any, i: number) => <span key={i} data-row={row.kind} className={cn("block whitespace-pre-wrap break-words px-3", ROW_STYLE[row.kind] || "")}>{row.text || " "}</span>)}
                     </pre>
                   )}
                 {f.truncated && <Note className="mt-2">The diff of this file is cut short.</Note>}

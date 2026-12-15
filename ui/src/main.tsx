@@ -1,4 +1,4 @@
-// The React web view (next.html): loads catalog.json and bundle.json from its own folder, draws the kit's app shell
+// The web view (index.html): loads catalog.json and bundle.json from its own folder, draws the kit's app shell
 // (a sidebar of views on a wide screen; a sheet and a bottom tab bar on a phone) and the view the hash names.
 // Remembered choices (the agent tool) live in localStorage, read and written inside try/catch so a page without
 // storage works. The theme is the kit's: the `dark` class on <html>, remembered by ThemeToggle.

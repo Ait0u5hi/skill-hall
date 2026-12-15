@@ -74,9 +74,9 @@ export function SetupView() {
       logAction("evaluation.start.refused", { status: err.status ?? null });
     }
   };
-  const question = (candidate: boolean, title: string, sub: string) => (
+  const question = (candidate: boolean, title: string, sub: string, id: string) => (
     <label className={cn("flex cursor-pointer gap-3 rounded-2xl p-4 ring-1 ring-border transition-colors hover:bg-muted/50", f.candidate === candidate && "bg-primary/5 ring-2 ring-primary")}>
-      <input type="radio" name="question" className="mt-1 accent-primary" checked={f.candidate === candidate}
+      <input type="radio" id={id} name="question" className="mt-1 accent-primary" checked={f.candidate === candidate}
         onChange={() => { logAction("evaluation.question", { candidate }); set("candidate", candidate); }} />
       <span><span className="block font-semibold">{title}</span><span className="block text-sm text-muted-foreground">{sub}</span></span>
     </label>
@@ -88,10 +88,10 @@ export function SetupView() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card title="Setup" id="setup">
           <form className="grid gap-5" onSubmit={(e) => e.preventDefault()}>
-            <fieldset className="grid gap-3 sm:grid-cols-2">
+            <fieldset className="grid gap-3 sm:grid-cols-2" data-question="">
               <legend className="sr-only">Question</legend>
-              {question(false, "Does it help?", "With the skill, without it and with a placebo, judged blind.")}
-              {question(true, "Is the new version no worse?", "A candidate SKILL.md against the version in use.")}
+              {question(false, "Does it help?", "With the skill, without it and with a placebo, judged blind.", "s-q-help")}
+              {question(true, "Is the new version no worse?", "A candidate SKILL.md against the version in use.", "s-q-candidate")}
             </fieldset>
             <Field id="s-spec" label="Spec" hint="the caliper spec file (YAML) whose tasks to run">
               <Input id="s-spec" className={INPUT} value={f.spec} autoComplete="off" spellCheck={false} onChange={(e) => set("spec", e.target.value.trim())} />
@@ -123,8 +123,8 @@ export function SetupView() {
             {!f.candidate ? (
               <fieldset className="grid gap-2" data-arms="">
                 <legend className="mb-1 text-sm font-medium">Arms</legend>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked disabled className="accent-primary" /> With the skill <span className="text-xs text-muted-foreground">always run</span></label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked disabled className="accent-primary" /> Without it <span className="text-xs text-muted-foreground">always run</span></label>
+                <label className="flex items-center gap-2 text-sm"><input id="s-arm-with" type="checkbox" checked disabled className="accent-primary" /> With the skill <span className="text-xs text-muted-foreground">always run</span></label>
+                <label className="flex items-center gap-2 text-sm"><input id="s-arm-without" type="checkbox" checked disabled className="accent-primary" /> Without it <span className="text-xs text-muted-foreground">always run</span></label>
                 <label className="flex items-start gap-2 text-sm"><input id="s-arm-placebo" type="checkbox" className="mt-0.5 accent-primary" checked={!f.noPlacebo}
                   onChange={(e) => { logAction("evaluation.placebo", { on: e.target.checked }); set("noPlacebo", !e.target.checked); }} />
                   <span>With a placebo <span className="block text-xs text-muted-foreground">a skill of the same name that says nothing; shows whether any skill at all changes the answers</span></span></label>
@@ -145,7 +145,7 @@ export function SetupView() {
           <Card title="Run it" id="cmd" eyebrow="in your terminal, or here">
             <CopyBlock text={command} label="The command" name="evaluate" />
             {warnings.length > 0 && (
-              <ul className="mt-4 space-y-1.5">
+              <ul className="mt-4 space-y-1.5" data-warnings="">
                 {warnings.map((w) => <li key={w} className="flex gap-2 text-sm text-caution"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />{w}</li>)}
               </ul>
             )}

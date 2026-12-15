@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Boxes } from "lucide-react";
 import { DataTable, type Column } from "@/components/workbench/data-table";
 import { Picker } from "@/components/workbench/picker";
+import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
 import { type Any, Chip, Finding, Link, M, Segments, Verdict, tokensText, useApp } from "../app/core";
@@ -47,7 +48,7 @@ export function SkillsView() {
   const tools = (r: Row) => (
     <span className="flex flex-wrap gap-1">
       {ctx.catalog.agent_tools.map((t: Any) => (
-        <span key={t.id} title={`${t.name}${r.raw.tools.includes(t.id) ? " loads it" : " does not load it"}`}
+        <span key={t.id} data-loaded={r.raw.tools.includes(t.id) ? t.id : undefined} title={`${t.name}${r.raw.tools.includes(t.id) ? " loads it" : " does not load it"}`}
           className={cn("rounded px-1.5 py-0.5 font-mono text-[10px]", r.raw.tools.includes(t.id) ? "bg-foreground/85 text-background" : "border border-dashed border-border text-muted-foreground")}>
           {t.name.split(" ")[0]}
         </span>
@@ -87,16 +88,23 @@ export function SkillsView() {
         <Segments name="skills.view" label="Show" value={quick} onChange={setQuick}
           options={QUICK.filter(([k]) => k !== "unused" || m).map(([k, w]) => [k, <>{w} <span className={cn("font-mono text-[11px]", k === "hurts" && counts.hurts > 0 && "text-hurts")}>{counts[k]}</span></>])} />
         <div className="flex flex-wrap gap-2" role="search" aria-label="Filter the skills">
-          {sources.length > 1 && <Picker name="skills.source" label={<span>Source</span>} variant="chip" value={String(query.source || "")} onChange={(v) => set({ source: v })}
+          {sources.length > 1 && <Picker name="skills.source" label={<span>{"Source "}</span>} variant="chip" value={String(query.source || "")} onChange={(v) => set({ source: v })}
             options={[{ value: "", label: "All sources" }, ...sources.map((s: Any) => ({ value: String(s.index), label: `${s.index}. ${s.path}` }))]} />}
-          {tiers.length > 0 && <Picker name="skills.tier" label={<span>Tier</span>} variant="chip" value={query.tier || ""} onChange={(v) => set({ tier: v })}
+          {tiers.length > 0 && <Picker name="skills.tier" label={<span>{"Tier "}</span>} variant="chip" value={query.tier || ""} onChange={(v) => set({ tier: v })}
             options={[{ value: "", label: "All tiers" }, ...tiers.map((t: string) => ({ value: t, label: t }))]} />}
-          <Picker name="skills.problem" label={<span>Problem</span>} variant="chip" value={query.finding || ""} onChange={(v) => set({ finding: v })}
+          <Picker name="skills.problem" label={<span>{"Problem "}</span>} variant="chip" value={query.finding || ""} onChange={(v) => set({ finding: v })}
             options={[{ value: "", label: "Any" }, { value: "DUPLICATE", label: "Duplicate" }, { value: "FORK", label: "Fork" },
               { value: "PARSE", label: "Parse error" }, { value: "none", label: "No problem" }]} />
         </div>
       </div>
-      {base.length === 0 ? (
+      <p role="status" aria-live="polite" data-count="skills-list" className="sr-only">{shown.length} of {M.countOf(base.length, "skill")} shown</p>
+      {base.length > 0 && shown.length === 0 ? (
+        <div className="sh-card p-10 text-center" data-state="no-match">
+          <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
+          <p className="mt-2 font-display font-bold">No skill matches</p>
+          <p className="mt-1 text-sm"><button type="button" className="sh-link" onClick={() => { logAction("skills.clear"); setQuick("all"); ctx.go({ view: "skills" }); }}>Clear search and filters</button></p>
+        </div>
+      ) : base.length === 0 ? (
         <div className="sh-card p-10 text-center" data-state="no-match">
           <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
           <p className="mt-2 font-display font-bold">No skill here</p>

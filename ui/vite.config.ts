@@ -1,7 +1,7 @@
-// Builds the React web view into the package's web folder as fixed names (next.html is written by hand): next.js
-// and next.css. One chunk, no inline script, no modulepreload polyfill, no source maps, so the page runs under the
+// Builds the React web view into the package's web folder as fixed names (index.html is written by hand): app.js
+// and app.css. One chunk, no inline script, no modulepreload polyfill, no source maps, so the page runs under the
 // unchanged policy (script-src 'self'; style-src 'self'; require-trusted-types-for 'script'). Tailwind compiles the
-// exported theme (src/design/theme.css) and the kit's classes into next.css.
+// exported theme (src/design/theme.css) and the kit's classes into app.css.
 import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -19,8 +19,8 @@ export default defineConfig({
     rollupOptions: {
       input: "src/main.tsx",
       output: {
-        entryFileNames: "next.js",
-        assetFileNames: "next[extname]",
+        entryFileNames: "app.js",
+        assetFileNames: "app[extname]",
         inlineDynamicImports: true,
         // Minified, but one statement per line: the repo's leak gate reads files line by line, and one
         // 200 KB line hides real findings and trips on library text (React's table of input types reads

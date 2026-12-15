@@ -99,7 +99,7 @@ class Served(unittest.TestCase):
 class Answers(Served):
     def test_the_page_and_its_files_are_served_at_the_root(self):
         for name, kind in (("", "text/html"), ("index.html", "text/html"), ("app.js", "text/javascript"),
-                           ("style.css", "text/css"), ("catalog.json", "application/json"),
+                           ("app.css", "text/css"), ("catalog.json", "application/json"),
                            ("bundle.json", "application/json"), ("icon.svg", "image/svg+xml")):
             with self.subTest(name=name):
                 status, headers, body = self.request("GET", self.prefix + name)

@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, FlaskConical, Layers } from "l
 import { StatGrid, type Stat } from "@/components/workbench/stat-card";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { cn } from "@/lib/utils";
-import { Page } from "../app/frame";
+import { Page, ToolPicker } from "../app/frame";
 import {
   type Any, Card, Chip, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
 } from "../app/core";
@@ -292,7 +292,7 @@ export function Cockpit() {
       : { label: "Copies", value: c.copies, detail: "in every folder read" },
   ];
   return (
-    <Page title="Cockpit" crumbs={["skill-hall", ctx.tool ? M.toolName(ctx.idx, ctx.tool) : "all agent tools"]}
+    <Page title="Cockpit" crumbs={["skill-hall", ctx.tool ? M.toolName(ctx.idx, ctx.tool) : "all agent tools"]} actions={<ToolPicker />}
       lede={ctx.tool ? `What ${M.toolName(ctx.idx, ctx.tool)} loads, read from the folders it uses on this machine.`
         : "Every skill copy in the configured sources and in the folders each agent tool reads, and whether each one helps."}>
       {hurting.length > 0 ? <Harm hurting={hurting} /> : v && tested > 0 ? (
