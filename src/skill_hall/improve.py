@@ -38,7 +38,7 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -50,6 +50,7 @@ from .paths import expand_user_path
 SCHEMA = "skill-hall/proposal@0"
 BUILTIN = ("file", "skillopt", "command")
 PROPOSER_TIMEOUT = 4 * 3600
+KEEP_TRIES = 60  # seconds a new proposal may move forward past folders already taken
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 SKILLOPT_DEFAULT = ("skillopt-sleep",)
 # skillopt-sleep flags that would let it write outside the scratch copy, or adopt its own result
@@ -254,6 +255,21 @@ def validate_candidate(current: Path, candidate: Path) -> list[str]:
     return problems
 
 
+def _new_keep_folder(parent: Path, stamp: datetime) -> tuple[Path, datetime]:
+    """A new folder for one proposal, named by its second (the id the page shows). A second proposal of the same
+    skill in the same second, or a folder an earlier failed run left, takes the next free second instead."""
+    parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(KEEP_TRIES):
+        keep = parent / stamp.strftime("%Y-%m-%dT%H-%M-%SZ")
+        try:
+            keep.mkdir()
+        except FileExistsError:
+            stamp += timedelta(seconds=1)
+            continue
+        return keep, stamp
+    raise ImproveError(f"{parent} has a proposal folder for each of the next {KEEP_TRIES} seconds; try again later")
+
+
 def propose(skill_dir: Path, proposer: Proposer, state: Path, env: dict[str, str],
             timeout: int = PROPOSER_TIMEOUT, now: datetime | None = None) -> tuple[Path, dict]:
     """Run one proposer on a scratch copy of skill_dir; keep and check its candidate. Returns (folder, record)."""
@@ -262,8 +278,7 @@ def propose(skill_dir: Path, proposer: Proposer, state: Path, env: dict[str, str
         raise ImproveError(f"{skill_dir} holds no SKILL.md")
     name = skill_name(skill_dir)
     stamp = (now or datetime.now(timezone.utc)).replace(microsecond=0)
-    keep = state / "improve" / re.sub(r"[^A-Za-z0-9._-]", "_", name) / stamp.strftime("%Y-%m-%dT%H-%M-%SZ")
-    keep.mkdir(parents=True, exist_ok=False)
+    keep, stamp = _new_keep_folder(state / "improve" / re.sub(r"[^A-Za-z0-9._-]", "_", name), stamp)
     claim: dict = {}
     with tempfile.TemporaryDirectory(prefix="skill-hall-improve.") as scratch_raw:
         scratch = Path(scratch_raw)
