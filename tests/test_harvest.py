@@ -17,7 +17,7 @@ from catalog_fixtures import Home, clean_env
 from skill_hall.evaluate import load_spec
 from skill_hall.harvest import clean
 
-TASK_KEYS = {"name", "prompt", "expect"}  # caliper refuses any key it does not know in a task
+TASK_KEYS = {"name", "prompt", "expect", "activates"}  # caliper refuses any key it does not know in a task
 
 
 def user(text, **extra) -> dict:
@@ -67,9 +67,12 @@ class Harvest(unittest.TestCase):
         tasks = self.tasks()
         self.assertEqual([t["prompt"] for t in tasks], ["Please tidy the notes in this folder and list what you removed.",
                                                         "tidy up the meeting notes for the week"])
-        self.assertEqual([t["name"] for t in tasks], ["real 000 (agent chose it)", "real 001 (typed command)"])
+        self.assertEqual([t["name"] for t in tasks], ["real 000 (agent chose it)", "real 001 (typed command, follow-up)"])
         for t in tasks:
             self.assertLessEqual(set(t), TASK_KEYS)
+            # caliper refuses a task with none of expect, assert and activates (caliper-eval 0.26.0 TaskSpec)
+            self.assertEqual(t["activates"], ["tidy"])
+        self.assertIn("1 of the prompts came after other prompts", done.stdout)
         text = self.spec.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# PRIVATE"))
         self.assertNotIn("ghp_", text)
@@ -77,6 +80,16 @@ class Harvest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.spec.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.spec.parent.stat().st_mode), 0o700)
         self.assertNotIn(str(self.h.home), done.stdout)
+
+    def test_real_tasks_written_without_a_check_get_one(self) -> None:
+        self.spec.parent.mkdir(parents=True)
+        self.spec.write_text(yaml.safe_dump({"skills": ["x/tidy/SKILL.md"], "tasks": [
+            {"name": "real 000 (agent chose it)", "prompt": "an older harvested prompt here"},
+            {"name": "mine", "prompt": "a task the person wrote", "expect": "something"}]}), encoding="utf-8")
+        self.run_cli("harvest", "tidy")
+        tasks = self.tasks()
+        self.assertEqual(tasks[0]["activates"], ["tidy"])
+        self.assertNotIn("activates", tasks[1])
 
     def test_harvest_twice_adds_nothing_new(self) -> None:
         self.run_cli("harvest", "tidy")

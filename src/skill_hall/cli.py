@@ -1150,6 +1150,11 @@ def _harvest(args: argparse.Namespace) -> int:
         return 2
     print(f"skill-hall harvest: {len(found)} distinct real prompts found, {added} added; {scrub.path(path)} now "
           f"holds {total} tasks. It is private: keep it out of every repository.")
+    follow_ups = sum(1 for f in found if f.follow_up)
+    if follow_ups:
+        print(f"{follow_ups} of the prompts came after other prompts in their session (named 'follow-up'): they may "
+              "lean on what was said before, which the eval's fresh session does not have. Rewrite or remove those "
+              "that make no sense alone.")
     if total < MIN_PROMPTS:
         print(f"A reported result needs {MIN_PROMPTS} or more tasks: add papercuts or more sessions first.")
     else:
