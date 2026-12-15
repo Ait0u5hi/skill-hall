@@ -96,6 +96,14 @@ class ImproveTests(unittest.TestCase):
         self.assertEqual(second.parent.parent.name, "2026-12-15T05-25-53Z")
         self.assertEqual(rec2["generated_at"], "2026-12-15T05:25:53Z")
         self.assertTrue(improve.PROPOSAL_ID.fullmatch(f"demo-skill/{second.parent.parent.name}"))
+    def test_a_timeout_below_one_second_is_refused(self):
+        for value in ("0", "-5"):
+            with self.subTest(timeout=value):
+                result = self.run_cli("propose", str(self.skill), "--proposer", "command", "--command", "true",
+                                      "--timeout", value)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(f"--timeout {value} must be 1 or more seconds", result.stderr)
+                self.assertEqual(self.kept(), [])
 
     def test_the_proposer_never_sees_the_evals(self):
         cmd = self.proposer("""

@@ -97,6 +97,15 @@ class Harvest(unittest.TestCase):
         self.assertIn("0 added", done.stdout)
         self.assertEqual(len(self.tasks()), 2)
 
+    def test_days_below_zero_or_max_below_one_is_refused(self) -> None:
+        """A negative --days read nothing and said "0 prompts"; --max 0 or less wrote nothing; both now say why."""
+        for flags in (["--days", "-1"], ["--max", "0"], ["--max", "-3"]):
+            with self.subTest(flags=flags):
+                done = self.run_cli("harvest", "tidy", *flags)
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn("--days is 0 (all) or more, and --max is 1 or more", done.stderr)
+                self.assertFalse(self.spec.exists())
+
     def test_the_spec_loads_as_an_eval_spec(self) -> None:
         self.run_cli("harvest", "tidy")
         spec = load_spec(self.spec, None)

@@ -1241,6 +1241,9 @@ def _improve(args: argparse.Namespace) -> int:
     if args.improve_command != "propose":
         print("skill-hall improve: propose or apply (skill-hall improve --help)", file=sys.stderr)
         return 2
+    if args.timeout < 1:
+        print(f"skill-hall improve propose: --timeout {args.timeout} must be 1 or more seconds", file=sys.stderr)
+        return 2
     eval_args = list(args.eval_args)
     if eval_args and not args.eval:
         print("skill-hall improve propose: arguments after -- go to `skill-hall eval`, so they need --eval SPEC",
@@ -1282,6 +1285,9 @@ def _harvest(args: argparse.Namespace) -> int:
     from .harvest import HarvestError, add_found, harvest, spec_path
     home = _home()
     scrub = HomeScrubber(home)
+    if args.days < 0 or args.max < 1:
+        print("skill-hall harvest: --days is 0 (all) or more, and --max is 1 or more", file=sys.stderr)
+        return 2
     try:
         path = spec_path(state_dir(os.environ, home), args.skill, Path(args.out).expanduser() if args.out else None)
         found = harvest(home, args.skill, days=args.days or None)
@@ -1289,7 +1295,7 @@ def _harvest(args: argparse.Namespace) -> int:
             print(f"skill-hall harvest: {len(found)} distinct real prompts ran {args.skill} in the sessions read; "
                   "nothing written")
             return 0
-        added, total = add_found(path, home, args.skill, found, limit=max(args.max, 0))
+        added, total = add_found(path, home, args.skill, found, limit=args.max)
     except HarvestError as exc:
         print(f"skill-hall harvest: {exc}", file=sys.stderr)
         return 2
