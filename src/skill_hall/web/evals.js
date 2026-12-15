@@ -370,7 +370,19 @@ export function setupView(ctx) {
   const candidateFields = el("div", { hidden: !route.candidate },
     field("s-candidate", "Candidate SKILL.md", "candidateMd", "the new version, beside its own folder"),
     field("s-heldout", "Held-out spec", "heldOut", "needed after 3 tries on one spec; prompts the candidate never saw"));
-  const placeboField = el("div", { hidden: route.candidate }, check("s-noplacebo", "Leave out the placebo arm", "noPlacebo"));
+  // The arms: with and without always run (they are the question); the placebo, a skill of the same name with no
+  // instructions, may be left out. The choice is the arms field of POST api/evals, and --no-placebo in the command.
+  const fixedArm = (id, label, sub) => el("label", { class: "opt", for: id },
+    el("input", { id, type: "checkbox", checked: true, disabled: true }), ` ${label} `, el("span", { class: "note" }, sub));
+  const placeboField = el("fieldset", { class: "arms", hidden: route.candidate, data: { arms: "" } },
+    el("legend", {}, "Arms"),
+    fixedArm("s-arm-with", "With the skill", "always run"),
+    fixedArm("s-arm-without", "Without it", "always run"),
+    el("label", { class: "opt", for: "s-arm-placebo" },
+      el("input", { id: "s-arm-placebo", type: "checkbox", checked: true,
+        on: { change: (e) => { form.set("noPlacebo", !e.target.checked); redraw(); } } }),
+      " With a placebo ", el("span", { class: "note" }, "a skill of the same name that says nothing; shows whether any "
+        + "skill at all changes the answers")));
 
   // The question: two large radio cards in one group, so arrow keys move between them.
   const pickQuestion = (candidate) => {

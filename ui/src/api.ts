@@ -61,6 +61,8 @@ export interface EvalRequest {
   k?: number;
   model?: string;
   judge_model?: string;
+  /** The arms to run: with and without always; the placebo unless left out. All three when absent. */
+  arms?: Array<"with" | "without" | "placebo">;
 }
 
 export interface Machine {

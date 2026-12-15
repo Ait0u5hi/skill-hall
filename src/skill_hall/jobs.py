@@ -26,6 +26,9 @@ from .paths import HomeScrubber
 JOBS_KEPT = 20
 LOG_TAIL_LINES = 40
 K_RANGE = (3, 20)
+# The arms an eval may run: with and without always, the placebo unless left out (`skill-hall eval --no-placebo`).
+ARMS = ("with", "without", "placebo")
+ARMS_NEEDED = ("with", "without")
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/\[\]\-]{0,99}$")
 _SKILL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$")
 SPEC_SUFFIX = ".eval.yaml"
@@ -82,7 +85,7 @@ def _tail(path: Path | None, scrub: HomeScrubber) -> list[str]:
 def eval_argv(command: list[str], given: dict, home: Path, skills: set[str]) -> tuple[list[str], dict]:
     """The `skill-hall eval` command line for a request from the page, and the checked values to show; JobRefused (400)
     names the first value that is not acceptable. command is how to reach this install."""
-    unknown = set(given) - {"spec", "skill", "k", "model", "judge_model"}
+    unknown = set(given) - {"spec", "skill", "k", "model", "judge_model", "arms"}
     if unknown:
         raise JobRefused(400, f"not a field of an eval: {', '.join(sorted(unknown))}")
     raw = given.get("spec")
@@ -125,6 +128,14 @@ def eval_argv(command: list[str], given: dict, home: Path, skills: set[str]) -> 
             raise JobRefused(400, f"{name}: letters, digits and . _ : @ / - only, at most 100")
         argv += [flag, value]
         shown[name] = value
+    arms = given.get("arms", list(ARMS))
+    if not isinstance(arms, list) or not all(isinstance(a, str) for a in arms) or len(set(arms)) != len(arms) \
+            or set(arms) - set(ARMS) or not set(ARMS_NEEDED) <= set(arms):
+        raise JobRefused(400, "arms: a list of with, without and placebo, without repeats; with and without are "
+                              "always run")
+    if "placebo" not in arms:
+        argv += ["--no-placebo"]
+    shown["arms"] = [a for a in ARMS if a in arms]
     argv += ["--", str(spec)]
     return argv, shown
 

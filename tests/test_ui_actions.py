@@ -65,6 +65,16 @@ class EvalArgv(Home):
                                            "--judge-model", "opus", "--", str(self.spec)])
         self.assertEqual(shown["spec"], "~/specs/alpha.eval.yaml")
 
+    def test_arms_default_to_all_three_and_the_placebo_may_be_left_out(self):
+        argv, shown = self.argv(spec=str(self.spec))
+        self.assertNotIn("--no-placebo", argv)
+        self.assertEqual(shown["arms"], ["with", "without", "placebo"])
+        argv, shown = self.argv(spec=str(self.spec), arms=["without", "with"])
+        self.assertEqual(argv[-3:], ["--no-placebo", "--", str(self.spec)], "a flag before the double dash")
+        self.assertEqual(shown["arms"], ["with", "without"], "shown in a fixed order")
+        argv, _ = self.argv(spec=str(self.spec), arms=["with", "without", "placebo"])
+        self.assertNotIn("--no-placebo", argv)
+
     def test_k_defaults_to_three(self):
         argv, _ = self.argv(spec=str(self.spec))
         self.assertEqual(argv[-4:], ["--k", "3", "--", str(self.spec)])
@@ -92,6 +102,13 @@ class EvalArgv(Home):
             {"spec": str(self.spec), "model": "a b"},
             {"spec": str(self.spec), "judge_model": "x" * 101},
             {"spec": str(self.spec), "candidate": "~/x/SKILL.md"},
+            {"spec": str(self.spec), "arms": ["with"]},  # without is always run
+            {"spec": str(self.spec), "arms": ["without", "placebo"]},
+            {"spec": str(self.spec), "arms": ["with", "without", "with"]},
+            {"spec": str(self.spec), "arms": ["with", "without", "--held-out"]},
+            {"spec": str(self.spec), "arms": "with,without"},
+            {"spec": str(self.spec), "arms": ["with", "without", 1]},
+            {"spec": str(self.spec), "arms": []},
         ]
         for given in cases:
             with self.subTest(given=given), self.assertRaises(JobRefused) as caught:
