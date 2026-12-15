@@ -81,9 +81,13 @@ def _percentile(values: list[int], q: float) -> int:
     return ordered[min(len(ordered), max(1, math.ceil(q * len(ordered)))) - 1]
 
 
+FILES_SHOWN = 20  # the most files one skill's "files read" lists, most-read first
+
+
 def _blank_ends() -> dict:
     return {"ended": 0, "durations": [], "outcomes": {k: 0 for k in OUTCOMES}, "tool_failures": 0,
-            "runs_with_tool_failures": 0, "failed_tools": {}}
+            "runs_with_tool_failures": 0, "failed_tools": {}, "reads_recorded": 0, "files": {},
+            "reads_not_recorded": {}}
 
 
 def _add_end(acc: dict, event: dict) -> None:
@@ -102,6 +106,14 @@ def _add_end(acc: dict, event: dict) -> None:
         for tool, count in tools.items():
             if isinstance(tool, str) and isinstance(count, int) and not isinstance(count, bool) and count > 0:
                 acc["failed_tools"][tool] = acc["failed_tools"].get(tool, 0) + count
+    read = event.get("files_read")
+    if isinstance(read, list):  # the agent tool's hooks record reads: an empty list is a run that read nothing
+        acc["reads_recorded"] += 1
+        for rel in {r for r in read if isinstance(r, str) and 0 < len(r) <= 200}:
+            acc["files"][rel] = acc["files"].get(rel, 0) + 1
+    else:
+        tool = event.get("tool") if isinstance(event.get("tool"), str) else "unknown"
+        acc["reads_not_recorded"][tool] = acc["reads_not_recorded"].get(tool, 0) + 1
 
 
 def _ends_out(acc: dict) -> dict | None:
@@ -112,7 +124,11 @@ def _ends_out(acc: dict) -> dict | None:
             "median_ms": _percentile(d, 0.5) if d else None, "p90_ms": _percentile(d, 0.9) if d else None,
             "outcomes": acc["outcomes"], "tool_failures": acc["tool_failures"],
             "runs_with_tool_failures": acc["runs_with_tool_failures"],
-            "failed_tools": dict(sorted(acc["failed_tools"].items()))}
+            "failed_tools": dict(sorted(acc["failed_tools"].items())),
+            "files_read": {"runs": acc["reads_recorded"],
+                           "files": sorted(acc["files"].items(), key=lambda kv: (-kv[1], kv[0]))[:FILES_SHOWN],
+                           "files_total": len(acc["files"]),
+                           "not_recorded": dict(sorted(acc["reads_not_recorded"].items()))}}
 
 
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
@@ -245,6 +261,7 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
             "cost_usd": cost.get("cost_usd"), "cost_per_run_usd": cost.get("cost_per_run_usd"),
             "with_without": row["with_without"], "new_version": version_cell(versions.get(row["name"])),
             "lint": row["lint"],
+            "files_read": (row.get("ends") or {}).get("files_read"),
         }
     checks = all_checks(state)
     evals = []
