@@ -5,12 +5,19 @@ change commands or file formats.
 
 ## Unreleased
 
-- The React view at `next.html` now draws every page, rebuilt on the shared React kit (shadcn/ui,
+- The web view is the React page: `skill-hall ui` and `skill-hall site` serve it at `index.html`, and
+  the earlier page and its files (`app.js` of plain modules, `dom.js`, the views' scripts,
+  `style.css`, the icon files and `next.html`) are gone. The page's script and stylesheet are now
+  `app.js` and `app.css`, built from `ui/`. Its browser tests check the same behaviour on the new
+  page; on a phone, focus moved down a page now stops above the tab bar instead of under it, the
+  Scorecard keeps to the phone's width, and information rows on a result are neutral (only a pass or
+  a fail is coloured). The sign-in page takes the new theme's colours.
+- The React view now draws every page, rebuilt on the shared React kit (shadcn/ui,
   Tailwind) with Skill Hall's own theme: a sidebar of views (a bottom tab bar and a sheet on a phone),
   harm first on every page (a skill that makes answers worse leads the Cockpit in red, sorts first in
   Skills, Evals and the Scorecard), a verdict banner on each eval result, and a with/without test that
   starts from the New evaluation page where `skill-hall ui` serves it. Every click is logged as a
-  `[wb]` console line and a `wb:action` event. `index.html` is unchanged and still the default page.
+  `[wb]` console line and a `wb:action` event.
 - Each run records which files in the skill's own folder the agent read while the skill was
   active, by their path in the folder: Claude Code's hooks block gains a read hook (run in the
   background), and the run's skill-end event gains `files_read`. Nothing about files outside the
