@@ -83,6 +83,33 @@ class Scan(unittest.TestCase):
         self.assertIn("--redact", argv)
         self.assertIn("--ignore-gitleaks-allow", argv)
 
+    def test_findings_below_the_floor_are_kept_but_neither_listed_nor_failed_on(self):
+        band = fake(self.bin / "bd", {"results": [
+            {"test_id": "B101", "issue_severity": "LOW", "line_number": 1, "filename": str(self.skill / "scripts" /
+                                                                                         "run.py"), "issue_text": "assert"},
+            {"test_id": "B602", "issue_severity": "HIGH", "line_number": 1,
+             "filename": str(self.skill / "scripts" / "run.py"), "issue_text": "shell"}], "errors": []})
+        done = self.scan("--bandit", band)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("FIND   alpha: bandit B602", done.stdout)
+        self.assertNotIn("B101", done.stdout, "low is under the default floor, medium")
+        self.assertIn("1 finding(s) at medium or higher, 1 below", done.stdout)
+        self.assertEqual(self.kept()["findings_total"], 2, "every finding is kept")
+        self.assertIn("B101", self.scan("--bandit", band, "--min-severity", "low").stdout)
+        low_only = fake(self.bin / "low", {"results": [
+            {"test_id": "B101", "issue_severity": "LOW", "line_number": 1,
+             "filename": str(self.skill / "scripts" / "run.py"), "issue_text": "assert"}], "errors": []})
+        done = self.scan("--bandit", low_only)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("CLEAN  alpha (1 below medium)", done.stdout)
+        self.h.config({"sources": ["~/.claude/skills"], "scan": {"min_severity": "low"}})
+        self.assertEqual(self.scan("--bandit", low_only).returncode, 1, "the configuration's floor")
+        self.assertEqual(self.scan("--bandit", low_only, "--min-severity", "high").returncode, 0, "the flag wins")
+        self.h.config({"scan": {"min_severity": "loud"}})
+        done = self.scan("--bandit", low_only)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("scan.min_severity: one of low, medium, high", done.stderr)
+
     def test_a_missing_scanner_is_reported_not_a_failure(self):
         band = fake(self.bin / "bandit", {"results": [], "errors": []})
         done = self.scan("--bandit", band)
@@ -126,7 +153,9 @@ class Scan(unittest.TestCase):
              "extra": {"severity": "INFO", "message": "m"}}]}, code=1)
         done = self.scan("--semgrep", sg, "--semgrep-config", str(rules))
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertEqual([f["rule"] for f in self.kept()["findings"]], ["skill-shell-true", "team.no-eval", "rule"])
+        self.assertEqual([f["rule"] for f in self.kept()["findings"]], ["team.no-eval", "skill-shell-true", "rule"],
+                         "kept most severe first")
+        self.assertEqual(self.kept()["by_severity"], {"low": 1, "medium": 1, "high": 1})
         kept = (self.state / "scan" / "alpha.json").read_text()
         self.assertNotIn(dotted, kept)
         self.assertNotIn(dotted, done.stdout)

@@ -36,7 +36,7 @@ from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidat
     improve_view, load_proposers, propose, proposers_file, resolve_proposer, skill_name
 from .library import LibraryError, find_skills_ref, init_library, run_check, skills_ref_version
 from .lint import lint_catalog
-from .skillscan import INSTALL, find_tool, scan_catalog
+from .skillscan import DEFAULT_MIN_SEVERITY, INSTALL, SEVERITIES, at_least, find_tool, scan_catalog
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
@@ -191,6 +191,10 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--gitleaks", metavar="PATH", help="the gitleaks command (default: on PATH)")
     scan.add_argument("--bandit", metavar="PATH", help="the bandit command (default: beside this Python, else on PATH)")
     scan.add_argument("--semgrep", metavar="PATH", help="the semgrep command (default: on PATH)")
+    scan.add_argument("--min-severity", choices=SEVERITIES, default=None,
+                      help="list and fail on findings of this severity or higher (default: scan.min_severity in the "
+                           f"configuration, else {DEFAULT_MIN_SEVERITY}); every finding is kept either way. A "
+                           "Gitleaks secret, or a finding with no severity, counts as high")
     scan.add_argument("--semgrep-config", metavar="RULES", help="a Semgrep rules file or folder on this machine; "
                       "without it Semgrep does not run")
 
@@ -1128,19 +1132,27 @@ def _scan(args: argparse.Namespace) -> int:
     if unknown:
         print(f"skill-hall scan: not a catalogued skill: {', '.join(scrub.text(n) for n in unknown)}", file=sys.stderr)
         return 2
+    floor = args.min_severity or cfg.scan_min_severity or DEFAULT_MIN_SEVERITY
+    counted = SEVERITIES[SEVERITIES.index(floor):]
     records = scan_catalog(catalog, state_dir(os.environ, home), home, tools, rules, args.skills or None)
+    found = below = 0
     for rec in records:
-        if not rec["findings_total"]:
-            print(f"CLEAN  {rec['skill']}")
+        here = sum(rec["by_severity"][s] for s in counted)
+        found, below = found + here, below + rec["findings_total"] - here
+        if not here:
+            print(f"CLEAN  {rec['skill']}" + (f" ({rec['findings_total'] - here} below {floor})"
+                                               if rec["findings_total"] else ""))
         for f in rec["findings"]:
+            if not at_least(f, floor):
+                continue
             where = f"{f['file'] or '?'}" + (f":{f['line']}" if f["line"] else "")
             print(f"FIND   {rec['skill']}: {f['tool']} {f['rule']} in {where}: {scrub.text(f['text'] or '')}")
     for name in ("gitleaks", "bandit", "semgrep"):
         if not tools[name] or (name == "semgrep" and rules is None):
             why = "optional, give --semgrep-config RULES" if name == "semgrep" and tools[name] else INSTALL[name]
             print(f"not run: {name} ({why})")
-    found = sum(r["findings_total"] for r in records)
-    print(f"{len(records)} skill(s) scanned, {found} finding(s)")
+    print(f"{len(records)} skill(s) scanned, {found} finding(s) at {floor} or higher"
+          + (f", {below} below (kept; --min-severity low lists them)" if below else ""))
     return 1 if found else 0
 
 

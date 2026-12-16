@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall scan` lists and fails on findings of medium severity or higher by default, so routine
+  Bandit LOW findings (an `assert`, `import subprocess`) no longer fail every library with helper
+  scripts. `--min-severity low|medium|high`, or `scan: min_severity:` in the configuration, sets
+  the floor; every finding is still kept in the records, now most severe first, with counts per
+  severity (`by_severity`). A Gitleaks secret, or a finding with no severity, counts as high.
 - Snags: `skill-hall snag SKILL --tried T --expected E --got G [--fix F]` lets an agent log a skill
   that let it down, as a `snag/0` event in the state folder (mode 0600): each field cut to 500
   characters, a field that looks like a secret left out, the home folder written as `~`, the same

@@ -100,7 +100,7 @@ skill-hall scorecard --days 30         # one row per skill: runs, time, failures
 | Cost | `skill-hall usage collect` | Optional: cost, tokens and time of each model call while a skill was active, from Claude Code's telemetry on 127.0.0.1. |
 | Test | `skill-hall eval SPEC` | With the skill, without it and with a placebo, on a [caliper](https://github.com/edonadei/caliper) spec of 20 or more prompts, in a scratch home that none of your settings, hooks or memory reach. |
 | Trust | `skill-hall judge-check PAIRS` | The judge's agreement with your own labels, its position and length bias, and canary checks. |
-| Check | `skill-hall lint`, `skill-hall scan` | The Agent Skills reference validator, and Gitleaks, Bandit and Semgrep where installed; each finding's rule, file and line, never the matched text. |
+| Check | `skill-hall lint`, `skill-hall scan` | The Agent Skills reference validator, and Gitleaks, Bandit and Semgrep where installed; each finding's rule, file and line, never the matched text, failing on medium severity or higher unless `--min-severity` says otherwise. |
 | Improve | `skill-hall improve` | Run a skill improver on a copy without its evals; only an eval that accepts the new version can apply it. |
 | Share | `skill-hall hub`, `skill-hall site` | One page for a team's machines behind a key, or static files for any web host. |
 
