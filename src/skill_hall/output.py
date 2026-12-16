@@ -105,5 +105,8 @@ def summary_lines(catalog: dict, written: list[Path], scrub) -> list[str]:
     for x in catalog["findings"]:
         if x["kind"] in ("DUPLICATE", "FORK"):
             lines.append(f"  {x['kind']}: {x['message']}")
+        else:  # PARSE and UNREADABLE fail no check, but a skill the agent tools may not load needs its file named
+            where = ", ".join(x.get("paths") or [])
+            lines.append(f"  {x['kind']}: {where + ': ' if where else ''}{x['message']}")
     lines += [f"wrote {scrub.path(p)}" for p in written]
     return lines
