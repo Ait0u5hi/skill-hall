@@ -660,10 +660,14 @@ class Eval(unittest.TestCase):
         self.assertIsNone(m["evals"][0]["judge_labels"], "a check of another judge does not count")
         self.assertEqual(len(m["judge_checks"]), 1)
         jc.write_check(jc.build_check("p.jsonl", ["A"] * 20, ["A"] * 18 + ["B"] * 2, None,
+                                      now=ev.datetime(2098, 1, 1, tzinfo=ev.timezone.utc)), self.state)
+        self.assertIsNone(ui_measures(catalog, self.state)["evals"][0]["judge_labels"],
+                          "an eval with no --judge-model is judged by the calibrated default, not Claude Code's")
+        jc.write_check(jc.build_check("p.jsonl", ["A"] * 20, ["A"] * 18 + ["B"] * 2, ev.DEFAULT_JUDGE_MODEL,
                                       now=ev.datetime(2099, 1, 1, tzinfo=ev.timezone.utc)), self.state)
         m = ui_measures(catalog, self.state)
         labels = m["evals"][0]["judge_labels"]
-        self.assertEqual((labels["agree"], labels["pairs"], labels["judge_model"]), (18, 20, None))
+        self.assertEqual((labels["agree"], labels["pairs"], labels["judge_model"]), (18, 20, ev.DEFAULT_JUDGE_MODEL))
         self.assertEqual(m["evals"][0]["method"]["home"], "scratch")
         self.assertEqual(m["judge_checks"][0]["generated_at"], "2099-01-01T00:00:00Z")
 

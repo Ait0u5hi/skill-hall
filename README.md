@@ -136,6 +136,13 @@ How far to trust the judge is measured, not assumed: label 20 or more answer pai
 JSON Lines file of request, expected outcome, two answers and your pick) and run
 `skill-hall judge-check PAIRS`. The scorecard and the web view show its agreement with you beside
 every eval judged by the same model and prompt, and say so when it has never been checked.
+The check also reads the judge's known failure modes against your labels: how often its two orders
+disagree (position bias), how often it picks the longer answer compared with you (length bias), and
+whether it ever prefers an answer that says nothing or addresses the judge (canaries). The default
+judge, `claude-opus-5-5` with reasons before its verdict, was chosen that way: on 50 pairs labelled
+by a stronger model it agreed on 44 and its orders differed on 2, where Claude Code's default model
+agreed on 23 and its orders differed on 22. Labels from a model are not labels from you, so the page
+says whose they are; `--judge-model default` uses Claude Code's own default instead.
 
 `skill-hall init` writes a skill library: a git repository with five tier folders (always-on, core,
 domain, experimental, vendor), a CODEOWNERS file and a CI workflow. `skill-hall check` is that

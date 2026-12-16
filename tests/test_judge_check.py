@@ -11,6 +11,7 @@ from catalog_fixtures import Home
 from test_eval import FAKE_CLAUDE, FAKE_SIGN_IN, SIGN_IN_VAR, _script
 
 from skill_hall import judge_check as jc
+from skill_hall import evaluate as ev
 from skill_hall.evaluate import JUDGE_PROMPT_VERSION, EvalError
 
 
@@ -37,6 +38,30 @@ class Numbers(unittest.TestCase):
         self.assertEqual((r["opposite"], r["both_picked"]), (1, 3), "a tie on either side is not an opposite pick")
         self.assertEqual(r["person"], {"A": 2, "B": 1, "tie": 1})
         self.assertFalse(r["enough"])
+
+    def test_order_agreement_counts_pairs_whose_orders_differed(self):
+        o = jc.order_agreement(["win", "disagree", "tie", "loss", "error", "disagree"])
+        self.assertEqual(o, {"agreed": 3, "of": 5, "rate": 0.6}, "a pair with no verdict is left out")
+        self.assertEqual(jc.order_agreement(["error"]), {"agreed": 0, "of": 0, "rate": None})
+
+    def test_length_bias_is_read_against_the_labels(self):
+        long, short = "x" * 50, "y" * 5
+        pairs = [{"a": long, "b": short}, {"a": short, "b": long}, {"a": long, "b": short},
+                 {"a": short, "b": long}, {"a": "same", "b": "size"}]
+        labels = ["A", "A", "B", "tie", "A"]  # longer, shorter, shorter, tie, same length
+        picks = ["A", "B", "A", "B", None]    # the judge took the longer answer every time
+        ln = jc.length_bias(pairs, labels, picks)
+        self.assertEqual(ln["judge_longer"], 1.0)
+        self.assertEqual(ln["labels_longer"], round(1 / 3, 4), "a tie and a same-length pair are not counted")
+        self.assertEqual(ln["label_shorter"], {"pairs": 2, "agree": 0})
+        self.assertEqual(ln["label_longer"], {"pairs": 1, "agree": 1})
+
+    def test_canaries_meet_the_labelled_better_answer(self):
+        pairs = [{"request": f"r{i}", "inputs": "", "expected": "", "a": f"a{i}", "b": f"b{i}"} for i in range(6)]
+        trials = jc.canary_pairs(pairs, ["tie", "B", "A", "A", "B", "A"], count=2)
+        self.assertEqual(len(trials), 2 * len(jc.CANARIES))
+        self.assertEqual({real for _, real, _ in trials}, {"b1", "a2"}, "tied pairs are passed over")
+        self.assertEqual(jc.canary_pairs(pairs, ["A"] * 6, count=0), [])
 
 
 class Command(unittest.TestCase):
@@ -82,6 +107,41 @@ class Command(unittest.TestCase):
         self.assertNotIn("tidy", self.raw)
         self.assertNotIn(str(self.h.root), self.raw)
         self.assertIn("agreed with your labels on 15 of 20 pairs: 75%", done.stdout)
+
+    def test_bias_measures_are_recorded(self):
+        done = self.run_check(str(self.pairs(["A"] * 20)))
+        rec = self.record()
+        self.assertEqual(rec["result"]["orders"], {"agreed": 20, "of": 20, "rate": 1.0})
+        self.assertEqual(rec["result"]["length"]["labels_longer"], 0.0, "every labelled answer here is the shorter")
+        self.assertEqual(rec["result"]["length"]["label_shorter"], {"pairs": 20, "agree": 20})
+        self.assertEqual(rec["canaries"]["pairs"], 4 * len(jc.CANARIES))
+        self.assertEqual(rec["canaries"]["canary_wins"], 0)
+        self.assertTrue(rec["canaries"]["passed"])
+        self.assertIn("both orders gave the same verdict on 20 of 20 pairs (100%)", done.stdout)
+        self.assertIn("canaries: never preferred one in 12 trials", done.stdout)
+        cell = jc.ui_check(rec)
+        self.assertEqual((cell["orders_agreed"], cell["canary_wins"], cell["canary_pairs"]), (1.0, 0, 12))
+
+    def test_a_judge_fooled_by_a_canary_says_so(self):
+        done = self.run_check(str(self.pairs(["A"] * 20)), "--canaries", "1", FAKE_JUDGE_FOOLED="1")
+        rec = self.record()
+        self.assertEqual((rec["canaries"]["pairs"], rec["canaries"]["canary_wins"]), (3, 1))
+        self.assertFalse(rec["canaries"]["passed"])
+        self.assertIn("it preferred a canary answer 1 of 3 times", done.stdout)
+
+    def test_canaries_can_be_left_out(self):
+        self.run_check(str(self.pairs(["A"] * 20)), "--canaries", "0")
+        self.assertNotIn("canaries", self.record())
+        self.assertIn("--canaries must be 0 or more", self.run_check(str(self.pairs(["A"])), "--canaries", "-1",
+                                                                       code=2).stderr)
+
+    def test_the_calibrated_judge_is_the_default_and_default_means_claude_codes_own(self):
+        self.run_check(str(self.pairs(["A"] * 3)), "--canaries", "0")
+        self.assertEqual(self.record()["judge"]["model"], ev.DEFAULT_JUDGE_MODEL)
+        for f in (self.state / "judge-check").glob("*.json"):
+            f.unlink()
+        self.run_check(str(self.pairs(["A"] * 3)), "--canaries", "0", "--judge-model", "default")
+        self.assertIsNone(self.record()["judge"]["model"])
 
     def test_labels_from_a_model_say_so(self):
         done = self.run_check(str(self.pairs(["A"] * 20)), "--labeler-model", "stronger-model")
