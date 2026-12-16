@@ -12,6 +12,7 @@ import { Page, ToolPicker } from "../app/frame";
 import {
   type Any, Card, Chip, CopyBlock, Facts, Finding, Link, LinkSegments, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
 } from "../app/core";
+import { LOG_SNAG, SnagItem } from "./snags";
 
 const MEASURES: Array<[string, string]> = [
   ["Usage", "skill-hall usage: the skill-use events an agent tool's hook writes"],
@@ -202,6 +203,7 @@ function OverviewTab({ skill, insts, reference, more }: { skill: Any; insts: Any
           ))}
         </dl>
       </Card>
+      <SkillSnags name={skill.name} />
       {reference && (
         <Card title="Size" id="size" eyebrow="the reference copy">
           <Facts rows={[
@@ -214,6 +216,27 @@ function OverviewTab({ skill, insts, reference, more }: { skill: Any; insts: Any
         </Card>
       )}
     </div>
+  );
+}
+
+const SNAGS_ON_SKILL = 3;
+
+// What agents logged about this skill: the count over the measures' window, the newest few, and a link to the rest.
+function SkillSnags({ name }: { name: string }) {
+  const ctx = useApp();
+  const m = ctx.bundle.measures;
+  if (!m) return null;
+  const mine = M.filterSnags(M.snagList(m), { skill: name });
+  const row = M.own(m.skills, name);
+  const recent = row && typeof row.snags === "number" ? row.snags : 0;
+  return (
+    <Card title="Snags" id="skill-snags" eyebrow="what agents logged when this skill let them down"
+      actions={mine.length > SNAGS_ON_SKILL ? <Link to={{ view: "snags", skill: name }} className="text-sm font-medium text-primary hover:underline">All {mine.length}</Link> : undefined}>
+      <p className="mb-3 text-sm" data-snag-count={recent}>{M.countOf(recent, "snag")} in the last {M.countOf(m.days, "day")}{mine.length > recent ? `, ${mine.length} on record` : ""}.</p>
+      {mine.length > 0
+        ? <ul className="divide-y">{mine.slice(0, SNAGS_ON_SKILL).map((s: Any) => <SnagItem key={s.id} snag={s} />)}</ul>
+        : <Note>None logged. Agents log one with the log-snag skill (<code className="sh-code">{LOG_SNAG}</code> prints it).</Note>}
+    </Card>
   );
 }
 

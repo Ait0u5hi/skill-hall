@@ -776,6 +776,57 @@ def eval_records(home: Path) -> None:
 
 
 
+def snags_page(r: Report, browser, base: str, label: str, local: bool) -> None:
+    """The Snags page lists what agents logged, grouped by skill and newest first, with no stray "null" and no markup
+    from a snag's text; the filters narrow it; the skill page shows the count and the newest few. A published site
+    has no measures, so it says so instead."""
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/snags")
+        r.check(h1(w) == "Snags", f"{label}: #/snags draws the Snags page", h1(w))
+        if not local:
+            r.check(p.locator("[data-snag]").count() == 0 and "published site" in (p.locator("main").first.text_content() or ""),
+                    f"{label}: a published site shows no snag and says why")
+            return
+        groups = p.locator("[data-snags]").evaluate_all("(els) => els.map((e) => e.dataset.snags)")
+        r.check(groups == ["alpha", "beta"], f"{label}: snags grouped by skill, the newest first", str(groups))
+        ids = p.locator('[data-snags="alpha"] [data-snag]').evaluate_all("(els) => els.map((e) => e.dataset.snag)")
+        r.check(ids == ["0000000000000001", "0000000000000002", "0000000000000004"],
+                f"{label}: each group newest first", str(ids))
+        r.check(stray_words(w) == [], f"{label}: no stray null on the Snags page", str(stray_words(w)))
+        r.check(p.evaluate(MADE_JS) == 0 and ui_fixtures.HOSTILE_SNAG in (p.locator("main").first.text_content() or ""),
+                f"{label}: a snag's markup shows as text")
+        left = p.locator('[data-snag="0000000000000002"] [data-field="got"]').text_content() or ""
+        r.check("left out" in left, f"{label}: a field left out says so", left)
+        command = p.locator('[data-snag="0000000000000001"] [data-snippet="snag-task"]').text_content() or ""
+        r.check(command == "skill-hall snag alpha --problem 'Expected: the script to be in the skill'\"'\"'s folder. "
+                "Got: no such file: scripts/clean.sh.'", f"{label}: each snag shows its eval-task command", command)
+        r.check("from laptop-2" in (p.locator('[data-snag="0000000000000003"]').text_content() or ""),
+                f"{label}: a snag a hub was sent names its machine")
+        pick(p, "Logged by", "Codex")
+        r.check(p.evaluate("() => location.hash") == "#/snags?agent=codex"
+                and p.locator("[data-snag]").count() == 1, f"{label}: the agent filter narrows the list",
+                p.evaluate("() => location.hash"))
+        pick(p, "Skill", "beta")
+        r.check(p.locator('[data-state="no-match"]').count() == 1, f"{label}: no match says so")
+        p.locator('[data-clear="snags"]').click()
+        p.wait_for_timeout(150)
+        r.check(p.locator("[data-snag]").count() == 4, f"{label}: Clear filters shows every snag again")
+        w.go(base + "#/skill/alpha")
+        card = p.locator('section[aria-labelledby="skill-snags"]')
+        text = card.text_content() or ""
+        r.check(card.locator("[data-snag]").count() == 3 and "3 snags in the last 30 days" in text,
+                f"{label}: the skill page shows the count and the newest snags", text[:160])
+        w.go(base + "#/skill/gamma")
+        r.check("None logged" in (p.locator('section[aria-labelledby="skill-snags"]').text_content() or ""),
+                f"{label}: a skill with no snag says how agents log one")
+        r.check(w.errors == [] and w.dialogs == [] and w.violations() == [], f"{label}: no error on the snags pages",
+                str(w.errors[:3] + w.dialogs[:3]))
+    finally:
+        w.close()
+
+
 def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]) -> None:
     """The Evals list's filters (harm first, kept in the address) and interval tracks, and the setup form's question
     cards, skill picker and judge list."""
@@ -1021,7 +1072,8 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
 
 ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/alpha/evals",
           "#/skill/alpha/files", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/scorecard",
-          "#/trends", "#/improve", "#/settings", "#/settings/agents", "#/settings/access", "#/settings/other"]
+          "#/trends", "#/improve", "#/snags", "#/snags?agent=codex", "#/settings", "#/settings/agents",
+          "#/settings/access", "#/settings/other"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:
@@ -1038,7 +1090,7 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
         w.close()
 
 
-SIDE_LINKS = ["Overview", "Skills", "Evals", "Trends", "Improve", "Agent tools", "Sources", "Settings"]
+SIDE_LINKS = ["Overview", "Skills", "Evals", "Trends", "Improve", "Snags", "Agent tools", "Sources", "Settings"]
 # The sidebar: its entries, the one marked current, whether the page scrolls sideways, and whether the dark class is on.
 VIEW_JS = """() => ({
   links: [...document.querySelectorAll('[data-sidebar="menu-button"]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
@@ -1372,6 +1424,7 @@ def fixture_run(args, r: Report) -> None:
                     print(f"----  {label}: {base.rstrip('/')}", flush=True)
                     stage(r, label, "walkthrough", walkthrough, r, browser, base, catalog, label, names)
                     stage(r, label, "settings", settings, r, browser, base, catalog, label, label == "ui")
+                    stage(r, label, "snags", snags_page, r, browser, base, label, label == "ui")
                     stage(r, label, "390 px", phone_width, r, browser, base, label,
                           ROUTES + ["#/skill/" + _enc(names["hostile"]), NO_MATCH_ROUTE])
                     stage(r, label, "views", views, r, browser, base, label)
