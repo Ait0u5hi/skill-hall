@@ -26,7 +26,7 @@ from .judge_check import all_checks, matching_check
 from .lint import lint_cells
 from .skillscan import scan_cells
 from .output import _cell
-from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, cost_dir, iso, read_events, usage_dir, within
+from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, TOOLS, cost_dir, iso, read_events, usage_dir, within
 
 SCORECARD_SCHEMA = "skill-hall/scorecard@0"
 NOT_MEASURED: tuple[str, ...] = ()
@@ -510,6 +510,9 @@ def terminal_lines(card: dict, limit: int = 15) -> list[str]:
                      f"{(r['with_without'] or {}).get('verdict') or '-'}")
     if len(card["skills"]) > limit:
         lines.append(f"  ... {len(card['skills']) - limit} more in SCORECARD.md")
+    if not s["runs"] and not card["sources"]["other_names"]:
+        lines.append(f"usage: no skill run recorded in the last {card['window']['days']} days (add the hooks "
+                     f"`skill-hall usage install claude-code` prints; also {', '.join(t for t in TOOLS if t != 'claude-code')})")
     if not card["sources"]["cost_events"]:
         lines.append("cost: not measured (run `skill-hall usage collect` and point Claude Code's telemetry at it)")
     return lines

@@ -200,13 +200,13 @@ def _parser() -> argparse.ArgumentParser:
                     "skills and settings: with the skill, without it, and with a placebo of the same name, "
                     "description and length. A blind judge (Claude Code) compares the answers pairwise in both "
                     "orders; the result is a win rate over prompts with a 95% interval, read as helps, hurts or no "
-                    "detectable effect (ADR 0006). The result goes to $XDG_STATE_HOME/skill-hall/eval/ and into "
+                    "detectable effect (docs/eval.md). The result goes to $XDG_STATE_HOME/skill-hall/eval/ and into "
                     "`skill-hall scorecard`; it holds numbers and task names, never answers or paths. "
                     "Runs the agent and the judge, which costs model calls.",
     )
     ev.add_argument("spec", help="the caliper spec (.eval.yaml) whose tasks to run")
     ev.add_argument("--skill", metavar="NAME", help="the declared skill to test (needed when the spec declares several)")
-    ev.add_argument("--k", type=int, default=3, help="attempts per task and arm (default 3; ADR 0006 asks for 3 or more)")
+    ev.add_argument("--k", type=int, default=3, help="attempts per task and arm (default 3; a reportable result needs 3 or more)")
     ev.add_argument("--model", metavar="TARGET", help="caliper's --model: the agent under test (default claude-code)")
     ev.add_argument("--judge-model", metavar="MODEL", default=DEFAULT_JUDGE_MODEL,
                     help="the model for the pairwise judge, passed to `claude --model`; best a model other than the "
@@ -219,7 +219,7 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("--candidate", metavar="SKILL.md",
                     help="test a new version instead: the skill as the spec names it against this SKILL.md (its "
                          "folder is copied whole), judged the same way; accepted only with a gain over 20 or more "
-                         "prompts and no task lost (ADR 0006). Not shown in the scorecard")
+                         "prompts and no task lost (docs/eval.md). Not shown in the scorecard")
     ev.add_argument("--held-out", metavar="SPEC",
                     help="with --candidate: a second spec, of prompts the candidate was neither made nor tested on, "
                          "that a gain must also pass; it reports pass or fail only and is used at most "

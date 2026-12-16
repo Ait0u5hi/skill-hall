@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -279,6 +280,18 @@ class SignIn(_Served):
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=session)[0], 200)
         self.clock.now += 2
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=session)[0], 401)
+
+    def test_wrong_passwords_sent_at_once_are_counted_one_after_another(self):
+        server = self.serve(protected=True)
+        statuses: list[int] = []
+        threads = [threading.Thread(target=lambda: statuses.append(self.sign_in(server, "wrong password!")[0]))
+                   for _ in range(20)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(statuses.count(401), srv.TRIES_PER_MINUTE, "only five are checked, however they arrive")
+        self.assertEqual(statuses.count(429), 20 - srv.TRIES_PER_MINUTE)
 
     def test_five_wrong_a_minute_or_thirty_an_hour_stop_the_checking_for_a_while(self):
         server = self.serve(protected=True)

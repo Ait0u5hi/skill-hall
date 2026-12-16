@@ -860,7 +860,7 @@ export function judgeOf(form) {
 export function setupWarnings(form, known = null) {
   const out = [];
   const k = Number.parseInt(form.k, 10);
-  if (!Number.isFinite(k) || k < MIN_K) out.push(`k under ${MIN_K}: the result will not be reportable (ADR 0006).`);
+  if (!Number.isFinite(k) || k < MIN_K) out.push(`k under ${MIN_K}: the result will not be reportable.`);
   if (form.judgePick === "other" && !form.judge) {
     out.push(`Name the judge model: ${JUDGE_PLACEHOLDER} in the command is a placeholder for a model other than the agent's.`);
   } else if (judgeOf(form) === "default") {

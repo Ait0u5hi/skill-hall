@@ -3,9 +3,11 @@ written again from their schema's fields with the key's machine name, and `hub p
 
 from __future__ import annotations
 
+import http.server
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -229,3 +231,41 @@ class JoinTest(Temp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoRedirectTest(unittest.TestCase):
+    def test_send_never_takes_the_key_to_the_address_a_redirect_names(self):
+        seen: list = []
+
+        class Elsewhere(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            do_POST = do_GET
+
+        class Hub(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{other.server_address[1]}/x")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        servers = [http.server.HTTPServer(("127.0.0.1", 0), handler) for handler in (Elsewhere, Hub)]
+        other, first = servers
+        for server in servers:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+        status, _ = send(f"http://127.0.0.1:{first.server_address[1]}/", "k" * 40, b'{"events": []}')
+        self.assertEqual(status, 302)
+        self.assertEqual(seen, [], "the other address was never asked, so it never saw the key")
