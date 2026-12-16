@@ -36,6 +36,7 @@ from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidat
     improve_view, load_proposers, propose, proposers_file, resolve_proposer, skill_name
 from .library import LibraryError, find_skills_ref, init_library, run_check, skills_ref_version
 from .lint import lint_catalog
+from .sources import SourceRefused, add_source, check_source
 from .skillscan import DEFAULT_MIN_SEVERITY, INSTALL, SEVERITIES, at_least, find_tool, scan_catalog
 from .output import check_word, summary_lines, write_outputs
 from .paths import HomeScrubber, default_cache_dir, default_config_path, default_state_dir, expand_user_path
@@ -114,6 +115,21 @@ def _parser() -> argparse.ArgumentParser:
     conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host, ui.port, usage.window_days or hub.send_snags")
     conf.add_argument("value", nargs="?", metavar="VALUE")
     conf.add_argument("--config", metavar="PATH", help=config_help)
+
+    source = sub.add_parser(
+        "source",
+        help="check a skills folder, or add it to the configuration as a source",
+        description="check PATH reads the folder and says what skill-hall would find there (skills laid out flat, "
+                    "<name>/SKILL.md, or by tiers, <tier>/<name>/SKILL.md), writing nothing. add PATH writes it into "
+                    "the configuration's sources list with that layout (or --layout), keeping the rest of the file as "
+                    "it is. The folder must be inside your home folder and not listed already. The page's Add a source "
+                    "button does the same.",
+    )
+    source.add_argument("op", choices=["check", "add"], metavar="ACTION", help="check PATH | add PATH")
+    source.add_argument("path", metavar="PATH", help="the skills folder, such as ~/skills")
+    source.add_argument("--layout", choices=["auto", "flat", "tiers"], default="auto",
+                        help="how the folder is laid out (default auto: the one with more skills)")
+    source.add_argument("--config", metavar="PATH", help=config_help)
 
     site = sub.add_parser(
         "site",
@@ -457,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
             "scorecard": _scorecard, "lint": _lint, "scan": _scan, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check,
-            "improve": _improve, "hub": _hub, "harvest": _harvest, "snag": _snag}[args.command](args)
+            "improve": _improve, "hub": _hub, "harvest": _harvest, "snag": _snag, "source": _source}[args.command](args)
 
 
 def _home() -> Path:
@@ -761,7 +777,8 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             return f"{s['skills']} skills, check {check_word(s)}"
 
     def act(path: str, given: dict) -> dict:
-        """Revoke a hub machine's key, or apply an accepted proposal; one at a time."""
+        """Revoke a hub machine's key, apply an accepted proposal, or check or add a source (sources.py); one at a
+        time."""
         if path == "/api/machines/revoke":
             if set(given) - {"name"}:
                 raise JobRefused(400, "send only the machine's name")
@@ -774,6 +791,22 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
                 if not server.hub.keys.revoke(name):
                     raise JobRefused(404, f"no machine named {name} has a key")
             return {"revoked": name}
+        if path in ("/api/sources/check", "/api/sources/add"):
+            if set(given) - {"path", "layout"}:
+                raise JobRefused(400, "send only the folder's path and its layout")
+            with acting:
+                try:
+                    if path == "/api/sources/check":  # a folder that cannot be added is an answer, not a failure
+                        try:
+                            return {"check": check_source(given.get("path"), home, load_config(cfg.path, home))}
+                        except SourceRefused as no:
+                            return {"problem": HomeScrubber(home).text(str(no))}
+                    added = add_source(cfg.path, home, given.get("path"), given.get("layout"))
+                except SourceRefused as no:
+                    raise JobRefused(422, HomeScrubber(home).text(str(no))) from None
+                except (OSError, ConfigError) as exc:
+                    raise JobRefused(409, "the configuration is unchanged: " + HomeScrubber(home).text(str(exc))) from None
+            return {"added": added, "rescan": True}
         if set(given) - {"proposal"}:
             raise JobRefused(400, "send only the proposal's id")
         with acting:
@@ -993,6 +1026,41 @@ def _config(args: argparse.Namespace) -> int:
         return 2
     shown = "removed" if value is None else f"set to {want}"
     print(f"skill-hall config: {args.key} {shown} in {scrub.path(path)}")
+    return 0
+
+
+def source_words(found: dict) -> str:
+    """One line on what a source check found."""
+    n = found["tiers"] if found["layout"] == "tiers" else found["flat"]
+    words = f"{n} skill{'' if n == 1 else 's'} laid out {found['layout']}"
+    if found.get("partial"):
+        words += " (counted in part: a large folder)"
+    words += ", in a git repository" if found["git"] else ", not in a git repository"
+    if found["sample"]:
+        words += f"; e.g. {', '.join(found['sample'])}"
+    return words
+
+
+def _source(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    path = _config_file(args, home)
+    try:
+        if args.op == "check":
+            found = check_source(args.path, home, load_config(path, home, explicit=bool(args.config)))
+            print(f"{found['path']}: {source_words(found)}")
+            for other in found["overlaps"]:
+                print(f"  note: it overlaps the source {other}")
+            return 0
+        found = add_source(path, home, args.path, args.layout, explicit=bool(args.config))
+    except SourceRefused as no:
+        print(f"skill-hall source: {scrub.text(str(no))}", file=sys.stderr)
+        return 2
+    except (OSError, ConfigError) as exc:
+        print(f"skill-hall source: {scrub.path(path)} is unchanged: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    print(f"skill-hall source: added {found['path']} ({source_words(found)}) to {scrub.path(path)}; "
+          "run skill-hall catalog or skill-hall ui to read it")
     return 0
 
 
