@@ -235,8 +235,12 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         step = p.locator('section[aria-labelledby="next-step"]').text_content() or ""
         r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the overview prints no empty part", str(stray_words(w)))
-        r.check(p.locator("section[aria-labelledby=attention] li[data-kind]").count() == len(catalog["findings"]),
-                f"{label}: every finding is listed")
+        att = p.locator("section[aria-labelledby=attention]")
+        r.check((att.locator('[data-count="attention"]').text_content() or "").strip() == str(len(catalog["findings"])),
+                f"{label}: Needs attention counts every finding")
+        if att.get_by_role("button", name="Show all").count():
+            att.get_by_role("button", name="Show all").click()
+        r.check(att.locator("li[data-kind]").count() == len(catalog["findings"]), f"{label}: every finding is listed")
         r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
                 f"{label}: the shield shows in the sidebar")
         p.click("#trust")
