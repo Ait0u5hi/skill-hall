@@ -366,11 +366,22 @@ def _new_lines(state: Path, cursor: dict) -> Iterator[tuple[str, int, list[tuple
 Sender = Callable[[str, str, bytes], tuple[int, dict]]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would send the Authorization header, and with it the machine's key, on to
+    whatever address the answer names, another host included. The redirect comes back as its own status."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001 - urllib's signature
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def send(url: str, key: str, body: bytes) -> tuple[int, dict]:
     request = urllib.request.Request(url + "api/events", data=body, method="POST", headers={
         "Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "skill-hall"})
     try:
-        with urllib.request.urlopen(request, timeout=30) as answer:  # noqa: S310 - an http(s) address checked at join
+        with _OPENER.open(request, timeout=30) as answer:  # an http(s) address checked at join
             return answer.status, json.loads(answer.read() or b"{}")
     except urllib.error.HTTPError as exc:
         try:
