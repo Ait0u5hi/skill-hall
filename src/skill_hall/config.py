@@ -16,9 +16,10 @@ from .paths import HomeScrubber, encodable, expand_user_path
 
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot")
 LAYOUTS = ("flat", "tiers")
-TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage")
+TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage", "hub")
 UI_KEYS = ("host", "port")
 USAGE_KEYS = ("window_days",)
+HUB_KEYS = ("send_snags",)
 # How far back use is counted (the Overview, the skills' measures and `scorecard`): one of these, 30 by default.
 USAGE_WINDOWS = (30, 60, 90, 180)
 DEFAULT_USAGE_WINDOW = 30
@@ -86,6 +87,7 @@ class Config:
     ui_host: str | None = None  # `ui: host:`, the address `skill-hall ui` listens on
     ui_port: int | None = None  # `ui: port:`
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
+    hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
 
     @property
     def usage_window(self) -> int:
@@ -203,6 +205,17 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         if isinstance(days, bool) or days not in USAGE_WINDOWS:
             raise ConfigError(f"usage.window_days: one of {', '.join(str(d) for d in USAGE_WINDOWS)}")
         cfg.usage_window_days = days
+
+    hub = data.get("hub")
+    if hub is None:
+        hub = {}
+    if not isinstance(hub, dict):
+        raise ConfigError("hub: a mapping with 'send_snags'")
+    _no_extra(hub, HUB_KEYS, "hub")
+    if "send_snags" in hub:
+        if not isinstance(hub["send_snags"], bool):
+            raise ConfigError("hub.send_snags: true or false")
+        cfg.hub_send_snags = hub["send_snags"]
     return cfg
 
 

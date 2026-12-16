@@ -502,7 +502,8 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "ui:\n  port: 9100\n")
         listed = self.config("list", env={"SKILL_HALL_HOST": "192.0.2.5"}).stdout.splitlines()
         self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
-                                  "ui.port = 9100  (the file)", "usage.window_days = 30  (default)"])
+                                  "ui.port = 9100  (the file)", "usage.window_days = 30  (default)",
+                                  "hub.send_snags = false  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
 
     def test_the_usage_window_is_set_read_back_and_unset(self):
@@ -520,6 +521,25 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(self.config("unset", "usage.window_days").returncode, 0)
         self.assertEqual(self.file.read_text(), original + "usage:\n")
         self.assertEqual(load_config(self.file, self.h.home).usage_window, 30)
+
+    def test_send_snags_is_set_read_back_and_unset(self):
+        self.assertIsNone(load_config(self.file, self.h.home).hub_send_snags)
+        self.assertEqual(self.config("set", "hub.send_snags", "True").returncode, 0)
+        self.assertEqual(self.file.read_text(), "hub:\n  send_snags: true\n")
+        self.assertEqual(self.config("get", "hub.send_snags").stdout, "true\n")
+        self.assertIs(load_config(self.file, self.h.home).hub_send_snags, True)
+        for bad in ("yes", "1", " "):
+            with self.subTest(value=bad):
+                self.assertEqual(self.config("set", "hub.send_snags", bad).returncode, 2)
+        self.assertEqual(self.config("set", "hub.send_snags", "false").returncode, 0)
+        self.assertIs(load_config(self.file, self.h.home).hub_send_snags, False)
+        self.assertEqual(self.config("unset", "hub.send_snags").returncode, 0)
+        self.assertEqual(self.file.read_text(), "hub:\n")
+        for hub in ({"send_snags": "true"}, {"send_snags": 1}, {"snags": True}, [True]):
+            with self.subTest(hub=hub):
+                self.h.config({"hub": hub})
+                with self.assertRaises(ConfigError):
+                    load_config(self.file, self.h.home)
 
     def test_a_usage_window_outside_the_four_is_a_usage_error(self):
         for usage in ({"window_days": 45}, {"window_days": "90"}, {"window_days": True}, {"days": 90}, [90]):

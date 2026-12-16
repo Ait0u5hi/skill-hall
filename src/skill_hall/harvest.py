@@ -1,4 +1,4 @@
-"""Real prompts as eval tasks, kept private: `skill-hall evals harvest` and `skill-hall papercut`.
+"""Real prompts as eval tasks, kept private: `skill-hall harvest` and `skill-hall snag --problem`.
 
 A with/without test is only as good as its prompts. Invented prompts miss how people really ask, so this module reads
 the prompts that really led to a skill running, from the agent tool's own session files on this machine, and writes
@@ -12,8 +12,8 @@ Real prompts are private by default and stay that way:
 - the eval record (evaluate.py) keeps numbers and task names only, never prompts, so a result can be shared and the
   spec cannot be rebuilt from it.
 
-A papercut is a problem a person hit with a skill. `skill-hall papercut SKILL --problem TEXT` adds it to the same
-spec as a task: the prompt (given, or the last real prompt that ran the skill) and an expected outcome that says the
+A snag is a problem someone hit with a skill. `skill-hall snag SKILL --problem TEXT` adds it to the same spec as a
+task: the prompt (given, or the last real prompt that ran the skill) and an expected outcome that says the
 answer must not have that problem. The next with/without test or new-version test then checks for it.
 
 Sources read: Claude Code's session files (~/.claude/projects/<project>/<session>.jsonl), whose layout is observed,
@@ -321,13 +321,14 @@ def add_found(path: Path, home: Path, skill: str, found: Iterable[Found], limit:
     return added, len(data["tasks"])
 
 
-def papercut_expect(problem: str) -> str:
+def snag_expect(problem: str) -> str:
     return ("The answer does not have this problem, which a person hit when using the skill on this request: "
             + " ".join(problem.split()))
 
 
-def add_papercut(path: Path, home: Path, skill: str, prompt: str, problem: str, now: datetime | None = None) -> str:
-    """Add one papercut task; returns its name. The same prompt and problem twice is one task."""
+def add_snag(path: Path, home: Path, skill: str, prompt: str, problem: str, now: datetime | None = None) -> str:
+    """Add one snag task, named "snag NNN (date)"; returns its name. The same prompt and problem twice is one task,
+    whatever the earlier task is named (a task an earlier version wrote keeps its name and still counts)."""
     problem = " ".join(problem.split())
     if len(problem) < 8:
         raise HarvestError("say what went wrong in a sentence (--problem)")
@@ -335,12 +336,12 @@ def add_papercut(path: Path, home: Path, skill: str, prompt: str, problem: str, 
     if text is None:
         raise HarvestError("the prompt is too short, too long, or looks like it holds a secret: give one with --prompt")
     data = _base(load(path), home, skill)
-    expect = papercut_expect(problem)
+    expect = snag_expect(problem)
     for t in data["tasks"]:
         if isinstance(t, dict) and t.get("prompt") == text and t.get("expect") == expect:
             return str(t.get("name"))
     when = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
-    name = _next_name(data["tasks"], "papercut", when)
+    name = _next_name(data["tasks"], "snag", when)
     data["tasks"].append({"name": name, "prompt": text, "expect": expect})
     save(path, data)
     return name
