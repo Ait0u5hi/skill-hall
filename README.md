@@ -154,7 +154,9 @@ your machine and adds each prompt that led to the skill running (the agent chose
 `$XDG_STATE_HOME/skill-hall/private-evals/SKILL.eval.yaml`, readable by you only. It leaves out
 prompts that look like they hold a secret and prompts that point at a file on your machine, which
 the eval's empty folder would not have, and it refuses to write inside a git repository. Read the
-tasks before you run them: a prompt that leaned on the conversation before it may need rewording.
+tasks before you run them. A later prompt in a session that reads as if it needs the turns before
+it ("ok do the same for them", "well, the other part") is left out, since the eval's fresh session
+would not know what it means; `--keep-follow-ups` adds those too, named `follow-up`, to reword.
 `skill-hall papercut SKILL --problem "what went wrong"` turns a problem you hit into a task in the
 same spec: the request (by default the last one that ran the skill) and an expected outcome that
 says the answer must not have that problem. Every later with/without or new-version test on that

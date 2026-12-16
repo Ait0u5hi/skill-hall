@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall harvest` leaves out later prompts in a session that read as if they need the turns
+  before them: ones that open a continuation ("well", "and", "also"), are a few words, or are short
+  and point back ("that", "them", "again"), after a "thanks" or "ok" at the start is set aside.
+  `--keep-follow-ups` adds them, named `follow-up`. Only those are named `follow-up` now, not every
+  prompt after the first.
 - `skill-hall hub join` checks the address and key with the hub (an empty push) and keeps nothing
   the hub refuses, saying whether the address is not a hub, the key is not taken, or the hub is not
   reachable. `--no-check` keeps them without asking.
