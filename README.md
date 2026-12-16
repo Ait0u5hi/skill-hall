@@ -1,222 +1,174 @@
-# skill-hall
+<h1 align="center">skill-hall</h1>
 
-**Know which agent skills earn their place.** skill-hall is a measurement layer for a team's agent
-skills: which skills each agent tool uses, what a call costs, whether a skill helps when tested
-with and without it, and whether it passes lint and a security scan, joined into one scorecard
-per skill.
+<p align="center">
+  <strong>Know which agent skills earn their place.</strong><br>
+  Every skill your agent tools load, which ones run, what they cost, and whether each one makes answers better or worse,
+  measured with and without it.
+</p>
 
-It works next to the open tools you may already use. Installing skills, scanning them and running
-with/without tests are left to existing projects (Microsoft APM or Vercel's skills CLI, NVIDIA
-SkillSpector, caliper); skill-hall reads and joins what they produce.
+<p align="center">
+  <a href="https://github.com/Ait0u5hi/skill-hall/actions/workflows/ci.yml"><img src="https://github.com/Ait0u5hi/skill-hall/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 license"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11 or newer">
+  <img src="https://img.shields.io/badge/status-pre--release-orange" alt="Pre-release: not on PyPI yet">
+</p>
 
-## Install
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#agent-tools">Agent tools</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-Python 3.11 or newer, on Linux or macOS. skill-hall is not on PyPI yet, so install it from a clone:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cockpit-dark.png">
+    <img src="docs/assets/cockpit-light.png" width="900" alt="The skill-hall cockpit: one skill makes answers worse, three help, twelve skills, 127 runs in 30 days, and a next step that names the skill to fix.">
+  </picture>
+</p>
+<p align="center"><sub>The cockpit, on a made-up demo home (<code>make readme-shots</code>). Your own page reads your own skills, on your machine.</sub></p>
 
-```
+## Why skill-hall
+
+Agent skills pile up. Claude Code, Codex, Copilot and the rest each read their own folders, copies drift apart, and
+nobody can say which skills are used, what they cost, or whether a skill helps at all. A skill that makes answers
+worse looks exactly like one that makes them better until you test it.
+
+skill-hall answers those questions on your own machine:
+
+- **One catalog** of every skill copy in every folder your agent tools read, with duplicate names and drifted forks flagged.
+- **Usage and cost per skill**, from the hooks each agent tool already runs: runs, sessions, time, failed tool calls, cost per run. Never prompt text.
+- **Does it help?** A blind with/without test: the same tasks with the skill, without it and with a placebo, judged in both orders, with a win rate, a 95% interval and a noise band.
+- **A judge you can check.** Label 20 answer pairs yourself and see how often the judge agrees with you, next to every result it judged.
+- **Lint and a security scan** per skill, with the open-source scanners you already have (Gitleaks, Bandit, Semgrep).
+- **A local web view** on 127.0.0.1 that puts the one thing to fix first.
+
+It is read-only and local by default: nothing is installed into your agent tools, changed or sent anywhere unless you
+run a command that says it does.
+
+## Quick start
+
+Python 3.11 or newer, on Linux or macOS. skill-hall is **not on PyPI yet**, so install it from a clone:
+
+```sh
 git clone https://github.com/Ait0u5hi/skill-hall
 cd skill-hall
 pipx install .                 # or: uv tool install .
 skill-hall --version
 ```
 
-Both put `skill-hall` on your PATH, which the usage hook below needs. Once 0.1.0 is released,
-`pipx install skill-hall` (or `uv tool install skill-hall`) will do the same without a clone.
-PyYAML and argon2-cffi (for the page password) are its dependencies. To work on skill-hall itself, see Contributing below.
+List every skill on this machine and open the web view:
 
-To see it working, list your skills and open the web view:
-
-```
+```sh
 skill-hall catalog             # writes catalog.json and CATALOG.md under ~/.local/state/skill-hall/
 skill-hall ui                  # prints http://127.0.0.1:8765/; open it in a browser on this machine
 ```
 
-## Status
+Then start recording which skills run (Claude Code shown; other tools below) and build the scorecard:
 
-Early development (0.1, not released yet). The read-only skill catalog and its web view work
-today, and so do the usage log, the scorecard and with/without tests for Claude Code (below);
-lint and a security scan are planned.
-
-## What works today
-
-`skill-hall catalog` lists every skill on one machine: the skills folders you name in the
-configuration, and the folders Claude Code, Codex, Pi, Zed, OpenCode, Antigravity and GitHub Copilot load skills
-from. It records where every copy lives, which agent tool loads which copy, whether copies differ,
-and an estimate of each skill's size in tokens. It writes `catalog.json` and `CATALOG.md`, and
-reports four kinds of finding: DUPLICATE (an agent tool reads two different copies under one
-name), FORK (copies of one skill differ and the difference is not registered), PARSE and
-UNREADABLE. It only reads; nothing is installed, changed or sent. Every path it writes is
-home-relative.
-
-```
-skill-hall catalog           # reads ~/.config/skill-hall/config.yaml if present
-skill-hall catalog --check   # exit 1 on a DUPLICATE or an unregistered FORK
+```sh
+skill-hall usage install claude-code   # prints the hooks block to add to ~/.claude/settings.json
+skill-hall scorecard --days 30         # one row per skill: runs, time, failures, cost, verdict
 ```
 
-- [docs/catalog.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/catalog.md): what it reads, how copies are compared, each finding, and
-  every field of `catalog.json`.
-- [docs/config.example.yaml](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/config.example.yaml): a configuration to start from.
+## What it does
 
-`skill-hall ui` shows the same catalog as a web page on 127.0.0.1: a cockpit with the one next
-step, how many skills help, hurt or were never measured, the latest eval results and the tiers; a
-searchable list; a page per skill with its copies, diffs between them, its SKILL.md text and its
-measures; the agent tools and the sources. Evals lists every `skill-hall eval` record and opens
-each one: the verdict, the win rate with its interval and noise band, the checks behind it, cost
-per arm and per-prompt scores, or a new version's decision with the gate's checks. A form builds
-an eval command to copy, and the server can start that eval or a rescan for your own or a
-signed-in browser (`POST /api/evals`, `/api/rescan`; see docs/ui.md). A switch narrows every view to one agent
-tool. A value nothing measured shows as "-", "not measured yet" or "unchecked", never as zero.
-`skill-hall site --out DIR` writes the same page as static files, without usage or eval results.
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/result-dark.png">
+        <img src="docs/assets/result-light.png" alt="A with/without result: sql-review helps, 78% blind win rate, 95% interval 67 to 88%, 15 prompts won, 2 tied, 3 lost.">
+      </picture>
+      <p><b>Does it help?</b> A verdict with its interval, every prompt as a dot, and the checks that say whether the result can be trusted.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/scorecard-dark.png">
+        <img src="docs/assets/scorecard-light.png" alt="The scorecard: one row per skill with its verdict, runs and cost over 30 days, the skill that hurts first.">
+      </picture>
+      <p><b>The scorecard.</b> Use, cost and the latest verdict for every skill. A skill that hurts comes first; anything nobody measured shows as -, never as zero.</p>
+    </td>
+  </tr>
+</table>
 
-```
-skill-hall ui                  # prints the address to open: http://127.0.0.1:8765/
-skill-hall ui service install  # or keep it running as a systemd user service, from boot
-skill-hall site --out ./site   # static files for any web host
-```
+| Step | Command | What you get |
+| --- | --- | --- |
+| See | `skill-hall catalog` | Every copy of every skill, which agent tool loads which copy, size in tokens, and four findings: DUPLICATE, FORK, PARSE, UNREADABLE. `--check` fails on them, for CI. |
+| Record | `skill-hall usage` | Which skill ran, whether the agent chose it or a person typed it, how long it was active, how its turn ended, failed tool calls, files read from the skill's own folder. Session and repository are kept only as keyed hashes. |
+| Cost | `skill-hall usage collect` | Optional: cost, tokens and time of each model call while a skill was active, from Claude Code's telemetry on 127.0.0.1. |
+| Test | `skill-hall eval SPEC` | With the skill, without it and with a placebo, on a [caliper](https://github.com/edonadei/caliper) spec of 20 or more prompts, in a scratch home that none of your settings, hooks or memory reach. |
+| Trust | `skill-hall judge-check PAIRS` | The judge's agreement with your own labels, its position and length bias, and canary checks. |
+| Check | `skill-hall lint`, `skill-hall scan` | The Agent Skills reference validator, and Gitleaks, Bandit and Semgrep where installed; each finding's rule, file and line, never the matched text. |
+| Improve | `skill-hall improve` | Run a skill improver on a copy without its evals; only an eval that accepts the new version can apply it. |
+| Share | `skill-hall hub`, `skill-hall site` | One page for a team's machines behind a key, or static files for any web host. |
 
-- [docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md): running it (and opening it from another device, behind a password), what
-  each view shows, what keeps a hostile skill's text from running, and how it is tested.
+## Agent tools
 
-`skill-hall usage` records which skill ran in Claude Code, whether the agent chose it or a person
-typed it, in which session and repository (both as keyed hashes), from hooks Claude Code runs. When
-the turn ends it also records how long the skill was active (wall time to the end of its turn, or
-to the next skill), how the turn ended (done, interrupted, API error), how many tool calls
-failed meanwhile, by tool, and which files in the skill's own folder the agent read while it was
-active, by their path in that folder (such as `references/api.md`). It never records prompt text,
-arguments, error text, file contents, or the path of any other file. A hooks block printed by an
-earlier version has no read hook: print it again and replace the old one to record reads. The hooks block it prints runs this install by its full path, so it works from a clone's
-`.venv` without `skill-hall` on your PATH.
+| Agent tool | Catalog | Usage hooks | With/without tests |
+| --- | :---: | :---: | :---: |
+| Claude Code | yes | yes, with files read and cost | yes |
+| Codex | yes | yes | not yet |
+| GitHub Copilot (CLI and VS Code agent mode) | yes | yes | not yet |
+| Gemini CLI | not yet | yes | not yet |
+| OpenCode | yes | yes, through a plugin file | not yet |
+| Antigravity | yes | yes | not yet |
+| Pi, Zed | yes | not yet | not yet |
 
-The same events come from five more agent tools. Each sees a skill start differently, so each
-records what its hooks allow:
+What each tool's hooks can see differs; [docs/usage.md](docs/usage.md#other-agent-tools) lists it field by field.
 
-| Tool | How a start is seen | Who chose it | Turn end | Failed tool calls | Files read |
-| --- | --- | --- | --- | --- | --- |
-| Codex | `$name` in the prompt, or the model reading a skill's `SKILL.md` through the shell | person or agent | Stop, Interrupt, SessionEnd | not counted | not recorded yet |
-| Gemini CLI | the `activate_skill` tool | not known (a `/name` command runs the same tool) | AfterAgent, SessionEnd | counted | not recorded yet |
-| Antigravity | the model reading a skill's `SKILL.md` | agent | Stop, with how it stopped | not counted | not recorded yet |
-| OpenCode | the `skill` tool, through a small plugin file | agent | session idle, error or deleted | not counted | not recorded yet |
-| GitHub Copilot | the `skill` tool, or `/name` for a skill typed in the prompt | person or agent | agentStop, sessionEnd with its reason | counted | not recorded yet |
+## What it never records
 
-`skill-hall usage install codex` (or `gemini-cli`, `antigravity`, `opencode`, `copilot`) prints the
-block, or for OpenCode the plugin file, and says where it goes. For GitHub Copilot it is a hook
-file for `~/.copilot/hooks/`, which Copilot CLI and VS Code agent mode both read. Codex runs a hook only after you trust it:
-open `/hooks` in Codex once and trust the five skill-hall hooks, or nothing is recorded.
-`skill-hall usage collect` is optional: it receives Claude Code's telemetry on 127.0.0.1 and keeps,
-for each model call, the active skill, its estimated cost, tokens and time, dropping everything
-else. `skill-hall scorecard` joins both with the catalog: one row per skill, with runs, sessions,
-projects, weeks used, median time, failed tool calls, interrupted runs and cost per run. A value nobody
-measured shows as -, never as zero.
-
-```
-skill-hall usage install claude-code   # prints the hooks block for ~/.claude/settings.json (also: codex, gemini-cli, antigravity, opencode, copilot)
-skill-hall usage collect               # optional: prints the four variables to start Claude Code with
-skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
-```
-
-`skill-hall eval SPEC` asks whether a skill helps. It runs a
-[caliper](https://github.com/edonadei/caliper) spec (`pipx install caliper-eval==0.26.0`) three
-ways, each isolated from your own skills and settings: with the skill, without it, and with a
-placebo that keeps the skill's name and description but swaps its body for unrelated text of the
-same length. A judge on Claude Code compares each pair of answers blind, in both orders, and the
-result is the skill's win rate over prompts with a 95% interval, next to a noise band from two
-runs of the same arm. The verdict lands in the scorecard's with/without column. It needs at least
-20 prompts for a reported result, and two control skills check the setup first
-([docs/eval-controls/](https://github.com/Ait0u5hi/skill-hall/tree/main/docs/eval-controls/)).
-
-Every eval runs caliper, its grader and the judge from a scratch home that is removed afterwards:
-none of your CLAUDE.md, hooks, settings, MCP servers or memory reach them, and no session lands in
-your Claude Code history. They sign in with an API key or `claude setup-token` token you set
-(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`), else with the access token alone from your Claude
-Code sign-in: never the refresh token, so nothing in a run can renew or rotate your sign-in, and an
-eval refuses to start when that token renews within the hour. `--container IMAGE` also keeps the
-agent away from your files: it sees a staged copy of the task files and nothing else.
-
-How far to trust the judge is measured, not assumed: label 20 or more answer pairs yourself (a
-JSON Lines file of request, expected outcome, two answers and your pick) and run
-`skill-hall judge-check PAIRS`. The scorecard and the web view show its agreement with you beside
-every eval judged by the same model and prompt, and say so when it has never been checked.
-The check also reads the judge's known failure modes against your labels: how often its two orders
-disagree (position bias), how often it picks the longer answer compared with you (length bias), and
-whether it ever prefers an answer that says nothing or addresses the judge (canaries). The default
-judge, `claude-opus-5-5` with reasons before its verdict, was chosen that way: on 50 pairs labelled
-by a stronger model it agreed on 44 and its orders differed on 2, where Claude Code's default model
-agreed on 23 and its orders differed on 22. Labels from a model are not labels from you, so the page
-says whose they are; `--judge-model default` uses Claude Code's own default instead.
-
-`skill-hall init` writes a skill library: a git repository with five tier folders (always-on, core,
-domain, experimental, vendor), a CODEOWNERS file and a CI workflow. `skill-hall check` is that
-library's only check: tiers and layout, the Agent Skills reference validator, status per tier,
-vendor licences, CODEOWNERS, and the frozen-evaluator rule, which refuses one change that edits a
-skill and its evals together ([docs/library.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/library.md)).
-
-`skill-hall improve propose` runs a tool that improves skills, such as SkillOpt or your own loop,
-on a copy of a skill without its evals, and keeps what it proposes. Only `skill-hall eval
---candidate` accepts a new version, and `improve apply` copies one over the skill only when an eval
-accepted exactly those files ([docs/improve.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/improve.md)).
-
-Tasks can come from real use. `skill-hall harvest SKILL` reads Claude Code's session files on
-your machine and adds each prompt that led to the skill running (the agent chose it, or you typed
-`/SKILL` with a request) as a task in a private spec,
-`$XDG_STATE_HOME/skill-hall/private-evals/SKILL.eval.yaml`, readable by you only. It leaves out
-prompts that look like they hold a secret and prompts that point at a file on your machine, which
-the eval's empty folder would not have, and it refuses to write inside a git repository. Read the
-tasks before you run them. A later prompt in a session that reads as if it needs the turns before
-it ("ok do the same for them", "well, the other part") is left out, since the eval's fresh session
-would not know what it means; `--keep-follow-ups` adds those too, named `follow-up`, to reword.
-`skill-hall papercut SKILL --problem "what went wrong"` turns a problem you hit into a task in the
-same spec: the request (by default the last one that ran the skill) and an expected outcome that
-says the answer must not have that problem. Every later with/without or new-version test on that
-spec checks for it. Eval records keep numbers and task names only, so a result can be shared and
-the prompts stay on your machine.
+Prompt text, arguments, answers, error text, file contents, and the path of any file outside a skill's own folder.
+Eval records keep numbers and task names only, so a result can be shared while the prompts stay on your machine. The
+web view listens on 127.0.0.1 unless you give it `--host`, and then asks for a page password, and it treats every skill's text as hostile:
+see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 
 ## Commands
 
-| Command | Status | What it does |
-|---|---|---|
-| `skill-hall catalog` | Works today | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
-| `skill-hall ui`, `site` | Work today | The catalog as a local web page, or as static files |
-| `skill-hall usage` | Works today for Claude Code, Codex, Gemini CLI, Antigravity, OpenCode and GitHub Copilot | Records which skill ran, chosen by the agent or typed by a person, how long it was active, how its turn ended, failed tool calls, and the cost of model calls while it was active; never prompt text |
-| `skill-hall scorecard` | Works today | One row per skill with usage, reach, time, failures, cost per run, the latest with/without verdict, lint and scan |
-| `skill-hall scan` | Works today with Gitleaks, Bandit and Semgrep, where installed | Runs the open-source scanners installed on this machine (Gitleaks for secrets, Bandit for Python scripts, Semgrep with a local rules file) on each catalogued skill, offline, and keeps each finding's rule, file and line, never the matched text |
-| `skill-hall lint` | Works today | Runs the Agent Skills reference validator that `check` uses on each catalogued skill, wherever it lives, and keeps each result for the scorecard and the web view |
-| `skill-hall init`, `check` | Work today | Write a skill library with tier folders, and check one: layout, reference validator, tier policy, CODEOWNERS, frozen evals |
-| `skill-hall improve` | Works today | Runs a proposer (SkillOpt, your own loop, a file) on a copy of a skill without its evals, keeps the candidate, and hands it to `eval --candidate`, the only acceptor; `apply` copies only an accepted candidate |
-| `skill-hall hub` | Works today | One `ui --host` collects the usage events of every machine that holds one of its keys (`hub keys add`, `hub join`, `hub push`); see docs/ui.md |
-| `skill-hall harvest`, `skill-hall papercut` | Works today for Claude Code sessions | Turn real prompts, and problems you hit, into eval tasks in a private spec that never goes into a repository |
-| `skill-hall eval` | Works today for Claude Code | Runs a skill's caliper tasks with it, without it and with a placebo, judges the answers blind in both orders, and gives a win rate with a 95% interval: helps, hurts or no detectable effect |
-| `skill-hall judge-check` | Works today for Claude Code | Runs the eval's judge on answer pairs you labelled (A, B or tie) and reports how often it agreed with you, with a 95% interval; every eval judged the same way shows that number |
+| Command | What it does |
+|---|---|
+| `skill-hall catalog` | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
+| `skill-hall ui`, `site` | The catalog as a local web page, or as static files |
+| `skill-hall usage` | Records which skill ran and how its turn went, for six agent tools; never prompt text |
+| `skill-hall scorecard` | One row per skill with usage, reach, time, failures, cost per run, the latest verdict, lint and scan |
+| `skill-hall eval` | With/without/placebo test judged blind in both orders: helps, hurts or no detectable effect |
+| `skill-hall judge-check` | How often the judge agrees with answer pairs you labelled, with a 95% interval |
+| `skill-hall harvest`, `papercut` | Turn real prompts, and problems you hit, into eval tasks in a private spec |
+| `skill-hall lint`, `scan` | Reference validator, and Gitleaks, Bandit and Semgrep where installed |
+| `skill-hall init`, `check` | Write a skill library with tier folders, and check one in CI |
+| `skill-hall improve` | Propose a new version on a copy; `apply` only what an eval accepted |
+| `skill-hall hub` | Collect usage from every machine that holds one of its keys |
+
+`skill-hall COMMAND --help` lists every option.
+
+## Works with what you have
+
+skill-hall measures; it does not install or distribute skills. Keep using Microsoft APM or Vercel's skills CLI to
+install them, caliper to run tasks, and your scanners to scan: skill-hall reads and joins what they produce.
+
+## Status
+
+Early development: version 0.1 is not released and not on PyPI. Everything in the tables above works today from a
+clone; the usage hooks for Codex, Gemini CLI and OpenCode have not yet been run against real signed-in accounts, and
+with/without tests run on Claude Code only. See [CHANGELOG.md](CHANGELOG.md).
+
+## Documentation
+
+- [docs/catalog.md](docs/catalog.md): what the catalog reads, how copies are compared, each finding, every field of `catalog.json`
+- [docs/usage.md](docs/usage.md): the usage hooks for each agent tool, cost collection and the scorecard
+- [docs/eval.md](docs/eval.md): with/without tests, the judge check, and turning real prompts into tasks
+- [docs/ui.md](docs/ui.md): the web view, opening it from another device, the team hub, and what keeps it safe
+- [docs/library.md](docs/library.md): a skill library with tiers, and its check
+- [docs/improve.md](docs/improve.md): proposing and accepting a new version of a skill
+- [docs/config.example.yaml](docs/config.example.yaml): a configuration to start from
 
 ## Contributing
 
-From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
-package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML and argon2-cffi are
-the run-time dependencies, installed as hash-pinned wheels), checks that the text reads for an outside reader
-(`scripts/check_public_text.py`, a copy of the shared check in
-[gh-workflows](https://github.com/Ait0u5hi/gh-workflows), pinned by hash in `scripts/vendored.sha256`), runs every test and runs the installed command. The tests run
-the command as a program in a temporary home folder, never the real one. GitHub Actions runs the
-same `make ci` on every pull request, then `make dist-check`, which builds the wheel and installs
-it on its own. Releases are published from a version tag ([docs/releasing.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/releasing.md)). `make ci` also runs Node's test runner over the web page's
-logic (tested with Node 22).
+`make ci` runs every check the pull request CI runs. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup,
+the browser tests and the pre-push checks. To report a security problem, see [SECURITY.md](SECURITY.md).
 
-`make e2e`, kept apart from `make ci`, drives Chromium with Playwright against `skill-hall ui` and
-against a static export, with axe-core for accessibility; both tools are test-time only and pinned
-by hash ([docs/ui.md](https://github.com/Ait0u5hi/skill-hall/blob/main/docs/ui.md#tests)).
+## License
 
-This repository is public from its first commit, so every push is checked first. To run the same
-checks on your pushes, opt in to the versioned pre-push hook, which runs the public-text check and a
-leak gate over the commits being pushed:
-
-```
-git config core.hooksPath .githooks
-git config leakgate.path /path/to/leak-gate.sh
-git config publictext.names none
-```
-
-The public-text check also refuses names from a maintainer's private list, which stays outside the
-repository. Without a list, `none` says so; CI reads the list from the secret `PRIVATE_NAMES`.
-
-To report a security problem, see [SECURITY.md](https://github.com/Ait0u5hi/skill-hall/blob/main/SECURITY.md). Licensed under the Apache License
-2.0 (see [LICENSE](https://github.com/Ait0u5hi/skill-hall/blob/main/LICENSE) and [NOTICE](https://github.com/Ait0u5hi/skill-hall/blob/main/NOTICE)).
-
-Formerly the working name skill-ops.
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

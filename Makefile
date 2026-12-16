@@ -8,7 +8,7 @@ PYTHON ?= $(firstword $(foreach p,python3.13 python3.12 python3.11,$(shell comma
 VENV := .venv
 VPY := $(VENV)/bin/python
 
-.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff ui ui-check clean
+.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff readme-shots ui ui-check clean
 
 ci: public test test-js smoke
 	@echo "ci: every check passed"
@@ -114,6 +114,12 @@ SHOTS_STRICT ?=
 shots: venv $(E2E_VENV)/.ready
 	rm -rf $(SHOTS)/after
 	$(E2E_VENV)/bin/python tests/e2e/e2e_ui.py --skill-hall $(VENV)/bin/skill-hall --shots-only --shots-dir $(SHOTS)/after
+
+# The README's screenshots and the repository's social preview, from a made-up demo home (tests/e2e/readme_shots.py),
+# never from this machine's own skills. Before committing them, re-encode each picture (256 colours, as the ones in
+# docs/assets are) and run the leak gate: random image bytes can read as an address and be refused.
+readme-shots: venv $(E2E_VENV)/.ready
+	$(E2E_VENV)/bin/python tests/e2e/readme_shots.py --skill-hall $(CURDIR)/$(VENV)/bin/skill-hall --out docs/assets
 
 shots-diff: shots
 	rm -rf $(SHOTS)/base-src $(SHOTS)/before && mkdir -p $(SHOTS)/base-src
