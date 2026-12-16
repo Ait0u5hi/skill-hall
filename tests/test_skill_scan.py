@@ -16,6 +16,15 @@ from catalog_fixtures import Home
 
 # A real Gitleaks for the one test that runs it: $GITLEAKS, else gitleaks on PATH.
 REAL_GITLEAKS = Path(os.environ.get("GITLEAKS") or shutil.which("gitleaks") or "/nonexistent")
+REAL_SEMGREP = Path(os.environ.get("SEMGREP") or shutil.which("semgrep") or "/nonexistent")
+SHELL_RULE = textwrap.dedent("""\
+    rules:
+      - id: skill-shell-true
+        languages: [python]
+        severity: WARNING
+        message: A skill script runs a command through the shell.
+        pattern: subprocess.$F(..., shell=True, ...)
+    """)
 
 
 def fake(path: Path, report: object, code: int = 0, version: str = "9.9.9") -> str:
@@ -101,6 +110,42 @@ class Scan(unittest.TestCase):
         self.assertIn("--metrics", argv)
         self.assertEqual(argv[argv.index("--metrics") + 1], "off")
         self.assertEqual(self.kept()["findings"][0]["severity"], "warning")
+
+    def test_a_semgrep_rule_is_named_by_its_own_id_not_by_the_rules_folders_path(self):
+        rules = self.h.root / "my rules"
+        (rules / "sub").mkdir(parents=True)
+        (rules / "a.yml").write_text(SHELL_RULE)
+        (rules / "sub" / "b.yaml").write_text(SHELL_RULE.replace("skill-shell-true", "team.no-eval"))
+        dotted = str(rules).strip("/").replace("/", ".").replace(" ", "")
+        sg = fake(self.bin / "semgrep", {"results": [
+            {"check_id": f"{dotted}.skill-shell-true", "path": str(self.skill / "SKILL.md"), "start": {"line": 1},
+             "extra": {"severity": "WARNING", "message": "m"}},
+            {"check_id": f"{dotted}.sub.team.no-eval", "path": str(self.skill / "SKILL.md"), "start": {"line": 2},
+             "extra": {"severity": "ERROR", "message": "m"}},
+            {"check_id": f"{dotted}.gone.rule", "path": str(self.skill / "SKILL.md"), "start": {"line": 3},
+             "extra": {"severity": "INFO", "message": "m"}}]}, code=1)
+        done = self.scan("--semgrep", sg, "--semgrep-config", str(rules))
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertEqual([f["rule"] for f in self.kept()["findings"]], ["skill-shell-true", "team.no-eval", "rule"])
+        kept = (self.state / "scan" / "alpha.json").read_text()
+        self.assertNotIn(dotted, kept)
+        self.assertNotIn(dotted, done.stdout)
+
+    @unittest.skipUnless(REAL_SEMGREP.is_file() and os.access(REAL_SEMGREP, os.X_OK), "semgrep is not installed")
+    def test_real_semgrep_finds_a_shell_call_with_a_local_rule(self):
+        (self.skill / "scripts" / "run.py").write_text("import subprocess\n\n\ndef run(cmd):\n"
+                                                         "    return subprocess.call(cmd, shell=True)\n")
+        rules = self.h.root / ".my rules" / "skills.yml"
+        rules.parent.mkdir()
+        rules.write_text(SHELL_RULE)
+        done = self.h.run("scan", "--semgrep", str(REAL_SEMGREP), "--semgrep-config", str(rules),
+                          env={"PATH": os.pathsep.join((str(self.bin), os.defpath))})  # semgrep runs uname
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        rec = self.kept()
+        self.assertTrue(rec["tools"]["semgrep"]["ran"], rec["tools"]["semgrep"])
+        self.assertIn(("semgrep", "skill-shell-true", "warning", "scripts/run.py", 5),
+                      [(f["tool"], f["rule"], f["severity"], f["file"], f["line"]) for f in rec["findings"]])
+        self.assertNotIn(str(self.h.root).strip("/").split("/")[0] + ".", done.stdout)
 
     def test_a_scanner_that_fails_is_said_and_others_still_run(self):
         leaks = fake(self.bin / "gl", [], code=7)

@@ -23,6 +23,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 from .lint import reference_copy
 
 SCHEMA = "skill-hall/skill-scan@0"
@@ -130,7 +132,34 @@ def bandit(command: str, folder: Path) -> tuple[list[dict], str | None]:
     return found, None
 
 
+def rule_ids(rules: Path) -> set[str]:
+    """The rule ids a local Semgrep rules file, or every .yml and .yaml file in a rules folder, declares."""
+    files = sorted(p for p in rules.rglob("*") if p.suffix in (".yml", ".yaml") and p.is_file()) \
+        if rules.is_dir() else [rules]
+    ids: set[str] = set()
+    for path in files:
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            continue
+        for rule in (data.get("rules") if isinstance(data, dict) else None) or []:
+            if isinstance(rule, dict) and isinstance(rule.get("id"), str) and rule["id"]:
+                ids.add(rule["id"])
+    return ids
+
+
+def rule_name(check_id: object, ids: set[str]) -> str | None:
+    """A local rule's own id. Semgrep names a rule from a local file by the file's folder path, slashes as dots, then
+    the id (a rule `a` in /srv/rules/r.yml is `srv.rules.a`), which would put a path of this machine in the
+    record: keep the longest declared id it ends with, else its last dotted part."""
+    if not isinstance(check_id, str):
+        return None
+    found = [i for i in ids if check_id == i or check_id.endswith("." + i)]
+    return _text(max(found, key=len) if found else check_id.rsplit(".", 1)[-1])
+
+
 def semgrep(command: str, folder: Path, rules: Path) -> tuple[list[dict], str | None]:
+    ids = rule_ids(rules)
     report, problem = _run([command, "scan", "--config", str(rules), "--json", "--metrics", "off",
                             "--disable-version-check", "--quiet", str(folder)], (0, 1))
     if problem:
@@ -142,7 +171,7 @@ def semgrep(command: str, folder: Path, rules: Path) -> tuple[list[dict], str | 
         extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
         start = item.get("start") if isinstance(item.get("start"), dict) else {}
         severity = extra.get("severity")
-        found.append({"tool": "semgrep", "rule": _text(item.get("check_id")),
+        found.append({"tool": "semgrep", "rule": rule_name(item.get("check_id"), ids),
                       "severity": severity.lower() if isinstance(severity, str) else None,
                       "file": _rel(item.get("path"), folder), "line": _line(start.get("line")),
                       "text": _text(extra.get("message"))})
