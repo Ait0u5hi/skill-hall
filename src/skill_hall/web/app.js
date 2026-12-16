@@ -24507,11 +24507,22 @@ function x4({ rec: e }) {
 	let t = [];
 	return (e.runner.model || e.runner.backend) && t.push(["agent", e.runner.model || e.runner.backend]), t.push(["k", String(e.method.k ?? "-")]), t.push(["judge", e.method.judge_model || "the default model"]), e.runner.version && t.push(["caliper", e.runner.version]), t.push(["sandbox", e.method.sandbox || "not recorded"]), (0, x.jsxs)("div", {
 		className: "flex flex-wrap items-center gap-2 text-xs",
-		children: [(0, x.jsxs)(Ja, { children: ["finished ", (0, x.jsx)(Ya, { iso: e.generated_at })] }), t.map(([e, t]) => (0, x.jsxs)(Ja, { children: [
-			e,
-			" ",
-			t
-		] }, e))]
+		children: [
+			(0, x.jsxs)(Ja, { children: ["finished ", (0, x.jsx)(Ya, { iso: e.generated_at })] }),
+			t.map(([e, t]) => (0, x.jsxs)(Ja, { children: [
+				e,
+				" ",
+				t
+			] }, e)),
+			e.method.answers_from && (0, x.jsx)(Ja, { children: (0, x.jsxs)("span", {
+				"data-fact": "answers-from",
+				children: [
+					"judged again: the answers of the run of ",
+					(0, x.jsx)(Ya, { iso: e.method.answers_from }),
+					"; no agent ran"
+				]
+			}) })
+		]
 	});
 }
 function S4({ rec: e }) {
