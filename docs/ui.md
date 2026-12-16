@@ -234,12 +234,12 @@ on the page. `GET /api/machines` lists the machines for a signed-in browser.
 
 ## What it shows
 
-A sidebar lists the views (Measure: Cockpit, Skills, Evals, Trends, Improve; Catalog: Agent tools,
+A sidebar lists the views (Measure: Overview, Skills, Evals, Trends, Improve; Catalog: Agent tools,
 Sources, Settings) with counts, the New evaluation button, and at its foot when the catalog was
 scanned, the check, where the page runs and the theme switch. At 767 px and under a tab bar at the
-bottom holds Cockpit, Skills, Evals, Trends and More, which opens the sidebar as a sheet.
+bottom holds Overview, Skills, Evals, Trends and More, which opens the sidebar as a sheet.
 
-- **Cockpit**: harm first. A skill whose latest with/without test says it makes answers worse
+- **Overview**: harm first. A skill whose latest with/without test says it makes answers worse
   opens the page in red, with its win rate and the two ways forward. Then the numbers (hurts,
   helps, skills, runs), how many skills help, have no detectable effect or were never tested, the
   one next step, the latest results, the tiers, the catalog's counts, and every finding ranked:

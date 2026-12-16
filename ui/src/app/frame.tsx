@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { signinState, signOut } from "../api";
 import { CopyBlock, Facts, hashHref, Link, M, type Route, useApp } from "./core";
-import { Cockpit } from "../views/cockpit";
+import { Overview } from "../views/overview";
 import { SkillsView } from "../views/skills";
 import { SkillView, DiffView } from "../views/skill";
 import { EvalsView, ResultView } from "../views/evals";
@@ -32,13 +32,13 @@ const SECTION: Record<string, string> = {
   overview: "overview", skills: "skills", skill: "skills", diff: "skills", evals: "evals", result: "evals", setup: "evals",
   scorecard: "trends", trends: "trends", improve: "improve", tools: "tools", sources: "sources", settings: "settings",
 };
-const TABS: Array<[string, string, typeof Gauge]> = [["overview", "Cockpit", Gauge], ["skills", "Skills", Boxes],
+const TABS: Array<[string, string, typeof Gauge]> = [["overview", "Overview", Gauge], ["skills", "Skills", Boxes],
   ["evals", "Evals", FlaskConical], ["trends", "Trends", LineChart]];
 
 export type ViewProps = { route: Route };
 
 const VIEWS: Record<string, (p: ViewProps) => ReactNode> = {
-  overview: () => <Cockpit />, skills: () => <SkillsView />, skill: () => <SkillView />, diff: () => <DiffView />,
+  overview: () => <Overview />, skills: () => <SkillsView />, skill: () => <SkillView />, diff: () => <DiffView />,
   evals: () => <EvalsView />, result: () => <ResultView />, setup: () => <SetupView />, scorecard: () => <ScorecardView />,
   trends: () => <TrendsView />, improve: () => <ImproveView />, tools: () => <ToolsView />, sources: () => <SourcesView />,
   settings: () => <SettingsView />,
@@ -67,7 +67,7 @@ export function Page({ title, crumbs, actions, lede, children, tabTitle }: {
 function NotFound() {
   return (
     <Page title="No such page" crumbs={["skill-hall"]}>
-      <p><Link to={{ view: "overview" }}>Go to the cockpit</Link></p>
+      <p><Link to={{ view: "overview" }}>Go to the overview</Link></p>
     </Page>
   );
 }
@@ -224,7 +224,7 @@ export function Frame() {
   const skills = M.counts(idx, tool).skills;
   const groups: Array<NavGroup> = [
     { label: "Measure", items: [
-      { id: "overview", label: "Cockpit", icon: Gauge, count: attention || undefined },
+      { id: "overview", label: "Overview", icon: Gauge, count: attention || undefined },
       { id: "skills", label: "Skills", icon: Boxes, count: skills },
       { id: "evals", label: "Evals", icon: FlaskConical, count: hurts || undefined },
       { id: "trends", label: "Trends", icon: LineChart },

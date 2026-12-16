@@ -200,7 +200,7 @@ function Other({ s }: { s: Any }) {
   const inUse = usage.in_use || M.USAGE_WINDOWS[0];
   return (
     <>
-      <Note>How many days of use the Cockpit, each skill's measures and skill-hall scorecard count. A short window calls a skill you use once a season unused; a long one keeps counting a skill nobody runs any more.</Note>
+      <Note>How many days of use the Overview, each skill's measures and skill-hall scorecard count. A short window calls a skill you use once a season unused; a long one keeps counting a skill nobody runs any more.</Note>
       <div data-usage="facts"><Facts rows={[["Usage window", <span data-window={String(inUse)}>{M.countOf(inUse, "day")}{usage.window_days ? " (from the file)" : " (the default)"}</span>]]} /></div>
       <div role="group" aria-label="Usage window" className="inline-flex flex-wrap gap-1 rounded-full bg-muted p-1">
         {M.USAGE_WINDOWS.map((d: number) => <span key={d} aria-current={d === inUse ? "true" : undefined} className={cn("rounded-full px-3 py-1 text-sm text-muted-foreground", d === inUse && "bg-card font-medium text-foreground shadow-sm")}>{d} days</span>)}

@@ -138,7 +138,7 @@ SHOTS = [  # file stem, route, full page
 
 
 # The repository's social preview: 1280 x 640, a solid background (GitHub's advice), the name, the line and the
-# cockpit screenshot cut to fit.
+# overview screenshot cut to fit.
 CARD = """<!doctype html><html><head><style>
 body {{ margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #09090b; color: #fafafa;
   font-family: system-ui, sans-serif; display: flex; }}

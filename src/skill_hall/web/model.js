@@ -77,7 +77,7 @@ export function parseRoute(hash) {
     return { view: "notfound" };
   }
   if (parts.length === 0) {
-    // #/?at=attention: the cockpit, scrolled to Needs attention (the top bar's failed check links there).
+    // #/?at=attention: the overview, scrolled to Needs attention (the top bar's failed check links there).
     return new URLSearchParams(query).get("at") === "attention" ? { view: "overview", at: "attention" } : { view: "overview" };
   }
   const [head, ...rest] = parts;
@@ -924,7 +924,7 @@ export function scorecardRows(rows, filter = "all") {
 }
 
 // Skills an agent tool loads (the one chosen, or any) whose with/without result says they make answers worse, the
-// lowest win rate first, each shaped like a catalog finding of kind HURTS so the cockpit can list it with the rest.
+// lowest win rate first, each shaped like a catalog finding of kind HURTS so the overview can list it with the rest.
 export function hurtingSkills(idx, toolId, measures) {
   if (!measures) return [];
   const out = [];
@@ -1071,7 +1071,7 @@ export function uiYaml(ui) {
 // The `skill-hall config` command for a key the command line can set.
 export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port", "usage.window_days"]);
 
-// The windows usage.window_days accepts: how many days of use the Cockpit, the skills' measures and the scorecard count.
+// The windows usage.window_days accepts: how many days of use the Overview, the skills' measures and the scorecard count.
 export const USAGE_WINDOWS = [30, 60, 90, 180];
 
 export function configCommand(key, value) {
