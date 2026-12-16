@@ -72,6 +72,9 @@ def skill_folders(tool: str, home: Path, cwd: Any) -> list[Path]:
     for root in here:
         out += [root / rel for rel in local.get(tool, ())]
     out += [home / rel for rel in user.get(tool, ())]
+    if tool == "copilot":
+        from .agents import copilot_extra_folders
+        out += [f.path for f in copilot_extra_folders(home)[0]]
     seen: list[Path] = []
     for p in out:
         if p not in seen:

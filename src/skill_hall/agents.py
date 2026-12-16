@@ -253,7 +253,96 @@ def _antigravity(home: Path) -> AgentTool:
     )
 
 
+AGENT_PLUGINS_SCHEMAS = ("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                         "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json")
+# Where a legacy Copilot plugin's manifest may be, in the order Copilot looks (cli-plugin-reference, read 2026-12-16).
+COPILOT_MANIFESTS = (".plugin/plugin.json", "plugin.json", ".github/plugin/plugin.json", ".claude-plugin/plugin.json")
+
+
+def _jsonc(path: Path) -> object:
+    """A JSON file that may open with // comment lines, as ~/.copilot/config.json does."""
+    text = path.read_text(encoding="utf-8")
+    return json.loads("\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//")))
+
+
+def _relative_dirs(root: Path, value: object) -> list[Path]:
+    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    out = []
+    for item in items:
+        if isinstance(item, str) and item and encodable(item) and not item.startswith("/") \
+                and ".." not in Path(item).parts and root / item not in out:
+            out.append(root / item)
+    return out
+
+
+def _copilot_plugin_skill_dirs(root: Path) -> list[Path]:
+    """A Copilot plugin's skill folders: skills/ for an Agent Plugins manifest; for a legacy one, the manifest's
+    "skills" (a path or a list of paths, which replaces the default), else skills/."""
+    root_manifest = root / "plugin.json"
+    for rel in COPILOT_MANIFESTS:
+        path = root / rel
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if path == root_manifest and data.get("$schema") in AGENT_PLUGINS_SCHEMAS:
+            return [root / "skills"]
+        if "skills" in data:
+            return _relative_dirs(root, data["skills"])
+        break
+    return [root / "skills"]
+
+
+def copilot_extra_folders(home: Path) -> tuple[list[FolderSpec], list[str]]:
+    """The enabled plugins in ~/.copilot/config.json (installedPlugins: cache_path, enabled) and the folders in
+    ~/.copilot/settings.json skillDirectories (`copilot skill add`), in Copilot's order: plugins, then those folders."""
+    notes: list[str] = []
+    folders: list[FolderSpec] = []
+    base = home / ".copilot"
+    config = base / "config.json"
+    if config.is_file():
+        try:
+            data = _jsonc(config)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            data = None
+            notes.append(f"Plugins were not read: ~/.copilot/config.json could not be parsed ({exc.__class__.__name__}).")
+        plugins = data.get("installedPlugins") if isinstance(data, dict) else None
+        for entry in plugins if isinstance(plugins, list) else []:
+            if not isinstance(entry, dict) or entry.get("enabled") is False:
+                continue
+            install, name = entry.get("cache_path"), entry.get("name")
+            if not isinstance(install, str) or not install.startswith("/") or not isinstance(name, str) or not name:
+                continue
+            if not encodable(install):
+                notes.append(f"Plugin {name} has an install path that is not valid text; it was not read.")
+                continue
+            market = entry.get("marketplace")
+            key = f"{name}@{market}" if isinstance(market, str) and market else name
+            for skills_dir in _copilot_plugin_skill_dirs(Path(install)):
+                folders.append(FolderSpec(skills_dir, "plugin", "nested", plugin=key))
+    settings = base / "settings.json"
+    if settings.is_file():
+        try:
+            data = _jsonc(settings)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            data = None
+            notes.append("Folders added with `copilot skill add` were not read: ~/.copilot/settings.json could not be "
+                         f"parsed ({exc.__class__.__name__}).")
+        added = data.get("skillDirectories") if isinstance(data, dict) else None
+        for item in added if isinstance(added, list) else []:
+            if isinstance(item, str) and encodable(item) and (item.startswith("/") or item.startswith("~/")):
+                path = home / item[2:] if item.startswith("~/") else Path(item)
+                if all(f.path != path for f in folders):
+                    folders.append(FolderSpec(path, "user", "nested"))
+    return folders, notes
+
+
 def _copilot(home: Path) -> AgentTool:
+    extra, extra_notes = copilot_extra_folders(home)
     return AgentTool(
         id="copilot",
         name="GitHub Copilot",
@@ -262,15 +351,21 @@ def _copilot(home: Path) -> AgentTool:
                    ".claude/skills or .agents/skills.", "2026-12-15"),
               _doc("https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills",
                    "Each skill gets its own subdirectory with a SKILL.md file; add another folder with "
-                   "`copilot skill add`.", "2026-12-15")],
+                   "`copilot skill add`.", "2026-12-15"),
+              _doc("https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference",
+                   "Skills use first-found-wins precedence: project, then ~/.copilot/skills and ~/.agents/skills, then "
+                   "plugin skills/ folders, then custom folders. A legacy plugin.json is looked for at .plugin/, the "
+                   "root, .github/plugin/ and .claude-plugin/, in that order; its skills field is a path or a list, "
+                   "default skills/. Installed plugins are kept under ~/.copilot/installed-plugins/.", "2026-12-16")],
         folders=[FolderSpec(home / ".copilot" / "skills", "user", "nested"),
-                 FolderSpec(home / ".agents" / "skills", "shared", "nested")],
+                 FolderSpec(home / ".agents" / "skills", "shared", "nested")] + extra,
         winner="first",
-        duplicate_rule="Copilot loads one copy: a skill in ~/.copilot/skills wins over one of the same name in "
-                       "~/.agents/skills.",
+        duplicate_rule="Copilot loads one copy, the first found: ~/.copilot/skills, then ~/.agents/skills, then "
+                       "installed plugins, then folders added with `copilot skill add`.",
         not_read=["Built-in skills are not files on disk.",
-                  "Plugin skills (~/.copilot/installed-plugins/) and folders added with `copilot skill add`, the "
-                  "skillDirectories setting or COPILOT_SKILLS_DIRS are not read in this version.",
+                  "COPILOT_SKILLS_DIRS is set in Copilot's own environment and is not read.",
+                  "A legacy plugin with no skills/ folder whose root holds a SKILL.md is itself a skill; that root "
+                  "is not read.",
                   "A COPILOT_HOME other than ~/.copilot is not followed.",
                   "Project .github/skills, .agents/skills and .claude/skills folders depend on the working directory "
                   "and are not read.",
@@ -280,5 +375,13 @@ def _copilot(home: Path) -> AgentTool:
                "name, the first one found wins.",
                "Measured with Copilot CLI 1.0.121 on 2026-12-15: skills are found at any depth below a skills folder, "
                "a folder holding a SKILL.md is not searched further, and a skill in ~/.copilot/skills wins over a "
-               "same-named one in ~/.agents/skills. The pages read that day do not state the depth or the order."],
+               "same-named one in ~/.agents/skills. The pages read that day do not state the depth or the order.",
+               "Plugins and added folders, measured with Copilot CLI 1.0.121 on 2026-12-16 and checked against the CLI "
+               "plugin reference (docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference): "
+               "installed plugins are listed in ~/.copilot/config.json (installedPlugins, with cache_path and "
+               "enabled; `copilot plugin disable` sets enabled to false); a legacy manifest's skills field (a path "
+               "or a list) replaces the default skills/; `copilot skill add DIR` adds DIR to skillDirectories in "
+               "~/.copilot/settings.json; a personal skill wins over a plugin's, and a plugin's over an added "
+               "folder's. That plugin skill folders are searched at any depth is assumed from the personal folders."]
+        + extra_notes,
     )
