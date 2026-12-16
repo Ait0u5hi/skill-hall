@@ -377,6 +377,9 @@ def _parser() -> argparse.ArgumentParser:
     hv.add_argument("--max", type=int, default=40, help="add at most this many new tasks (default 40)")
     hv.add_argument("--out", metavar="DIR", help="write the spec to this folder instead (never inside a git repository)")
     hv.add_argument("--dry-run", action="store_true", help="count what would be added and write nothing")
+    hv.add_argument("--keep-follow-ups", action="store_true",
+                    help="also add later prompts that read as if they need the earlier turns (\"do that\", "
+                         "\"well, for them\"), named 'follow-up'; by default they are left out")
 
     pc = sub.add_parser(
         "papercut",
@@ -1299,10 +1302,12 @@ def _harvest(args: argparse.Namespace) -> int:
         return 2
     try:
         path = spec_path(state_dir(os.environ, home), args.skill, Path(args.out).expanduser() if args.out else None)
-        found = harvest(home, args.skill, days=args.days or None)
+        every = harvest(home, args.skill, days=args.days or None)
+        found = every if args.keep_follow_ups else [f for f in every if not f.leans]
+        left_out = len(every) - len(found)
         if args.dry_run:
-            print(f"skill-hall harvest: {len(found)} distinct real prompts ran {args.skill} in the sessions read; "
-                  "nothing written")
+            print(f"skill-hall harvest: {len(found)} distinct real prompts ran {args.skill} in the sessions read"
+                  + (f" ({left_out} follow-ups left out)" if left_out else "") + "; nothing written")
             return 0
         added, total = add_found(path, home, args.skill, found, limit=args.max)
     except HarvestError as exc:
@@ -1310,11 +1315,14 @@ def _harvest(args: argparse.Namespace) -> int:
         return 2
     print(f"skill-hall harvest: {len(found)} distinct real prompts found, {added} added; {scrub.path(path)} now "
           f"holds {total} tasks. It is private: keep it out of every repository.")
-    follow_ups = sum(1 for f in found if f.follow_up)
+    if left_out:
+        print(f"Left out {left_out} follow-up prompt{'' if left_out == 1 else 's'} that read as if they need the "
+              "earlier turns of their session, which the eval's fresh session does not have; "
+              "--keep-follow-ups adds them.")
+    follow_ups = sum(1 for f in found if f.leans)
     if follow_ups:
-        print(f"{follow_ups} of the prompts came after other prompts in their session (named 'follow-up'): they may "
-              "lean on what was said before, which the eval's fresh session does not have. Rewrite or remove those "
-              "that make no sense alone.")
+        print(f"{follow_ups} of the prompts read as if they need the earlier turns of their session (named "
+              "'follow-up'). Rewrite those so they make sense alone, or remove them.")
     if total < MIN_PROMPTS:
         print(f"A reported result needs {MIN_PROMPTS} or more tasks: add papercuts or more sessions first.")
     else:

@@ -46,6 +46,30 @@ _SECRET = re.compile(
 _LOCAL_FILE = re.compile(r"(?:^|[\s'\"(`])(?:~|\$HOME|/home/[^/\s]+|/Users/[^/\s]+|/tmp|/var|/mnt|/srv)/\S")
 _CMD_NAME = re.compile(r"<command-name>/?([^<\s]+)</command-name>")
 _CMD_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+# A later prompt in a session that leans on what came before: the eval's fresh session cannot know what "that" was.
+_REPLIES = {"ok", "okay", "yes", "yeah", "yep", "no", "nope", "sure", "great", "cool", "alright", "right", "hmm",
+            "perfect", "thanks", "thank", "you", "good", "nice", "fine", "awesome"}  # dropped, then the rest is read
+_CONTINUES = {"well", "and", "but", "also", "so", "then", "now", "instead", "plus"}  # opens a continuation
+_POINTERS = {"it", "its", "this", "that", "these", "those", "them", "they", "their", "there", "above", "same", "again",
+             "previous", "earlier", "instead", "one", "ones", "rest", "both"}
+_WORD = re.compile(r"[a-z']+")
+SHORT_WORDS = 5  # a later prompt this short names no task of its own
+POINTER_WORDS = 12  # a later prompt this short that points back ("fix that", "do the same for them") leans
+
+
+def leans_on_earlier(prompt: str) -> bool:
+    """Whether a prompt that came after others in its session reads as a follow-up that makes no sense alone. Replies
+    such as "thanks" or "ok" at the start are dropped first; then it leans when it opens a continuation ("well",
+    "and", "also"), is a few words only, or is short and points back ("that", "them", "again"). A heuristic: it reads
+    the words only."""
+    words = _WORD.findall(prompt.lower())
+    while words and words[0] in _REPLIES:
+        words = words[1:]
+    if not words or words[0] in _CONTINUES or len(words) < SHORT_WORDS:
+        return True
+    return len(words) < POINTER_WORDS and any(w in _POINTERS for w in words)
+
+
 HEADER = ("# PRIVATE: real prompts from your own agent sessions, written by skill-hall. Keep this file out of every\n"
           "# repository and never publish it. Eval records keep numbers and task names only.\n")
 
@@ -61,6 +85,11 @@ class Found:
     invoked_by: str  # "model" or "user"
     ts: str  # when the skill ran, as written in the session file
     follow_up: bool = False  # the session had earlier prompts, so this one may lean on them
+
+    @property
+    def leans(self) -> bool:
+        """A follow-up that reads as if it needs the earlier turns (leans_on_earlier)."""
+        return self.follow_up and leans_on_earlier(self.prompt)
 
 
 def private_dir(state: Path) -> Path:
@@ -165,7 +194,8 @@ def clean(prompt: str, home: Path, allow_files: bool = False) -> str | None:
 
 
 def harvest(home: Path, skill: str, days: int | None = 90, now: datetime | None = None) -> list[Found]:
-    """Every kept run of the skill, oldest first, one per distinct prompt."""
+    """Every kept run of the skill, oldest first, one per distinct prompt. Found.leans marks the follow-ups that read
+    as if they need the earlier turns; `skill-hall harvest` leaves those out unless asked."""
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=days) if days else None
     seen: set[str] = set()
@@ -282,7 +312,7 @@ def add_found(path: Path, home: Path, skill: str, found: Iterable[Found], limit:
             continue
         have.add(_key(f.prompt))
         note = "typed command" if f.invoked_by == "user" else "agent chose it"
-        if f.follow_up:
+        if f.leans:
             note += ", follow-up"
         data["tasks"].append({"name": _next_name(data["tasks"], "real", note), "prompt": f.prompt,
                               "activates": list(activates)})

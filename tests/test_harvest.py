@@ -67,12 +67,11 @@ class Harvest(unittest.TestCase):
         tasks = self.tasks()
         self.assertEqual([t["prompt"] for t in tasks], ["Please tidy the notes in this folder and list what you removed.",
                                                         "tidy up the meeting notes for the week"])
-        self.assertEqual([t["name"] for t in tasks], ["real 000 (agent chose it)", "real 001 (typed command, follow-up)"])
+        self.assertEqual([t["name"] for t in tasks], ["real 000 (agent chose it)", "real 001 (typed command)"])
         for t in tasks:
             self.assertLessEqual(set(t), TASK_KEYS)
             # caliper refuses a task with none of expect, assert and activates (caliper-eval 0.26.0 TaskSpec)
             self.assertEqual(t["activates"], ["tidy"])
-        self.assertIn("1 of the prompts came after other prompts", done.stdout)
         text = self.spec.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# PRIVATE"))
         self.assertNotIn("ghp_", text)
@@ -80,6 +79,40 @@ class Harvest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.spec.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.spec.parent.stat().st_mode), 0o700)
         self.assertNotIn(str(self.h.home), done.stdout)
+
+    def test_follow_ups_that_need_the_earlier_turns_are_left_out_unless_kept(self) -> None:
+        lines = [user("Please tidy the notes in this folder and list what you removed."), skill_call("tidy"),
+                 user("well i want to look into the archive portion"), skill_call("tidy"),
+                 user("Tidy the release checklist and group the open items by owner and date."), skill_call("tidy"),
+                 user("ok do the same for them"), skill_call("tidy"),
+                 user("Plan the relay"), skill_call("tidy")]
+        folder = self.h.home / ".claude" / "projects" / "-other"
+        folder.mkdir(parents=True)
+        (folder / "s2.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+        done = self.run_cli("harvest", "tidy", "--days", "0")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        prompts = [t["prompt"] for t in self.tasks()]
+        self.assertIn("Tidy the release checklist and group the open items by owner and date.", prompts)
+        for vague in ("well i want to look into the archive portion", "ok do the same for them", "Plan the relay"):
+            self.assertNotIn(vague, prompts)
+        self.assertIn("Left out 3 follow-up prompts", done.stdout)
+        kept = self.run_cli("harvest", "tidy", "--days", "0", "--keep-follow-ups")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        named = {t["prompt"]: t["name"] for t in self.tasks()}
+        self.assertTrue(named["Plan the relay"].endswith("(agent chose it, follow-up)"))
+        self.assertIn("3 of the prompts read as if they need the earlier turns", kept.stdout)
+
+    def test_leans_on_earlier_reads_the_words(self) -> None:
+        from skill_hall.harvest import leans_on_earlier
+        for vague in ("do that", "yes", "Well, we need something more like microvms for them", "fix it again please",
+                      "and the tests too", "Plan the relay", "?!", "okay go ahead", "sure 1 and 2 together makes sense",
+                      "yes can we plan for those as well"):
+            self.assertTrue(leans_on_earlier(vague), vague)
+        for alone in ("Tidy the release checklist and group the open items by owner and date.",
+                      "Research the market for agent skill libraries and write a cited summary",
+                      "I read an article on skills and would like a review of ours across every repository, "
+                      "with what to keep and what to drop", "thanks can you run the closeout review on the payments service repository"):
+            self.assertFalse(leans_on_earlier(alone), alone)
 
     def test_real_tasks_written_without_a_check_get_one(self) -> None:
         self.spec.parent.mkdir(parents=True)
