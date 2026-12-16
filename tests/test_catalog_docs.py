@@ -83,6 +83,14 @@ class CatalogDocs(unittest.TestCase):
         self.assertEqual({f["kind"] for f in data["findings"]}, {"DUPLICATE", "FORK", "PARSE", "UNREADABLE"})
         self.assertTrue(any(v["registered_forks"] for s in data["skills"] for v in s["variants"]))
 
+    def test_the_terminal_names_the_file_of_each_parse_and_unreadable_finding(self):
+        from skill_hall.output import summary_lines
+        data = rich_catalog(self)
+        lines = summary_lines(data, [], None)
+        for f in data["findings"]:
+            if f["kind"] in ("PARSE", "UNREADABLE"):
+                self.assertIn(f"  {f['kind']}: {', '.join(f['paths'])}: {f['message']}", lines)
+
     def test_every_field_is_documented_and_every_documented_field_exists(self):
         fields = key_paths(rich_catalog(self))
         documented = documented_fields(self.text)
