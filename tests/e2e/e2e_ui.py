@@ -824,13 +824,17 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
         p.fill("#s-skill", "no-such-skill")
         r.check("No skill named no-such-skill" in (p.locator("[data-warnings]").text_content() or ""),
                 f"{label}: a skill the catalog lacks is named in a warning")
-        r.check(p.locator("#s-judge-pick").input_value() == "other" and "--judge-model MODEL" in (out.text_content() or ""),
-                f"{label}: the judge list starts on another model, with MODEL to fill in", out.text_content() or "")
+        r.check(p.locator("#s-judge-pick").input_value() == "calibrated" and p.locator("#s-judge").is_hidden()
+                and "--judge-model" not in (out.text_content() or ""),
+                f"{label}: the judge list starts on the calibrated judge, which passes no --judge-model",
+                out.text_content() or "")
+        p.select_option("#s-judge-pick", "other")
+        r.check("--judge-model MODEL" in (out.text_content() or ""), f"{label}: another model starts as MODEL to fill in")
         p.fill("#s-judge", "judge-x")
         r.check("--judge-model judge-x" in (out.text_content() or ""), f"{label}: a typed judge model goes in")
         p.select_option("#s-judge-pick", "default")
-        r.check(p.locator("#s-judge").is_hidden() and "--judge-model" not in (out.text_content() or ""),
-                f"{label}: the default judge passes no --judge-model")
+        r.check(p.locator("#s-judge").is_hidden() and "--judge-model default" in (out.text_content() or ""),
+                f"{label}: Claude Code's default judge passes --judge-model default")
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
     finally:
         w.close()

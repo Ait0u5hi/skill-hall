@@ -48,7 +48,7 @@ export function SetupView() {
   const ctx = useApp();
   const route = ctx.route;
   const names: Array<string> = ctx.idx.catalog.skills.map((s: Any) => s.name);
-  const [f, setF] = useState<Record<string, Any>>({ spec: "", skill: route.skill || "", k: "3", judgePick: "other", judge: "",
+  const [f, setF] = useState<Record<string, Any>>({ spec: "", skill: route.skill || "", k: "3", judgePick: "calibrated", judge: "",
     container: "", noPlacebo: false, candidate: Boolean(route.candidate), candidateMd: "", heldOut: "" });
   useEffect(() => setF((x) => ({ ...x, skill: route.skill || x.skill, candidate: Boolean(route.candidate) })), [route.skill, route.candidate]);
   const set = (key: string, value: Any) => setF((x) => ({ ...x, [key]: value }));
@@ -105,7 +105,7 @@ export function SetupView() {
               <Field id="s-k" label="Repeats k" hint="3 or more for a reportable result">
                 <Input id="s-k" className={INPUT} inputMode="numeric" value={f.k} onChange={(e) => set("k", e.target.value.trim())} />
               </Field>
-              <Field id="s-judge-pick" label="Judge model" hint="best a model other than the agent's">
+              <Field id="s-judge-pick" label="Judge model" hint="best a model other than the agent's; the calibrated one is the evaluator's default">
                 <select id="s-judge-pick" value={f.judgePick} onChange={(e) => { logAction("evaluation.judge", { pick: e.target.value }); set("judgePick", e.target.value); }}
                   className="h-10 w-full rounded-xl border bg-background px-3 text-sm">
                   {M.JUDGE_CHOICES.map(([v, t]: [string, string]) => <option key={v} value={v}>{t}</option>)}

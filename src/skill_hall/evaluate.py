@@ -1438,7 +1438,7 @@ def terminal_lines(record: dict) -> list[str]:
         lines.append(f"  {arm:<8} success {_pct(s['success_rate'])}  tokens {tok_text}  wall {s['wall_seconds']} s  "
                      f"tool calls {s['tool_calls']}  attempts {s['attempts']}")
     if not res["reportable"]:
-        why = res.get("not_reportable_because") or [f"ADR 0006 asks for at least {MIN_PROMPTS} prompts and k >= {MIN_K}"]
+        why = res.get("not_reportable_because") or [f"a reportable result needs at least {MIN_PROMPTS} prompts and k >= {MIN_K} (docs/eval.md)"]
         lines.append(f"  not a reportable result: {'; '.join(why)}")
     return lines
 
@@ -1447,9 +1447,9 @@ def _not_reportable(prompts: int, k: int, runs: dict, judge_check: dict, leaks: 
     """Every reason a result is not reportable, in words; empty when it is."""
     out = []
     if prompts < MIN_PROMPTS:
-        out.append(f"{prompts} prompts, under the {MIN_PROMPTS} ADR 0006 asks for")
+        out.append(f"{prompts} prompts, under the {MIN_PROMPTS} a reportable result needs")
     if k < MIN_K:
-        out.append(f"k={k}, under the {MIN_K} ADR 0006 asks for")
+        out.append(f"k={k}, under the {MIN_K} a reportable result needs")
     if not was_loaded:
         out.append("the agent never loaded the skill")
     if not infra_ok(runs):
