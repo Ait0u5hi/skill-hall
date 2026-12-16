@@ -24522,9 +24522,9 @@ function x4({ rec: e }) {
 			e.method.judge_current === !1 && (0, x.jsx)(Ja, { children: (0, x.jsxs)("span", {
 				"data-fact": "older-judge",
 				children: [
-					"judged with an older judge prompt: run ",
-					(0, x.jsx)("code", { children: "skill-hall eval SPEC --rejudge ANSWERS" }),
-					" on kept answers, or run it again"
+					"judged with an older judge prompt: judge its kept answers again with ",
+					(0, x.jsx)("code", { children: "--rejudge" }),
+					", or run it again"
 				]
 			}) }),
 			e.method.answers_from && (0, x.jsx)(Ja, { children: (0, x.jsxs)("span", {

@@ -131,7 +131,7 @@ function RunLine({ rec }: { rec: Any }) {
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Chip>finished <When iso={rec.generated_at} /></Chip>
       {parts.map(([k, v]) => <Chip key={k}>{k} {v}</Chip>)}
-      {rec.method.judge_current === false && <Chip><span data-fact="older-judge">judged with an older judge prompt: run <code>skill-hall eval SPEC --rejudge ANSWERS</code> on kept answers, or run it again</span></Chip>}
+      {rec.method.judge_current === false && <Chip><span data-fact="older-judge">judged with an older judge prompt: judge its kept answers again with <code>--rejudge</code>, or run it again</span></Chip>}
       {rec.method.answers_from && <Chip><span data-fact="answers-from">judged again: the answers of the run of <When iso={rec.method.answers_from} />; no agent ran</span></Chip>}
     </div>
   );
