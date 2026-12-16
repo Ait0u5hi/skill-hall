@@ -55,7 +55,7 @@ export function QuickChat({ threads, onSend, onNew, shortcut = "j" }: {
       )}
       <Button className="wb-glow h-11 rounded-full px-4" onClick={() => toggle("button")} aria-expanded={open}>
         {open ? <X className="size-4" /> : <MessageCircle className="size-4" />} Chat
-        <kbd className="hidden rounded bg-primary-foreground/15 px-1 font-mono text-[10px] sm:inline">⌘J</kbd>
+        <kbd className="hidden rounded px-1 ring-1 ring-primary-foreground/40 font-mono text-[10px] sm:inline">⌘J</kbd>
       </Button>
     </div>
   );

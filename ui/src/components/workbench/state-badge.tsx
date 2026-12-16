@@ -13,7 +13,7 @@ export function StateBadge({ state, className }: { state: RunState; className?: 
   const base = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap";
   if (state === "running")
     return (
-      <span className={cn(base, "bg-primary/10 text-primary", className)}>
+      <span className={cn(base, "bg-primary/10 text-[color-mix(in_oklab,var(--primary),var(--foreground)_25%)]", className)}>
         <span className="wb-live size-2 rounded-full bg-primary" /> {label[state]}
       </span>
     );

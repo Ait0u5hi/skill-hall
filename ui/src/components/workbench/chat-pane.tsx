@@ -1,51 +1,84 @@
-// @wb-kit name=wb-chat-pane title="Chat pane and composer" deps=lucide-react ui=button,textarea kit=wb-agent-avatar,wb-log
-import { useState, type ReactNode } from "react";
+// @wb-kit name=wb-chat-pane title="Chat pane and composer" deps=lucide-react ui=button,textarea,trace,collapsible kit=wb-agent-avatar,wb-log,wb-empty-state,wb-load-state,wb-run-trace kind=data states=loading,empty,error
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Paperclip, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
+import { EmptyState } from "./empty-state";
+import { ErrorState, LoadingRows } from "./load-state";
 import { logAction } from "./log";
+import { RunTrace, type Step } from "./run-trace";
 
-export type ChatMessage = { id: string; from: string; mine?: boolean; body: ReactNode; when?: string };
+export type ChatMessage = {
+  id: string; from: string; mine?: boolean; body?: ReactNode; when?: string;
+  /** What the agent did on the way to this reply (reasoning, tools, sources), drawn with wb-run-trace above the body;
+   *  `stepsFromParts(message.parts)` makes them from an AI SDK message. */
+  steps?: Step[];
+};
 
 /**
  * A work item opened as a chat, details on top: live status in mono, the title in the display face, fact chips,
- * the conversation, a typing line while the agent works, and the composer. Upstream note: shadcn's conversation
- * primitives (MessageScroller, Message, Bubble, Aug 2026) can replace the message markup once a product installs them.
+ * the conversation, a typing line while the agent works, and the composer. An agent message can carry its steps,
+ * drawn with shadcn's Trace (wb-run-trace). The conversation scrolls on its own and stays pinned to the newest message
+ * unless the reader has scrolled up (the core of shadcn's Message Scroller, without its pre-1.0 `@shadcn/react`
+ * dependency; sessions/20261216-kit-charts-ai.md has the comparison).
  */
-export function ChatPane({ title, status, live, chips = [], messages, typing, agent, paused, onSend, onPause, className }: {
+export function ChatPane({ title, status, live, chips = [], messages, typing, agent, paused, onSend, onPause, className, loading, error, onRetry }: {
   title: ReactNode; status?: ReactNode; live?: boolean; chips?: ReactNode[]; messages: ChatMessage[]; typing?: ReactNode;
   agent: string; paused?: boolean; onSend?: (text: string) => void; onPause?: (paused: boolean) => void; className?: string;
+  /** The conversation is on its way. */
+  loading?: boolean;
+  /** The conversation could not be fetched: the reason in words; with onRetry, a Try again button. */
+  error?: ReactNode; onRetry?: () => void;
 }) {
+  // Stay on the newest message while the reader is at the end; leave them be once they scroll up to read.
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [messages, typing]);
   return (
     <aside className={cn("wb-enter wb-lift flex min-h-[420px] flex-col rounded-2xl bg-card", className)} style={{ animationDelay: "260ms" }}>
       <div className="border-b px-5 pb-4 pt-5">
         {status && (
           <div className="flex items-center gap-2">
             {live && <span className="wb-live size-2 rounded-full bg-primary" />}
-            <span className="font-mono text-xs text-primary">{status}</span>
+            <span className="font-mono text-xs text-muted-foreground">{status}</span>
           </div>
         )}
-        <h3 className="mt-1 font-display text-xl font-bold tracking-tight">{title}</h3>
+        <h3 className="text-balance mt-1 font-display text-xl font-bold tracking-tight">{title}</h3>
         {chips.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
             {chips.map((c, i) => <span key={i} className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 font-mono">{c}</span>)}
           </div>
         )}
       </div>
-      <div className="flex flex-1 flex-col gap-4 p-5 text-sm" aria-live="polite">
-        {messages.map((m) => (
+      <div className="flex min-h-0 flex-1 flex-col gap-4 p-5 text-sm">
+        <div ref={scroller} role="log" aria-label="Conversation"
+          onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}
+          className="-mx-5 -mt-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-5">
+        {error && <ErrorState name="chat" title="The conversation didn’t load" body={error} onRetry={onRetry} />}
+        {!error && loading && <LoadingRows rows={3} label="Loading the conversation" className="-mx-5 divide-y-0" />}
+        {!error && !loading && messages.length === 0 && !typing && (
+          <EmptyState title="Nothing said yet" body={`Ask ${agent} for something; replies and progress land here.`} />
+        )}
+        {!error && !loading && messages.map((m) => (
           <div key={m.id} className={cn("flex gap-2.5", m.mine && "flex-row-reverse")}>
             <AgentAvatar name={m.from} kind={m.mine ? "person" : "agent"} />
-            <div className={cn("rounded-2xl px-3.5 py-2.5", m.mine ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted")}>
-              {m.body}
-              {m.when && <div className={cn("mt-1 font-mono text-[11px]", m.mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{m.when}</div>}
+            {/* The time sits under the bubble, on the card: inside, at 11 px, neither bubble's faded text passed AA. */}
+            <div className={cn("flex min-w-0 max-w-[85%] flex-col gap-1", m.mine && "items-end")}>
+              <div className={cn("min-w-0 rounded-2xl px-3.5 py-2.5", m.mine ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted")}>
+                {m.steps?.length ? <RunTrace steps={m.steps} className={cn(m.body && "mb-2")} /> : null}
+                {m.body}
+              </div>
+              {m.when && <div className="px-1 font-mono text-[11px] text-muted-foreground">{m.when}</div>}
             </div>
           </div>
         ))}
         {typing && (
-          <div className="flex items-center gap-2.5 text-muted-foreground">
+          <div className="flex items-center gap-2.5 text-muted-foreground" aria-busy="true">
             <AgentAvatar name={agent} />
             <span className="inline-flex gap-1" aria-hidden>
               <span className="size-1.5 animate-pulse rounded-full bg-primary" />
@@ -55,6 +88,7 @@ export function ChatPane({ title, status, live, chips = [], messages, typing, ag
             {typing}
           </div>
         )}
+        </div>
         <Composer agent={agent} paused={paused} onSend={onSend} onPause={onPause} className="mt-auto" />
       </div>
     </aside>
@@ -98,7 +132,7 @@ export function Composer({ agent, paused, onSend, onPause, className }: {
               {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />} {paused ? "Resume" : "Pause"}
             </Button>
           )}
-          <Button type="submit" size="sm" className="wb-glow rounded-full" disabled={!text.trim()}>Send</Button>
+          <Button type="submit" size="sm" className="wb-glow rounded-full">Send</Button>
         </div>
       </div>
     </form>
