@@ -5,6 +5,15 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall lint` (and `check`) keeps a crash of the reference validator as the error it ended on,
+  not its whole traceback, which named files under the home folder; a validator that hangs is
+  reported per skill instead of stopping the run. Two skill names that read alike once made plain
+  no longer share one lint record.
+- The scorecard and the web view count an event only when its time is in the form skill-hall writes
+  and not more than a day ahead: a malformed time counted in every window, and so did one years
+  ahead.
+- The hub drops an event whose date is not on the calendar. Before, one such event failed the whole
+  push after the events before it were written, so a retry wrote them twice.
 - `skill-hall eval --container` removes each arm's spec copy from the mounted folder as soon as caliper
   has read it, before the first attempt, so an agent that searches the file system cannot find the
   expected outcomes (in a real run the arm without the skill found and read them in 2 of 60
