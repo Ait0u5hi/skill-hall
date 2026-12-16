@@ -854,3 +854,33 @@ test("heat levels and rising and fading", () => {
   assert.equal(m.durationText(null), "-");
   assert.equal(m.durationText(1500), "1.5 s");
 });
+
+test("the snags route keeps a skill and an agent tool and drops a bad agent", () => {
+  assert.deepEqual(m.parseRoute("#/snags"), { view: "snags" });
+  for (const route of [{ view: "snags" }, { view: "snags", skill: "a b&c=d" }, { view: "snags", agent: "codex" },
+    { view: "snags", skill: "__proto__", agent: "unknown" }]) {
+    assert.deepEqual(m.parseRoute(m.formatRoute(route)), route);
+  }
+  assert.deepEqual(m.parseRoute("#/snags?agent=../x&skill="), { view: "snags" });
+  assert.equal(m.formatRoute({ view: "snags", agent: "<b>" }), "#/snags");
+  assert.equal(m.parseRoute("#/snags/x").view, "notfound");
+});
+
+test("snags filter, count and group by skill, newest first", () => {
+  const snags = [
+    { id: "1", ts: "2026-12-16T10:00:00Z", skill: "alpha", tool: "codex" },
+    { id: "2", ts: "2026-12-15T10:00:00Z", skill: "beta", tool: null },
+    { id: "3", ts: "2026-12-14T10:00:00Z", skill: "alpha", tool: "claude-code" },
+    { id: "4", ts: "2026-12-16T09:00:00Z", skill: "beta", tool: "codex" },
+  ];
+  assert.deepEqual(m.snagList({ snags: [...snags, null, { skill: 3 }] }), snags);
+  assert.deepEqual(m.snagList(null), []);
+  assert.deepEqual(m.filterSnags(snags, { skill: "alpha" }).map((s) => s.id), ["1", "3"]);
+  assert.deepEqual(m.filterSnags(snags, { agent: "unknown" }).map((s) => s.id), ["2"]);
+  assert.deepEqual(m.filterSnags(snags, { skill: "beta", agent: "codex" }).map((s) => s.id), ["4"]);
+  const facets = m.snagFacets(snags);
+  assert.deepEqual(facets.skills, [["alpha", 2], ["beta", 2]]);
+  assert.deepEqual(facets.agents, [["codex", 2], ["claude-code", 1], ["unknown", 1]]);
+  const groups = m.groupSnags(snags);
+  assert.deepEqual(groups.map((g) => [g.skill, g.snags.map((s) => s.id)]), [["alpha", ["1", "3"]], ["beta", ["4", "2"]]]);
+});

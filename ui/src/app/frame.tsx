@@ -4,7 +4,8 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 import {
-  Boxes, Cog, FlaskConical, FolderTree, Gauge, LineChart, Menu, Plus, ShieldCheck, ShieldAlert, Sparkles, Terminal,
+  Boxes, Cog, FlaskConical, FolderTree, Gauge, LineChart, Menu, MessageSquareWarning, Plus, ShieldCheck, ShieldAlert,
+  Sparkles, Terminal,
 } from "lucide-react";
 import { AppShell, type NavGroup } from "@/components/workbench/app-shell";
 import { PageHeader } from "@/components/workbench/page-header";
@@ -23,6 +24,7 @@ import { EvalsView, ResultView } from "../views/evals";
 import { SetupView } from "../views/setup";
 import { ScorecardView, TrendsView } from "../views/trends";
 import { ImproveView } from "../views/improve";
+import { SnagsView } from "../views/snags";
 import { SettingsView } from "../views/settings";
 import { SourcesView, ToolsView } from "../views/catalog";
 import { useState } from "react";
@@ -30,7 +32,7 @@ import { useState } from "react";
 // Which sidebar entry a view belongs to.
 const SECTION: Record<string, string> = {
   overview: "overview", skills: "skills", skill: "skills", diff: "skills", evals: "evals", result: "evals", setup: "evals",
-  scorecard: "trends", trends: "trends", improve: "improve", tools: "tools", sources: "sources", settings: "settings",
+  scorecard: "trends", trends: "trends", improve: "improve", snags: "snags", tools: "tools", sources: "sources", settings: "settings",
 };
 const TABS: Array<[string, string, typeof Gauge]> = [["overview", "Overview", Gauge], ["skills", "Skills", Boxes],
   ["evals", "Evals", FlaskConical], ["trends", "Trends", LineChart]];
@@ -40,7 +42,7 @@ export type ViewProps = { route: Route };
 const VIEWS: Record<string, (p: ViewProps) => ReactNode> = {
   overview: () => <Overview />, skills: () => <SkillsView />, skill: () => <SkillView />, diff: () => <DiffView />,
   evals: () => <EvalsView />, result: () => <ResultView />, setup: () => <SetupView />, scorecard: () => <ScorecardView />,
-  trends: () => <TrendsView />, improve: () => <ImproveView />, tools: () => <ToolsView />, sources: () => <SourcesView />,
+  trends: () => <TrendsView />, improve: () => <ImproveView />, snags: () => <SnagsView />, tools: () => <ToolsView />, sources: () => <SourcesView />,
   settings: () => <SettingsView />,
 };
 
@@ -222,6 +224,7 @@ export function Frame() {
   const hurts = M.hurtingSkills(idx, tool, bundle.measures).length;
   const attention = hurts + M.findingsFor(idx, tool).length;
   const skills = M.counts(idx, tool).skills;
+  const snags = M.snagList(bundle.measures).length;
   const groups: Array<NavGroup> = [
     { label: "Measure", items: [
       { id: "overview", label: "Overview", icon: Gauge, count: attention || undefined },
@@ -229,6 +232,7 @@ export function Frame() {
       { id: "evals", label: "Evals", icon: FlaskConical, count: hurts || undefined },
       { id: "trends", label: "Trends", icon: LineChart },
       { id: "improve", label: "Improve", icon: Sparkles },
+      { id: "snags", label: "Snags", icon: MessageSquareWarning, count: snags || undefined },
     ] },
     { label: "Catalog", items: [
       { id: "tools", label: "Agent tools", icon: Terminal, count: catalog.agent_tools.length },

@@ -15,6 +15,8 @@ HOSTILE_DESCRIPTION = '<a href="javascript:alert(3)">click</a> <b onmouseover="a
 HOSTILE_BODY = ('<script>alert(5)</script>\n<iframe srcdoc="<script>alert(6)</script>"></iframe>\n'
                 "[a link](javascript:alert(7))\n<svg onload=alert(8)></svg>\n")
 PROTO_NAME = "__proto__"
+HOSTILE_SNAG = '<img src=x onerror=alert(9)> and a <script>alert(10)</script> in what the agent got'
+
 WITHHELD_NAME = "pulled"
 PRIVATE_TEXT = "PRIVATE-7c1e: text from a file outside the skill's folder"
 TEAM = "team/skills"
@@ -53,5 +55,36 @@ def build(h, bulk: int = 0) -> dict:
     h.link(".claude/skills/hostile", h.home / TEAM / "hostile")
     h.plugin("kit", "market", {"beta": None})
     h.config({"sources": [f"~/{TEAM}", {"path": "~/lib/skills", "layout": "tiers"}, "~/missing/skills", f"~/{LONG_SOURCE}"]})
+    snags(h)
     return {"fork": "alpha", "duplicate": "beta", "parse": "broken", "shared": "gamma", "hostile": HOSTILE_NAME,
             "proto": PROTO_NAME, "withheld": WITHHELD_NAME}
+
+
+SNAGS = [  # as `skill-hall snag` writes them, and one a hub was sent; the newest first in time
+    {"skill": "alpha", "tool": "codex", "tried": "ran step two, the cleanup script",
+     "expected": "the script to be in the skill's folder", "got": "no such file: scripts/clean.sh",
+     "fix": "add the script, or drop step two", "days": 1},
+    {"skill": "alpha", "tool": None, "tried": "followed step three on a folder with no notes",
+     "expected": "a short report", "got": None, "fix": None, "days": 2},
+    {"skill": "beta", "tool": "claude-code", "tried": "used the template", "expected": "the new heading names",
+     "got": HOSTILE_SNAG, "fix": None, "days": 3, "machine": "laptop-2"},
+    {"skill": "alpha", "tool": "claude-code", "tried": "step one", "expected": "a list of files",
+     "got": "a table with a long path " + "segment/" * 30 + "end", "fix": None, "days": 4},
+]
+
+
+def snags(h) -> None:
+    """Snag events in the home's state folder (snags.py), a month's file as the command writes it."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    folder = h.home / ".local" / "state" / "skill-hall" / "snags"
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for i, s in enumerate(SNAGS):
+        event = {"schema": "snag/0", "ts": (now - timedelta(days=s["days"])).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "id": f"{i + 1:016x}", "skill": s["skill"], "skill_sha256": "ab" * 32, "tool": s["tool"],
+                 **{k: s[k] for k in ("tried", "expected", "got", "fix")}}
+        if s.get("machine"):
+            event["machine"] = s["machine"]
+        lines.append(json.dumps(event))
+    (folder / f"{now.strftime('%Y-%m')}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -101,6 +101,15 @@ export function parseRoute(hash) {
     return out;
   }
   if (head === "improve" && rest.length === 0) return { view: "improve" };
+  if (head === "snags" && rest.length === 0) {
+    const params = new URLSearchParams(query);
+    const out = { view: "snags" };
+    const skill = params.get("skill");
+    const agent = params.get("agent");
+    if (skill) out.skill = skill;
+    if (agent && SNAG_AGENT.test(agent)) out.agent = agent;
+    return out;
+  }
   if (head === "evals" && rest.length === 0) {
     const show = new URLSearchParams(query).get("show") || "all";
     return { view: "evals", show: EVAL_FILTER_KEYS.has(show) ? show : "all" };
@@ -133,6 +142,13 @@ export function formatRoute(route) {
       return `#/skill/${enc(route.name)}/diff/${enc(String(route.variant).replace(/^sha256:/, ""))}`;
     case "improve":
       return "#/improve";
+    case "snags": {
+      const params = new URLSearchParams();
+      if (typeof route.skill === "string" && route.skill) params.set("skill", route.skill);
+      if (typeof route.agent === "string" && SNAG_AGENT.test(route.agent)) params.set("agent", route.agent);
+      const q = params.toString();
+      return q ? `#/snags?${q}` : "#/snags";
+    }
     case "tools":
       return "#/tools";
     case "sources":
@@ -1294,4 +1310,46 @@ export function durationText(ms) {
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
   if (ms < 120_000) return `${Math.round(ms / 1000)} s`;
   return `${Math.round(ms / 60_000)} min`;
+}
+
+// ---------- Snags: an agent's own note that a skill let it down (snags.py) ----------
+
+// An agent tool's id as the snag filter takes it, or "unknown" for snags that name none.
+const SNAG_AGENT = /^[a-z0-9][a-z0-9-]{0,40}$/;
+export const SNAG_UNKNOWN_AGENT = "unknown";
+
+export function snagList(measures) {
+  return measures && Array.isArray(measures.snags) ? measures.snags.filter((s) => s && typeof s.skill === "string") : [];
+}
+
+function snagAgent(snag) {
+  return typeof snag.tool === "string" && snag.tool ? snag.tool : SNAG_UNKNOWN_AGENT;
+}
+
+// The snags a filter keeps: one skill, one agent tool ("unknown" for none), or all; newest first as given.
+export function filterSnags(snags, { skill = "", agent = "" } = {}) {
+  return snags.filter((s) => (!skill || s.skill === skill) && (!agent || snagAgent(s) === agent));
+}
+
+// The skills and agent tools the snags name, each with its count, most first.
+export function snagFacets(snags) {
+  const tally = (key) => {
+    const counts = new Map();
+    for (const s of snags) counts.set(key(s), (counts.get(key(s)) || 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]));
+  };
+  return { skills: tally((s) => s.skill), agents: tally(snagAgent) };
+}
+
+// The snags grouped by skill: the skill with the newest snag first, each group newest first.
+export function groupSnags(snags) {
+  const groups = new Map();
+  for (const s of snags) {
+    if (!groups.has(s.skill)) groups.set(s.skill, []);
+    groups.get(s.skill).push(s);
+  }
+  const newest = (list) => list.reduce((a, s) => (String(s.ts) > a ? String(s.ts) : a), "");
+  return [...groups.entries()]
+    .map(([skill, list]) => ({ skill, snags: [...list].sort((a, b) => cmp(String(b.ts), String(a.ts))) }))
+    .sort((a, b) => cmp(newest(b.snags), newest(a.snags)) || cmp(a.skill, b.skill));
 }

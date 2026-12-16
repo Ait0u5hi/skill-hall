@@ -26,6 +26,7 @@ from .judge_check import all_checks, matching_check
 from .lint import lint_cells
 from .skillscan import scan_cells
 from .output import _cell
+from .snags import SNAG_SCHEMA, read_snags, snags_dir, ui_snags
 from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, TOOLS, cost_dir, iso, read_events, usage_dir, within
 
 SCORECARD_SCHEMA = "skill-hall/scorecard@0"
@@ -135,7 +136,7 @@ def _ends_out(acc: dict) -> dict | None:
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
                     now: datetime | None = None, evals: dict[str, dict | None] | None = None,
                     ends: Iterable[dict] = (), lint: dict[str, dict] | None = None,
-                    scan: dict[str, dict] | None = None) -> dict:
+                    scan: dict[str, dict] | None = None, snags: Iterable[dict] = ()) -> dict:
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     since = now - timedelta(days=days)
     known = {s["name"] for s in catalog["skills"]}
@@ -145,7 +146,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
             "name": skill["name"], "agent_tools": skill["agent_tools"], "variants": len(skill["variants"]),
             "runs": 0, "invoked_by": {"model": 0, "user": 0}, "sessions": set(), "projects": set(),
             "weeks_used": set(), "first_used": None, "last_used": None, "versions_seen": set(),
-            "cost": _blank_cost(), "ends": _blank_ends(),
+            "cost": _blank_cost(), "ends": _blank_ends(), "snags": 0,
         }
     other_names = 0
     uses_total = 0
@@ -177,6 +178,13 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         name = _match(event.get("skill"), known)
         if name is not None:
             _add_end(rows[name]["ends"], event)
+
+    snags_total = 0
+    for event in within(snags, since, now):
+        snags_total += 1
+        name = _match(event.get("skill"), known)
+        if name is not None:
+            rows[name]["snags"] += 1
 
     outside = {NO_SKILL: _blank_cost(), REDACTED: _blank_cost(), UNCATALOGUED: _blank_cost()}
     costs_total = 0
@@ -214,6 +222,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
                      "cost_per_run_usd": round(total / row["runs"], 6) if total is not None and row["runs"] else None,
                      } if measured else None,
             "ends": _ends_out(row["ends"]),
+            "snags": row["snags"],
             "lint": (lint or {}).get(row["name"]),
             "scan": (scan or {}).get(row["name"]),
             **{k: None for k in NOT_MEASURED},
@@ -226,7 +235,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         "generated_at": iso(now),
         "window": {"days": days, "since": iso(since), "until": iso(now)},
         "sources": {"usage_events": uses_total, "end_events": ends_total, "cost_events": costs_total,
-                    "other_names": other_names, "by_tool": by_tool},
+                    "snag_events": snags_total, "other_names": other_names, "by_tool": by_tool},
         "skills": out_rows,
         "outside_skills": {k: (v if v["requests"] + v["errors"] else None) for k, v in outside.items()},
         "summary": {
@@ -243,7 +252,7 @@ def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | 
     return build_scorecard(catalog, read_events(usage_dir(state), SCHEMA), read_events(cost_dir(state), COST_SCHEMA),
                            days, now, records_for((s["name"] for s in catalog["skills"]), state),
                            read_events(usage_dir(state), END_SCHEMA), lint_cells(catalog, state),
-                           scan_cells(catalog, state))
+                           scan_cells(catalog, state), read_events(snags_dir(state), SNAG_SCHEMA))
 
 
 UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
@@ -267,8 +276,10 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
             "lint": row["lint"],
             "files_read": (row.get("ends") or {}).get("files_read"),
             "scan": row["scan"],
+            "snags": row["snags"],
         }
     checks = all_checks(state)
+    every_snag = read_snags(state)
     evals = []
     for stem, rec in all_records(state):
         cell = ui_record(stem, rec)
@@ -281,6 +292,7 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
     return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
             "sources": card["sources"], "skills": skills, "evals": evals,
             "judge_checks": checks[:UI_JUDGE_CHECKS],
+            "snags": ui_snags(every_snag), "snags_total": len(every_snag),
             "trends": trends_from_state(catalog, state, now=now)}
 
 
@@ -459,7 +471,7 @@ def render_markdown(card: dict) -> str:
         "",
         f"- Skills in the catalog: {s['skills']} (used {s['used']}, unused {s['unused']})",
         f"- Skill runs: {s['runs']}; events read: {src['usage_events']} usage, {src.get('end_events', 0)} end, "
-        f"{src['cost_events']} cost"
+        f"{src['cost_events']} cost, {src.get('snag_events', 0)} snag"
         f"{'' if src['cost_events'] else ' (cost not measured: see `skill-hall usage collect`)'}",
         f"- Names that are not catalogued skills (custom commands, skills from elsewhere): {src['other_names']} runs",
         f"- With/without (`skill-hall eval`, latest result whenever it ran): {s['evaluated']} of {s['skills']} skills"
@@ -472,8 +484,8 @@ def render_markdown(card: dict) -> str:
         "## Skills",
         "",
         "| Skill | Runs | Agent / typed | Sessions | Projects | Weeks used | Last used | Cost | Cost per run | Tokens | "
-        "Model time | API errors | Median time | Failed tools (runs) | Interrupted / API error | With/without |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "Model time | API errors | Median time | Failed tools (runs) | Interrupted / API error | Snags | With/without |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in card["skills"]:
         c = r["cost"]
@@ -485,7 +497,7 @@ def render_markdown(card: dict) -> str:
             f"{(str(round(c['model_time_ms'] / 1000)) + ' s') if c else '-'} | {_int(c['errors']) if c else '-'} | "
             f"{_seconds(e['median_ms']) if e else '-'} | "
             f"{(str(e['tool_failures']) + ' (' + str(e['runs_with_tool_failures']) + ')') if e else '-'} | "
-            f"{_ended_badly(e)} | {_cell(cell_text(r['with_without']))} |")
+            f"{_ended_badly(e)} | {r.get('snags', 0)} | {_cell(cell_text(r['with_without']))} |")
     lines += ["", "## Spend outside catalogued skills", "", "| | Requests | Cost | Tokens |", "|---|---|---|---|"]
     for name, c in card["outside_skills"].items():
         lines.append(f"| {_cell(name)} | {_int(c['requests']) if c else '-'} | {_money(c['cost_usd']) if c else '-'} | "

@@ -5,8 +5,11 @@ SHA-256 hash, in hub-keys.json beside the configuration file (readable by this u
 with `skill-hall hub push`: POST /api/events with `Authorization: Bearer <key>` and a JSON body
 {"events": [...]}. The hub takes the machine's name from the key, never from the body, so one machine cannot write
 under another's name, and it writes each event again from the allowed values of its schema (skill-use/0, skill-end/0,
-skill-cost/0) with "machine" added: a field the sender adds, prompt text included, never reaches the disk. The events
-land in the hub's own usage and cost files, so the scorecard and the page count them with the hub's own.
+skill-cost/0, snag/0) with "machine" added: a field the sender adds, prompt text included, never reaches the disk. The
+events land in the hub's own usage, cost and snags files, so the scorecard and the page count them with the hub's own.
+
+Snags (snags.py) are free text an agent wrote, so a machine sends them only when its configuration file says
+`hub: send_snags: true`; the hub cuts and checks each field again as the machine did.
 
 A request carrying an Origin header comes from a browser page and is refused: keys are for machines, and a page on
 another site must not be able to post with one. Revoking a key (`hub keys revoke NAME`) stops that machine at once;
@@ -33,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .collect import PLACEHOLDERS, _MODEL_CHARS
+from .snags import FIELDS as SNAG_FIELDS, REQUIRED as SNAG_REQUIRED, SNAG_SCHEMA, clean_field, snags_dir
 from .usage import (COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, _API_ERRORS, _NAME, _SOURCES, append_event, cost_dir,
                     usage_dir)
 
@@ -183,7 +187,7 @@ def _real_time(ts: str) -> bool:
 
 def clean_event(given: Any, machine: str) -> dict | None:
     """The event written again from its schema's allowed values, with the machine added; None when it is not one of
-    the three schemas or lacks a timestamp or a skill name where one is needed."""
+    the four schemas or lacks a timestamp or a skill name where one is needed."""
     if not isinstance(given, dict) or not isinstance(given.get("ts"), str) or not _real_time(given["ts"]):
         return None
     schema = given.get("schema")
@@ -236,6 +240,17 @@ def clean_event(given: Any, machine: str) -> dict | None:
         for field in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"):
             event[field] = _int(given.get(field))
         event["session"] = _hex_or_none(given.get("session"))
+    elif schema == SNAG_SCHEMA:
+        skill = _name_or_none(given.get("skill"))
+        fields = {k: clean_field(given.get(k)) for k in SNAG_FIELDS}
+        if skill is None or all(fields[k] is None for k in SNAG_REQUIRED):
+            return None
+        event = {**base, "id": given["id"] if isinstance(given.get("id"), str) and re.match(r"^[0-9a-f]{16}$",
+                                                                                               given["id"]) else None,
+                 "skill": skill,
+                 "skill_sha256": given["skill_sha256"] if isinstance(given.get("skill_sha256"), str)
+                 and _SHA.match(given["skill_sha256"]) else None,
+                 "tool": tool, **fields}
     else:
         return None
     event["machine"] = machine
@@ -260,7 +275,8 @@ class Hub:
                     dropped += 1
                     continue
                 when = datetime.strptime(event["ts"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                folder = cost_dir(self.state) if event["schema"] == COST_SCHEMA else usage_dir(self.state)
+                folder = (cost_dir(self.state) if event["schema"] == COST_SCHEMA
+                          else snags_dir(self.state) if event["schema"] == SNAG_SCHEMA else usage_dir(self.state))
                 append_event(folder, event, when)
                 taken += 1
         if events:  # an empty push is `hub join` checking its key, not a push
@@ -332,10 +348,10 @@ def joined(config_file: Path, env: dict) -> tuple[str, str]:
     return url.rstrip("/") + "/", key
 
 
-def _new_lines(state: Path, cursor: dict) -> Iterator[tuple[str, int, list[tuple[int, dict]]]]:
+def _new_lines(state: Path, cursor: dict, snags: bool = False) -> Iterator[tuple[str, int, list[tuple[int, dict]]]]:
     """For each monthly file, (its name in the cursor, the offset after its last whole line, and each new event with
-    the offset just after its line)."""
-    for folder in (usage_dir(state), cost_dir(state)):
+    the offset just after its line). The snags folder only when snags is True."""
+    for folder in (usage_dir(state), cost_dir(state), *((snags_dir(state),) if snags else ())):
         if not folder.is_dir():
             continue
         for path in sorted(folder.glob("*.jsonl")):
@@ -390,9 +406,10 @@ def send(url: str, key: str, body: bytes) -> tuple[int, dict]:
             return exc.code, {}
 
 
-def push(state: Path, url: str, key: str, sender: Sender = send) -> tuple[int, int]:
+def push(state: Path, url: str, key: str, sender: Sender = send, snags: bool = False) -> tuple[int, int]:
     """Send every event written since the last push; (taken, dropped) as the hub counted them. The cursor moves past a
-    file's lines only once the hub took them, so a failed push is sent again next time."""
+    file's lines only once the hub took them, so a failed push is sent again next time. Snags go only when snags is
+    True (`hub: send_snags: true`); turned on later, it sends the snags already logged too."""
     cursor_path = state / CURSOR_FILE
     try:
         cursor = json.loads(cursor_path.read_text(encoding="utf-8"))
@@ -405,7 +422,7 @@ def push(state: Path, url: str, key: str, sender: Sender = send) -> tuple[int, i
         cursor[name] = offset
         _write_private(cursor_path, json.dumps(cursor, indent=2) + "\n")
 
-    for name, end, events in _new_lines(state, cursor):
+    for name, end, events in _new_lines(state, cursor, snags):
         for i in range(0, len(events), EVENTS_PER_POST):
             chunk = events[i:i + EVENTS_PER_POST]
             status, answer = sender(url, key, json.dumps({"events": [e for _, e in chunk]}).encode("utf-8"))

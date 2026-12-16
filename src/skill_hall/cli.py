@@ -102,15 +102,16 @@ def _parser() -> argparse.ArgumentParser:
 
     conf = sub.add_parser(
         "config",
-        help="show or change ui.host, ui.port and usage.window_days in the configuration file",
+        help="show or change ui.host, ui.port, usage.window_days and hub.send_snags in the configuration file",
         description="Read or change the settings `skill-hall ui` reads from the configuration file, as agent-workroom's "
                     "`workroom config` does: path, list, get KEY, set KEY VALUE, unset KEY. The keys are ui.host, "
-                    "ui.port and usage.window_days (30, 60, 90 or 180); the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
+                    "ui.port, usage.window_days (30, 60, 90 or 180) and hub.send_snags (true or false: whether `hub push` "
+                    "sends this machine's snags, off by default); the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
                     "still wins over the file.",
     )
     conf.add_argument("op", choices=["path", "list", "get", "set", "unset"], metavar="ACTION",
                       help="path | list | get KEY | set KEY VALUE | unset KEY")
-    conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host, ui.port or usage.window_days")
+    conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host, ui.port, usage.window_days or hub.send_snags")
     conf.add_argument("value", nargs="?", metavar="VALUE")
     conf.add_argument("--config", metavar="PATH", help=config_help)
 
@@ -395,18 +396,34 @@ def _parser() -> argparse.ArgumentParser:
                     help="also add later prompts that read as if they need the earlier turns (\"do that\", "
                          "\"well, for them\"), named 'follow-up'; by default they are left out")
 
-    pc = sub.add_parser(
-        "papercut",
-        help="a problem you hit with a skill becomes an eval task",
-        description="Add a task to the skill's private spec (the one `skill-hall harvest` writes): the request, and "
-                    "an expected outcome saying the answer must not have the problem you hit. Without --prompt, the "
-                    "request is the last real prompt that ran the skill in a Claude Code session. Every with/without "
-                    "and new-version test of the skill on that spec then checks for it. " + TRUST_LINE,
+    sn = sub.add_parser(
+        "snag",
+        help="log a snag an agent hit with a skill, or turn a problem into an eval task",
+        description="Two forms. An agent that a skill let down logs a snag: `skill-hall snag SKILL --tried T "
+                    "--expected E --got G [--fix F]` writes one snag/0 event to the state folder (readable by you "
+                    "only): each field cut to 500 characters, a field that looks like a secret left out, the home "
+                    "folder written as ~. The page lists snags by skill; a hub gets them only when the configuration "
+                    "says hub.send_snags is true. A person turns a problem into an eval task: `skill-hall snag SKILL "
+                    "--problem TEXT` adds a task to the skill's private spec (the one `skill-hall harvest` writes): "
+                    "the request, and an expected outcome saying the answer must not have the problem. Without "
+                    "--prompt, the request is the last real prompt that ran the skill in a Claude Code session. "
+                    "`skill-hall snag --print-skill` prints the log-snag skill that tells agents when and how to log "
+                    "one. " + TRUST_LINE,
     )
-    pc.add_argument("skill", help="the skill's name")
-    pc.add_argument("--problem", required=True, metavar="TEXT", help="what went wrong, in a sentence")
-    pc.add_argument("--prompt", metavar="TEXT", help="the request that showed the problem (default: the last real one)")
-    pc.add_argument("--out", metavar="DIR", help="the folder holding the spec (never inside a git repository)")
+    sn.add_argument("skill", nargs="?", help="the skill's name, as the agent calls it")
+    sn.add_argument("--tried", metavar="TEXT", help="what the agent did, following the skill")
+    sn.add_argument("--expected", metavar="TEXT", help="what the skill said would happen")
+    sn.add_argument("--got", metavar="TEXT", help="what happened instead")
+    sn.add_argument("--fix", metavar="TEXT", help="the change to the skill the agent suggests (optional)")
+    sn.add_argument("--agent", choices=TOOLS, help="the agent tool logging it (default: Claude Code when it runs "
+                    "the command, else not recorded)")
+    sn.add_argument("--problem", metavar="TEXT", help="what went wrong, in a sentence: adds an eval task instead")
+    sn.add_argument("--prompt", metavar="TEXT", help="with --problem: the request that showed the problem "
+                    "(default: the last real one)")
+    sn.add_argument("--out", metavar="DIR", help="with --problem: the folder holding the spec (never inside a git "
+                    "repository)")
+    sn.add_argument("--print-skill", action="store_true", help="print the log-snag SKILL.md for agents, and say "
+                    "where it goes")
     return parser
 
 
@@ -436,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
             "scorecard": _scorecard, "lint": _lint, "scan": _scan, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check,
-            "improve": _improve, "hub": _hub, "harvest": _harvest, "papercut": _papercut}[args.command](args)
+            "improve": _improve, "hub": _hub, "harvest": _harvest, "snag": _snag}[args.command](args)
 
 
 def _home() -> Path:
@@ -650,7 +667,11 @@ def _hub(args: argparse.Namespace) -> int:
         while True:
             try:
                 url, key = joined(config_file, dict(os.environ))
-                taken, dropped = push(state, url, key)
+                try:  # read each time, so `skill-hall config set hub.send_snags` counts from the next push
+                    send_snags = load_config(config_file, home).hub_send_snags is True
+                except ConfigError:
+                    send_snags = False
+                taken, dropped = push(state, url, key, snags=send_snags)
                 print(f"skill-hall hub push: the hub took {taken} event{'' if taken == 1 else 's'}"
                       + (f" and dropped {dropped} it could not read" if dropped else ""), flush=True)
             except (HubError, OSError, ValueError) as exc:
@@ -838,7 +859,8 @@ def _ui(args: argparse.Namespace) -> int:
 
 # Each key `skill-hall config` reads and writes: (block, field, the variable that wins over the file, the default).
 CONFIG_KEYS = {"ui.host": ("ui", "host", "SKILL_HALL_HOST", LOOPBACK), "ui.port": ("ui", "port", "SKILL_HALL_PORT", UI_PORT),
-               "usage.window_days": ("usage", "window_days", None, 30)}
+               "usage.window_days": ("usage", "window_days", None, 30),
+               "hub.send_snags": ("hub", "send_snags", None, False)}
 
 
 def _config_text(text: str, field: str, value: str | None, block: str = "ui") -> str | None:
@@ -900,13 +922,16 @@ def _config(args: argparse.Namespace) -> int:
             if args.op == "get" and key != args.key:
                 continue
             in_file = getattr(cfg, f"{block}_{field}")
+            if isinstance(in_file, bool):
+                in_file = "true" if in_file else "false"
             env = os.environ.get(variable, "").strip() if variable else ""
             if args.op == "get":
                 if in_file is not None:
                     print(in_file)
                 continue
             source = (f"{variable}, over the file" if env else "the file" if in_file is not None else "default")
-            print(f"{key} = {env or (in_file if in_file is not None else default)}  ({source})")
+            shown_default = ("true" if default else "false") if isinstance(default, bool) else default
+            print(f"{key} = {env or (in_file if in_file is not None else shown_default)}  ({source})")
         return 0
     block, field = CONFIG_KEYS[args.key][:2]
     value = None
@@ -917,6 +942,11 @@ def _config(args: argparse.Namespace) -> int:
                       file=sys.stderr)
                 return 2
             value = args.value.strip()
+        elif field == "send_snags":
+            if args.value.strip().lower() not in ("true", "false"):
+                print("skill-hall config: hub.send_snags is true or false", file=sys.stderr)
+                return 2
+            value = args.value.strip().lower()
         elif field == "port":
             try:
                 number = int(args.value)
@@ -948,7 +978,8 @@ def _config(args: argparse.Namespace) -> int:
         if path.exists():
             os.chmod(temp, path.stat().st_mode & 0o7777)
         check = load_config(temp, home, explicit=True)
-        want = None if value is None else (int(value) if field in ("port", "window_days") else args.value.strip())
+        want = None if value is None else (int(value) if field in ("port", "window_days")
+                                           else value == "true" if field == "send_snags" else args.value.strip())
         if getattr(check, f"{block}_{field}") != want:
             raise ConfigError("the edit did not read back as written")
         os.replace(temp, path)
@@ -1359,16 +1390,70 @@ def _harvest(args: argparse.Namespace) -> int:
         print(f"{follow_ups} of the prompts read as if they need the earlier turns of their session (named "
               "'follow-up'). Rewrite those so they make sense alone, or remove them.")
     if total < MIN_PROMPTS:
-        print(f"A reported result needs {MIN_PROMPTS} or more tasks: add papercuts or more sessions first.")
+        print(f"A reported result needs {MIN_PROMPTS} or more tasks: add snags (skill-hall snag SKILL --problem) or more sessions first.")
     else:
         print(f"Read the tasks, then: skill-hall eval {scrub.path(path)}")
     return 0
 
 
-def _papercut(args: argparse.Namespace) -> int:
-    from .harvest import HarvestError, add_papercut, harvest, spec_path
+def _snag(args: argparse.Namespace) -> int:
     home = _home()
     scrub = HomeScrubber(home)
+    agent_form = [f for f in ("tried", "expected", "got", "fix", "agent") if getattr(args, f) is not None]
+    if args.print_skill:
+        if args.skill or agent_form or args.problem is not None:
+            print("skill-hall snag: --print-skill takes nothing else", file=sys.stderr)
+            return 2
+        from .snags import SKILL_NAME, skill_text
+        sys.stdout.write(skill_text(hook_command(home=home)))
+        print(f"skill-hall snag: save this as ~/.claude/skills/{SKILL_NAME}/SKILL.md (or ~/.agents/skills/"
+              f"{SKILL_NAME}/SKILL.md, or your library's always-on folder) so every agent session has it.",
+              file=sys.stderr)
+        return 0
+    if not args.skill:
+        print("skill-hall snag: name the skill: skill-hall snag SKILL --tried T --expected E --got G, or "
+              "skill-hall snag SKILL --problem TEXT", file=sys.stderr)
+        return 2
+    if args.problem is not None:
+        if agent_form:
+            print("skill-hall snag: --problem adds an eval task; --tried, --expected, --got, --fix and --agent log a "
+                  "snag. Use one form.", file=sys.stderr)
+            return 2
+        return _snag_task(args, home, scrub)
+    if args.prompt is not None or args.out is not None:
+        print("skill-hall snag: --prompt and --out go with --problem", file=sys.stderr)
+        return 2
+    missing = [f"--{f}" for f in ("tried", "expected", "got") if getattr(args, f) is None]
+    if missing:
+        print(f"skill-hall snag: a snag needs {', '.join(missing)} (or --problem TEXT to add an eval task)",
+              file=sys.stderr)
+        return 2
+    from .snags import SnagError, agent_tool, log_snag, snags_dir
+    state = state_dir(os.environ, home)
+    try:
+        event, dropped, new = log_snag(state, home, args.skill,
+                                       {f: getattr(args, f) for f in ("tried", "expected", "got", "fix")},
+                                       tool=agent_tool(args.agent, os.environ), cwd=os.getcwd())
+    except SnagError as exc:
+        print(f"skill-hall snag: {exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"skill-hall snag: cannot write to {scrub.path(snags_dir(state))}: {exc.strerror or exc}",
+              file=sys.stderr)
+        return 2
+    if dropped:
+        print(f"skill-hall snag: left out {', '.join('--' + f for f in dropped)}: too short, or it looked like it "
+              "holds a secret.", file=sys.stderr)
+    if new:
+        print(f"skill-hall snag: logged for {event['skill']} in {scrub.path(snags_dir(state))}. Thank you; carry on "
+              "with the task.")
+    else:
+        print(f"skill-hall snag: this snag for {event['skill']} is already logged; nothing written.")
+    return 0
+
+
+def _snag_task(args: argparse.Namespace, home: Path, scrub: HomeScrubber) -> int:
+    from .harvest import HarvestError, add_snag, harvest, spec_path
     try:
         path = spec_path(state_dir(os.environ, home), args.skill, Path(args.out).expanduser() if args.out else None)
         prompt = args.prompt
@@ -1378,10 +1463,10 @@ def _papercut(args: argparse.Namespace) -> int:
                 raise HarvestError(f"no real prompt ran {args.skill} in the last 30 days of sessions: give one with "
                                    "--prompt")
             prompt = found[-1].prompt
-        name = add_papercut(path, home, args.skill, prompt, args.problem)
+        name = add_snag(path, home, args.skill, prompt, args.problem)
     except HarvestError as exc:
-        print(f"skill-hall papercut: {exc}", file=sys.stderr)
+        print(f"skill-hall snag: {exc}", file=sys.stderr)
         return 2
-    print(f"skill-hall papercut: task {name!r} is in {scrub.path(path)}. The next `skill-hall eval` on that spec "
+    print(f"skill-hall snag: task {name!r} is in {scrub.path(path)}. The next `skill-hall eval` on that spec "
           "checks the skill for it.")
     return 0

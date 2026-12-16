@@ -1,4 +1,4 @@
-"""`skill-hall harvest` and `skill-hall papercut`: real prompts become private eval tasks, never inside a repository."""
+"""`skill-hall harvest` and `skill-hall snag --problem`: real prompts become private eval tasks, never inside a repository."""
 
 from __future__ import annotations
 
@@ -150,33 +150,53 @@ class Harvest(unittest.TestCase):
         (repo / ".git").mkdir(parents=True)
         (repo / "evals").mkdir()
         for args in (("harvest", "tidy", "--out", str(repo / "evals")),
-                     ("papercut", "tidy", "--problem", "it deleted a file", "--out", str(repo / "evals"))):
+                     ("snag", "tidy", "--problem", "it deleted a file", "--out", str(repo / "evals"))):
             done = self.run_cli(*args)
             self.assertEqual(done.returncode, 2)
             self.assertIn("never written into a repository", done.stderr)
         self.assertEqual(list((repo / "evals").iterdir()), [])
 
-    def test_papercut_uses_the_last_real_prompt(self) -> None:
-        done = self.run_cli("papercut", "tidy", "--problem", "It removed the agenda   section too.")
+    def test_snag_uses_the_last_real_prompt(self) -> None:
+        done = self.run_cli("snag", "tidy", "--problem", "It removed the agenda   section too.")
         self.assertEqual(done.returncode, 0, done.stderr)
         (task,) = self.tasks()
         self.assertEqual(task["prompt"], "tidy up the meeting notes for the week")
-        self.assertTrue(task["name"].startswith("papercut 000 ("))
+        self.assertTrue(task["name"].startswith("snag 000 ("))
         self.assertTrue(task["expect"].endswith("It removed the agenda section too."))
-        again = self.run_cli("papercut", "tidy", "--problem", "It removed the agenda section too.")
+        again = self.run_cli("snag", "tidy", "--problem", "It removed the agenda section too.")
         self.assertEqual(again.returncode, 0)
-        self.assertEqual(len(self.tasks()), 1, "the same papercut twice is one task")
+        self.assertEqual(len(self.tasks()), 1, "the same snag twice is one task")
         self.run_cli("harvest", "tidy")
-        self.assertEqual(len(self.tasks()), 2, "harvest adds the other prompt and keeps the papercut")
+        self.assertEqual(len(self.tasks()), 2, "harvest adds the other prompt and keeps the snag")
 
-    def test_papercut_with_a_prompt_and_no_sessions(self) -> None:
-        done = self.run_cli("papercut", "other-skill", "--problem", "it ignored the word limit",
+    def test_a_task_an_earlier_version_named_still_counts(self) -> None:
+        # A spec an earlier version wrote holds tasks under another prefix: it loads, the same problem is not added
+        # twice, and a new one is numbered under the snag prefix.
+        old = "earlier"
+        self.assertEqual(self.run_cli("snag", "tidy", "--problem", "It removed the agenda section too.").returncode, 0)
+        data = yaml.safe_load(self.spec.read_text(encoding="utf-8"))
+        data["tasks"][0]["name"] = data["tasks"][0]["name"].replace("snag", old, 1)
+        self.spec.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        self.assertEqual(self.run_cli("snag", "tidy", "--problem", "It removed the agenda section too.").returncode, 0)
+        self.assertEqual([t["name"].split(" (")[0] for t in self.tasks()], [f"{old} 000"])
+        self.assertEqual(self.run_cli("snag", "tidy", "--problem", "It dropped the action items.").returncode, 0)
+        self.assertEqual([t["name"].split(" (")[0] for t in self.tasks()], [f"{old} 000", "snag 000"])
+        load_spec(self.spec, None)
+
+    def test_the_two_forms_do_not_mix(self) -> None:
+        mixed = self.run_cli("snag", "tidy", "--problem", "It removed the agenda.", "--got", "x")
+        self.assertEqual(mixed.returncode, 2)
+        self.assertIn("one form", mixed.stderr)
+        self.assertFalse(self.spec.exists())
+
+    def test_snag_with_a_prompt_and_no_sessions(self) -> None:
+        done = self.run_cli("snag", "other-skill", "--problem", "it ignored the word limit",
                             "--prompt", "Summarise this page in 50 words.")
         self.assertEqual(done.returncode, 0, done.stderr)
         spec = self.spec.with_name("other-skill.eval.yaml")
         data = yaml.safe_load(spec.read_text(encoding="utf-8"))
         self.assertIn("REPLACE-WITH-THE-PATH-TO", data["skills"][0])
-        missing = self.run_cli("papercut", "nobody", "--problem", "it went wrong somehow")
+        missing = self.run_cli("snag", "nobody", "--problem", "it went wrong somehow")
         self.assertEqual(missing.returncode, 2)
         self.assertIn("--prompt", missing.stderr)
 

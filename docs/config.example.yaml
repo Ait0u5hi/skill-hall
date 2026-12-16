@@ -37,3 +37,8 @@ ignore:
 # or 180. `skill-hall config set usage.window_days 90` changes it.
 usage:
   window_days: 90
+
+# Whether `skill-hall hub push` also sends this machine's snags (free text agents wrote about skills that let them
+# down; docs/snags.md). Off unless true. `skill-hall config set hub.send_snags true` changes it.
+hub:
+  send_snags: false
