@@ -360,8 +360,8 @@ class Eval(unittest.TestCase):
         self.run_eval(str(self.spec(tasks=5)))
         rec = self.record()
         self.assertFalse(rec["result"]["reportable"])
-        self.assertIn("not a reportable result: 5 prompts, under the 20 ADR 0006 asks for", self.done.stdout)
-        self.assertEqual(rec["result"]["not_reportable_because"], ["5 prompts, under the 20 ADR 0006 asks for"])
+        self.assertIn("not a reportable result: 5 prompts, under the 20 a reportable result needs", self.done.stdout)
+        self.assertEqual(rec["result"]["not_reportable_because"], ["5 prompts, under the 20 a reportable result needs"])
 
     def test_no_placebo(self):
         self.run_eval(str(self.spec()), "--no-placebo")

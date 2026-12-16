@@ -14,6 +14,12 @@ runs of the same arm. The verdict lands in the scorecard's with/without column. 
 20 prompts for a reported result, and two control skills check the setup first
 ([docs/eval-controls/](eval-controls/)).
 
+A result is reportable only with at least 20 prompts and k of 3 or more (`--k`, attempts per task
+and arm); when the agent loaded the skill; when no arm lost over 10% of its attempts to
+infrastructure errors; when no attempt read the spec's expected outcomes; and when the judge
+preferred none of the planted canary answers. The run prints every reason a result falls short. A new version (`--candidate`) is accepted only with a gain over 20 or more prompts and no
+task lost: a task the version in use passed on every attempt and the candidate failed on every one.
+
 Every eval runs caliper, its grader and the judge from a scratch home that is removed afterwards:
 none of your CLAUDE.md, hooks, settings, MCP servers or memory reach them, and no session lands in
 your Claude Code history. They sign in with an API key or `claude setup-token` token you set
