@@ -31,7 +31,8 @@ while i < len(args):
         opt[args[i]] = args[i + 1]; i += 2
     else:
         opt[args[i]] = True; i += 1
-spec = yaml.safe_load(spec_path.read_text())
+# In a container, caliper starts through skill-hall's launcher, which hands over the spec it read (SPEC_TEXT).
+spec = yaml.safe_load(globals().get("SPEC_TEXT") or spec_path.read_text())
 arm = "without" if "--ablate" in opt else ("placebo" if "skill-hall-placebo" in spec_path.name else
                                           "candidate" if "skill-hall-candidate" in spec_path.name else "with")
 log = Path(os.environ["FAKE_LOG"])
@@ -43,6 +44,7 @@ for entry in spec["skills"]:
 with log.open("a") as fh:
     fh.write(json.dumps({"arm": arm, "args": args, "cwd": os.getcwd(), "spec": spec_path.name, "skills": skills,
                          "sandbox": spec.get("sandbox"), "stage": sorted(os.listdir(spec_path.parent)),
+                         "spec_present": spec_path.exists(),
                          "home": os.environ.get("HOME"),
                          "config": os.environ.get("CLAUDE_CONFIG_DIR"),
                          "token": os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"),
@@ -164,6 +166,28 @@ while not args[i] == os.environ["FAKE_IMAGE"]:
     else:
         i += 1
 sys.exit(subprocess.run(args[i + 1:], cwd=cwd, env=env).returncode)
+'''
+
+
+# The image's python3 and caliper: the launcher skill-hall passes with `python3 -c` runs against a stand-in caliper
+# package whose `caliper run` reads the spec with load_spec and then runs FAKE_CALIPER with the text it read.
+FAKE_IMAGE_PYTHON = r'''
+import os, sys
+sys.path.insert(0, os.environ["FAKE_IMAGE_PY"])
+assert sys.argv[1] == "-c", sys.argv
+code = sys.argv[2]
+sys.argv = ["-c", *sys.argv[3:]]
+exec(compile(code, "<launch>", "exec"), {"__name__": "__main__"})
+'''
+FAKE_IMAGE_RUN = "from pathlib import Path\n\ndef load_spec(path):\n    return Path(path).read_text()\n"
+FAKE_IMAGE_MAIN = r'''
+import os, sys
+from pathlib import Path
+def app():
+    import caliper.commands.run as run
+    text = run.load_spec(Path(sys.argv[2]))
+    exec(compile(Path(os.environ["FAKE_CALIPER_SRC"]).read_text(), "caliper", "exec"),
+         {"__name__": "__main__", "SPEC_TEXT": text})
 '''
 
 
@@ -652,9 +676,16 @@ class Eval(unittest.TestCase):
 
     def run_boxed(self, *args: str, code: int = 0, runtime: str = "docker", **env: str):
         _script(self.bin / runtime, FAKE_DOCKER)
+        _script(self.bin / "python3", FAKE_IMAGE_PYTHON)
+        image = self.h.root / "image-py" / "caliper"
+        (image / "commands").mkdir(parents=True, exist_ok=True)
+        for rel, text in (("__init__.py", ""), ("commands/__init__.py", ""), ("commands/run.py", FAKE_IMAGE_RUN),
+                          ("main.py", FAKE_IMAGE_MAIN)):
+            (image / rel).write_text(text, encoding="utf-8")
         self.docker_log = self.h.root / "docker.log"
         return self.run_eval(*args, "--container", "skill-hall-eval", code=code, FAKE_DOCKER_LOG=str(self.docker_log),
-                             FAKE_IMAGE="skill-hall-eval", **env)
+                             FAKE_IMAGE="skill-hall-eval", FAKE_IMAGE_PY=str(image.parent),
+                             FAKE_CALIPER_SRC=str(self.bin / "caliper"), **env)
 
     def docker_calls(self) -> list[dict]:
         return [json.loads(line) for line in self.docker_log.read_text().splitlines()]
@@ -693,7 +724,8 @@ class Eval(unittest.TestCase):
             self.assertIn(f"HOME={work}/home", a)
             self.assertIn(f"{os.getuid()}:{os.getgid()}", a)
             self.assertNotIn("--network", a)
-            self.assertEqual(a[a.index("skill-hall-eval") + 1], "caliper")
+            self.assertEqual(a[a.index("skill-hall-eval") + 1:][:2], ["python3", "-c"])
+            self.assertEqual(a[a.index("skill-hall-eval") + 3], ev._CONTAINER_LAUNCH)
         for c in self.calls():
             work = Path(c["home"]).parent
             self.assertEqual(Path(c["cwd"]), work / "spec")
@@ -703,8 +735,10 @@ class Eval(unittest.TestCase):
             self.assertNotIn("other.eval.yaml", c["stage"], "no other spec reaches the container")
             self.assertNotIn("tidy.eval.yaml", c["stage"], "nor the spec under test: only its arm's copy")
             self.assertNotIn(".caliper", c["stage"])
-            self.assertEqual([n for n in c["stage"] if n.endswith(".eval.yaml")],
-                             [f".tidy.skill-hall-{c['arm']}.eval.yaml"])
+            self.assertEqual(c["spec"], f".tidy.skill-hall-{c['arm']}.eval.yaml")
+            self.assertFalse(c["spec_present"], "the arm's spec copy is gone once caliper has read it (issue 54)")
+            self.assertEqual([n for n in c["stage"] if n.endswith(".eval.yaml")], [],
+                             "no spec file is left in the folder the agent can reach")
             self.assertEqual(work.name, c["arm"], "each arm mounts a folder of its own")
             self.assertEqual(c["finds_body"], c["arm"] == "with",
                              "only the arm that installs the skill can find its body anywhere in the container")

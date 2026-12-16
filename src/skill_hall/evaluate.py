@@ -553,11 +553,35 @@ def isolated_env(env: dict[str, str], minutes: int = SIGN_IN_MINUTES) -> Iterato
         yield scratch
 
 
+# caliper in the container, started so that the arm's spec copy is gone before the first attempt. caliper reads the spec
+# file once, in `caliper run` before anything else (caliper-eval 0.26.0, commands/run.py: load_spec), and after that
+# uses only its path and folder. The copy has to sit in the mounted folder for caliper to read it, and an agent that
+# searched the file system for its task found it there and read every expected outcome (issue 54); removed as soon as
+# caliper has read it, there is nothing to find. A caliper without that function refuses to start rather than run
+# with the spec in reach; the image's caliper version is checked against CALIPER_VERSION before any run.
+_CONTAINER_LAUNCH = """\
+import os, sys
+import caliper.commands.run as run
+load = getattr(run, "load_spec", None)
+if load is None:
+    sys.exit("skill-hall: this caliper reads its spec some other way; cannot hide the spec from the agent")
+def load_then_remove(path):
+    spec = load(path)
+    os.unlink(path)
+    return spec
+run.load_spec = load_then_remove
+from caliper.main import app
+sys.argv[0] = "caliper"
+app()
+"""
+
+
 def container_command(container: Container, runtime: Path, work: Path, cwd: Path, args: list[str],
                       env: dict[str, str], name: str) -> list[str]:
     """`<runtime> run` for one arm: the scratch folder `work` mounted at its own path and nothing else of the
     user's, the user's own uid (files it writes stay theirs), HOME inside `work`, and the sign-in passed by name as
-    an environment variable (borrowed_sign_in): never the user's credentials file."""
+    an environment variable (borrowed_sign_in): never the user's credentials file. caliper starts through
+    _CONTAINER_LAUNCH, which removes the arm's spec copy once caliper has read it."""
     home = work / "home"
     cmd = [str(runtime), "run", "--rm", "--init", "--name", name, "-v", f"{work}:{work}", "-w", str(cwd),
            "-e", f"HOME={home}", "-e", "CALIPER_TELEMETRY_DISABLED=1", "-e", "LANG=C.UTF-8"]
@@ -570,7 +594,7 @@ def container_command(container: Container, runtime: Path, work: Path, cwd: Path
     for var in borrowed_sign_in(env, minutes=0):
         cmd += ["-e", var]  # by name: the value comes from the environment, never the command line
     (home / ".claude").mkdir(parents=True, exist_ok=True)
-    return [*cmd, container.image, "caliper", *args]
+    return [*cmd, container.image, "python3", "-c", _CONTAINER_LAUNCH, *args]
 
 
 def run_in_container(container: Container, runtime: Path, args: list[str], cwd: Path, work: Path,

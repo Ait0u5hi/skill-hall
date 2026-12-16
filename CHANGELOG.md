@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall eval --container` removes each arm's spec copy from the mounted folder as soon as caliper
+  has read it, before the first attempt, so an agent that searches the file system cannot find the
+  expected outcomes (in a real run the arm without the skill found and read them in 2 of 60
+  attempts). caliper now starts in the container as `python3 -c <launcher>`; the transcript check for
+  a leaked expected outcome stays as a backstop.
 - The catalog reads GitHub Copilot's plugin skills and the folders added with `copilot skill add`.
   Plugins come from `~/.copilot/config.json` (`installedPlugins`; a disabled one is left out), each
   with its manifest's `skills` path or paths, else `skills/`; added folders come from
