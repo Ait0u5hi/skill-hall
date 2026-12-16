@@ -42,3 +42,9 @@ usage:
 # down; docs/snags.md). Off unless true. `skill-hall config set hub.send_snags true` changes it.
 hub:
   send_snags: false
+
+# The lowest severity `skill-hall scan` lists and fails on: low, medium (the default) or high. Findings below it are
+# still kept in the scan records. A Gitleaks secret, or a finding with no severity, counts as high; Semgrep's INFO,
+# WARNING and ERROR count as low, medium and high. `skill-hall scan --min-severity low` overrides it for one run.
+scan:
+  min_severity: medium

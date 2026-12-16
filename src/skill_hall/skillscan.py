@@ -29,6 +29,12 @@ from .lint import reference_copy
 
 SCHEMA = "skill-hall/skill-scan@0"
 FINDINGS_KEPT = 50
+# The levels `scan --min-severity` and the config's scan.min_severity take, lowest first. Each scanner's own word maps
+# to one: Semgrep's INFO, WARNING and ERROR to low, medium and high; a Gitleaks secret, or a finding with no severity
+# given, to high, so nothing that cannot be ranked is ever left out.
+SEVERITIES = ("low", "medium", "high")
+DEFAULT_MIN_SEVERITY = "medium"
+_LEVEL = {"low": "low", "info": "low", "medium": "medium", "warning": "medium", "high": "high", "error": "high"}
 TIMEOUT = 300
 TEXT_MAX = 200
 
@@ -41,6 +47,16 @@ INSTALL = {
 
 class ScanError(Exception):
     """A usage problem: exit 2."""
+
+
+def level(finding: dict) -> str:
+    """The finding's severity as one of SEVERITIES."""
+    severity = finding.get("severity")
+    return _LEVEL.get(severity.lower() if isinstance(severity, str) else "", "high")
+
+
+def at_least(finding: dict, floor: str) -> bool:
+    return SEVERITIES.index(level(finding)) >= SEVERITIES.index(floor)
 
 
 def scan_dir(state: Path) -> Path:
@@ -214,9 +230,11 @@ def scan_catalog(catalog: dict, state: Path, home: Path, tools: dict[str, str | 
             ran[name] = {"ran": True, "version": versions.get(name), "findings": len(found)}
             findings += found
         own_config = (folder / ".gitleaks.toml").is_file()
+        findings.sort(key=lambda f: -SEVERITIES.index(level(f)))  # the most severe are kept when there are many
         record = {"schema": SCHEMA, "generated_at": stamp, "skill": skill["name"],
                   "variant": skill.get("reference_variant"), "tools": ran,
                   "findings": findings[:FINDINGS_KEPT], "findings_total": len(findings),
+                  "by_severity": {s: sum(1 for f in findings if level(f) == s) for s in SEVERITIES},
                   "notes": ["the skill's own .gitleaks.toml applied to Gitleaks"] if own_config else []}
         target = scan_dir(state)
         target.mkdir(parents=True, exist_ok=True)

@@ -16,10 +16,12 @@ from .paths import HomeScrubber, encodable, expand_user_path
 
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot")
 LAYOUTS = ("flat", "tiers")
-TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage", "hub")
+TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage", "hub", "scan")
 UI_KEYS = ("host", "port")
 USAGE_KEYS = ("window_days",)
 HUB_KEYS = ("send_snags",)
+SCAN_KEYS = ("min_severity",)
+SCAN_SEVERITIES = ("low", "medium", "high")  # skillscan.SEVERITIES
 # How far back use is counted (the Overview, the skills' measures and `scorecard`): one of these, 30 by default.
 USAGE_WINDOWS = (30, 60, 90, 180)
 DEFAULT_USAGE_WINDOW = 30
@@ -88,6 +90,7 @@ class Config:
     ui_port: int | None = None  # `ui: port:`
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
     hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
+    scan_min_severity: str | None = None  # `scan: min_severity:`, what `scan` lists and fails on (medium unless set)
 
     @property
     def usage_window(self) -> int:
@@ -216,6 +219,17 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         if not isinstance(hub["send_snags"], bool):
             raise ConfigError("hub.send_snags: true or false")
         cfg.hub_send_snags = hub["send_snags"]
+
+    scan = data.get("scan")
+    if scan is None:
+        scan = {}
+    if not isinstance(scan, dict):
+        raise ConfigError("scan: a mapping with 'min_severity'")
+    _no_extra(scan, SCAN_KEYS, "scan")
+    if "min_severity" in scan:
+        if scan["min_severity"] not in SCAN_SEVERITIES:
+            raise ConfigError(f"scan.min_severity: one of {', '.join(SCAN_SEVERITIES)}")
+        cfg.scan_min_severity = scan["min_severity"]
     return cfg
 
 
