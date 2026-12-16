@@ -151,7 +151,15 @@ class Scorecard(unittest.TestCase):
         self.assertEqual(alpha["runs"], 1)
         self.assertIsNone(alpha["cost"])
         self.assertIn("cost: not measured", self.done.stdout)
+        self.assertNotIn("usage: no skill run recorded", self.done.stdout)
         self.assertEqual(self.row(self.card("--days", "60"), "alpha")["runs"], 2)
+
+
+    def test_with_no_run_in_the_window_it_says_how_to_start_recording(self):
+        self.write("usage", [use("alpha", 40)])
+        self.card("--days", "7")
+        self.assertIn("usage: no skill run recorded in the last 7 days (add the hooks `skill-hall usage install "
+                      "claude-code` prints", self.done.stdout)
 
     def test_a_time_not_written_as_skill_hall_writes_it_or_far_ahead_is_not_counted(self):
         bad = [dict(use("alpha", 1), ts=ts) for ts in ("garbage", "2026-12-16 07:00:00", ago(-0.5)[:-1], ago(-30))]
