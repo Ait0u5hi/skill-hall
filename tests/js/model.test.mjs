@@ -703,7 +703,7 @@ test("a skill's actions: hurting first, then its own findings ranked; a known fo
   assert.equal(m.knownForkSnippet("~/my forks/a: b").split("\n")[1], '  - path: "~/my forks/a: b"');
 });
 
-test("the failed check links to Needs attention: #/?at=attention is the cockpit, scrolled there", () => {
+test("the failed check links to Needs attention: #/?at=attention is the overview, scrolled there", () => {
   assert.deepEqual(m.parseRoute("#/?at=attention"), { view: "overview", at: "attention" });
   assert.deepEqual(m.parseRoute("#/?at=elsewhere"), { view: "overview" });
   assert.equal(m.formatRoute({ view: "overview", at: "attention" }), "#/?at=attention");

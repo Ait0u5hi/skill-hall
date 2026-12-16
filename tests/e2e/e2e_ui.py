@@ -227,14 +227,14 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
     p = w.page
     try:
         w.go(base + "#/")
-        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens")
+        r.check(h1(w) == "Overview", f"{label}: the overview opens")
         shown = {k: count(w, k) for k in ("skills", "copies", "duplicates", "forks", "parse", "unreadable")}
         want = {"skills": s["skills"], "copies": s["instances"], "duplicates": s["findings"]["DUPLICATE"],
                 "forks": s["findings"]["FORK"], "parse": s["findings"]["PARSE"], "unreadable": s["findings"]["UNREADABLE"]}
         r.check(shown == {k: str(v) for k, v in want.items()}, f"{label}: overview counts equal catalog.json", str(shown))
         step = p.locator('section[aria-labelledby="next-step"]').text_content() or ""
         r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
-        r.check(not stray_words(w), f"{label}: the cockpit prints no empty part", str(stray_words(w)))
+        r.check(not stray_words(w), f"{label}: the overview prints no empty part", str(stray_words(w)))
         r.check(p.locator("section[aria-labelledby=attention] li[data-kind]").count() == len(catalog["findings"]),
                 f"{label}: every finding is listed")
         r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
@@ -443,7 +443,7 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
     p = w.page
     try:
         w.go(base + "#/")
-        r.check(h1(w) == "Cockpit", f"{label}: the cockpit opens on an empty catalog")
+        r.check(h1(w) == "Overview", f"{label}: the overview opens on an empty catalog")
         text = p.locator("main main").text_content() or ""
         r.check("No skills found yet" in text, f"{label}: an empty catalog says no skills found yet", text[:200])
         r.check("All clear" not in text and "Nothing needs attention" not in text,
@@ -1034,7 +1034,7 @@ def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) ->
         w.close()
 
 
-SIDE_LINKS = ["Cockpit", "Skills", "Evals", "Trends", "Improve", "Agent tools", "Sources", "Settings"]
+SIDE_LINKS = ["Overview", "Skills", "Evals", "Trends", "Improve", "Agent tools", "Sources", "Settings"]
 # The sidebar: its entries, the one marked current, whether the page scrolls sideways, and whether the dark class is on.
 VIEW_JS = """() => ({
   links: [...document.querySelectorAll('[data-sidebar="menu-button"]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
@@ -1147,7 +1147,7 @@ LAYER_SCHEMES = ("light", "dark")
 
 
 def shot_name(route: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", route.lower()).strip("-") or "cockpit"
+    return re.sub(r"[^a-z0-9]+", "-", route.lower()).strip("-") or "overview"
 
 
 def layers(r: Report, browser, base: str, label: str, shots: Path, size: str, scheme: str) -> None:
@@ -1237,7 +1237,7 @@ def phone_bars(r: Report, browser, base: str, label: str) -> None:
         tabs = p.locator("#tabbar > *")
         heights = [tabs.nth(i).bounding_box()["height"] for i in range(tabs.count())]
         r.check(tabs.count() == 5 and min(heights) >= 48, f"{label}: five tabs of at least 48 px", str(heights))
-        r.check(p.locator('#tabbar a[aria-current="page"]').text_content() == "Cockpit", f"{label}: the tab bar marks the page")
+        r.check(p.locator('#tabbar a[aria-current="page"]').text_content() == "Overview", f"{label}: the tab bar marks the page")
         p.locator("#tabbar").get_by_role("button", name="More").click()
         sheet = p.locator('[data-mobile="true"]')
         sheet.wait_for(state="visible")

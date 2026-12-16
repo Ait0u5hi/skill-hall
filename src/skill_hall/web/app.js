@@ -22231,7 +22231,7 @@ function y2({ icon: e, title: t, body: n, action: r }) {
 		]
 	});
 }
-// src/views/cockpit.tsx
+// src/views/overview.tsx
 var b2 = [
 	[
 		"hurts",
@@ -22755,7 +22755,7 @@ function k2() {
 function A2() {
 	let e = Ba();
 	if (e.idx.catalog.skills.length === 0) return (0, x.jsx)(A3, {
-		title: "Cockpit",
+		title: "Overview",
 		crumbs: ["skill-hall"],
 		children: (0, x.jsx)(k2, {})
 	});
@@ -22797,7 +22797,7 @@ function A2() {
 		}
 	];
 	return (0, x.jsxs)(A3, {
-		title: "Cockpit",
+		title: "Overview",
 		crumbs: ["skill-hall", e.tool ? U.toolName(e.idx, e.tool) : "all agent tools"],
 		actions: (0, x.jsx)(F3, {}),
 		lede: e.tool ? `What ${U.toolName(e.idx, e.tool)} loads, read from the folders it uses on this machine.` : "Every skill copy in the configured sources and in the folders each agent tool reads, and whether each one helps.",
@@ -26665,7 +26665,7 @@ function b3({ s: e }) {
 function x3({ s: e }) {
 	let t = e.usage || {}, n = t.in_use || U.USAGE_WINDOWS[0];
 	return (0, x.jsxs)(x.Fragment, { children: [
-		(0, x.jsx)(K, { children: "How many days of use the Cockpit, each skill's measures and skill-hall scorecard count. A short window calls a skill you use once a season unused; a long one keeps counting a skill nobody runs any more." }),
+		(0, x.jsx)(K, { children: "How many days of use the Overview, each skill's measures and skill-hall scorecard count. A short window calls a skill you use once a season unused; a long one keeps counting a skill nobody runs any more." }),
 		(0, x.jsx)("div", {
 			"data-usage": "facts",
 			children: (0, x.jsx)(to, { rows: [["Usage window", (0, x.jsxs)("span", {
@@ -27075,7 +27075,7 @@ var D3 = {
 }, O3 = [
 	[
 		"overview",
-		"Cockpit",
+		"Overview",
 		st
 	],
 	[
@@ -27133,7 +27133,7 @@ function j3() {
 		crumbs: ["skill-hall"],
 		children: (0, x.jsx)("p", { children: (0, x.jsx)(W, {
 			to: { view: "overview" },
-			children: "Go to the cockpit"
+			children: "Go to the overview"
 		}) })
 	});
 }
@@ -27329,7 +27329,7 @@ function R3() {
 		items: [
 			{
 				id: "overview",
-				label: "Cockpit",
+				label: "Overview",
 				icon: st,
 				count: c || void 0
 			},

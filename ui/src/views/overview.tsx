@@ -1,4 +1,4 @@
-// The cockpit: harm first. A skill whose with/without test says it makes answers worse leads the page in red, then
+// The overview: harm first. A skill whose with/without test says it makes answers worse leads the page in red, then
 // the verdicts across the catalog, the numbers at a glance, the next step, and everything that needs attention.
 
 import { AlertTriangle, ArrowRight, CheckCircle2, FlaskConical, Layers } from "lucide-react";
@@ -272,9 +272,9 @@ function FirstRun() {
   );
 }
 
-export function Cockpit() {
+export function Overview() {
   const ctx = useApp();
-  if (ctx.idx.catalog.skills.length === 0) return <Page title="Cockpit" crumbs={["skill-hall"]}><FirstRun /></Page>;
+  if (ctx.idx.catalog.skills.length === 0) return <Page title="Overview" crumbs={["skill-hall"]}><FirstRun /></Page>;
   const m = ctx.bundle.measures;
   const names = shownNames(ctx);
   const c = M.counts(ctx.idx, ctx.tool);
@@ -292,7 +292,7 @@ export function Cockpit() {
       : { label: "Copies", value: c.copies, detail: "in every folder read" },
   ];
   return (
-    <Page title="Cockpit" crumbs={["skill-hall", ctx.tool ? M.toolName(ctx.idx, ctx.tool) : "all agent tools"]} actions={<ToolPicker />}
+    <Page title="Overview" crumbs={["skill-hall", ctx.tool ? M.toolName(ctx.idx, ctx.tool) : "all agent tools"]} actions={<ToolPicker />}
       lede={ctx.tool ? `What ${M.toolName(ctx.idx, ctx.tool)} loads, read from the folders it uses on this machine.`
         : "Every skill copy in the configured sources and in the folders each agent tool reads, and whether each one helps."}>
       {hurting.length > 0 ? <Harm hurting={hurting} /> : v && tested > 0 ? (

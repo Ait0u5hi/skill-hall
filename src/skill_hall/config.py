@@ -19,7 +19,7 @@ LAYOUTS = ("flat", "tiers")
 TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage")
 UI_KEYS = ("host", "port")
 USAGE_KEYS = ("window_days",)
-# How far back use is counted (the Cockpit, the skills' measures and `scorecard`): one of these, 30 by default.
+# How far back use is counted (the Overview, the skills' measures and `scorecard`): one of these, 30 by default.
 USAGE_WINDOWS = (30, 60, 90, 180)
 DEFAULT_USAGE_WINDOW = 30
 
