@@ -61,6 +61,7 @@ export function EvalsView() {
                       <Verdict kind={st.kind} word={st.word} />
                       <Link to={{ view: "result", name: r.skill, id: r.id }} className="min-w-0 truncate font-semibold hover:underline">{r.skill}</Link>
                       <Chip>{kindWord(r)}</Chip>
+                      {r.method.judge_current === false && <Chip><span data-fact="older-judge" title="judged with an older judge prompt: judge it again or run it again">older judge</span></Chip>}
                     </div>
                     <div className="flex min-w-0 items-center gap-3">
                       <Track interval={r.result.interval} rate={r.result.win_rate} kind={st.kind} />
@@ -123,13 +124,14 @@ function RunLine({ rec }: { rec: Any }) {
   const parts: Array<[string, string]> = [];
   if (rec.runner.model || rec.runner.backend) parts.push(["agent", rec.runner.model || rec.runner.backend]);
   parts.push(["k", String(rec.method.k ?? "-")]);
-  parts.push(["judge", rec.method.judge_model || "the default model"]);
+  parts.push(["judge", rec.method.judge_model || "Claude Code's default model"]);
   if (rec.runner.version) parts.push(["caliper", rec.runner.version]);
   parts.push(["sandbox", rec.method.sandbox || "not recorded"]);
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Chip>finished <When iso={rec.generated_at} /></Chip>
       {parts.map(([k, v]) => <Chip key={k}>{k} {v}</Chip>)}
+      {rec.method.judge_current === false && <Chip><span data-fact="older-judge">judged with an older judge prompt: run <code>skill-hall eval SPEC --rejudge ANSWERS</code> on kept answers, or run it again</span></Chip>}
       {rec.method.answers_from && <Chip><span data-fact="answers-from">judged again: the answers of the run of <When iso={rec.method.answers_from} />; no agent ran</span></Chip>}
     </div>
   );

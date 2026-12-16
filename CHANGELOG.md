@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view's Evals list and result page mark a result judged with an older judge prompt
+  ("older judge") and say how to judge it again, and a record with no judge model names Claude
+  Code's default model rather than "the default model".
 - The web view's Cockpit page is now called Overview (sidebar, tab bar and page title).
 - `skill-hall eval --keep-answers` keeps every arm's answers in a private file beside the records
   (mode 0600, never shown by the web view or sent by the hub), and `eval --rejudge FILE` judges

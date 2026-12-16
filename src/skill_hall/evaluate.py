@@ -1338,6 +1338,9 @@ def ui_record(stem: str, rec: dict) -> dict:
                    "sandbox": method.get("sandbox") if method.get("sandbox") in ("container", "host") else None,
                    "home": method.get("home") if method.get("home") in ("scratch", "user") else None,
                    "judge_model": judge.get("model") if isinstance(judge.get("model"), str) else None,
+                   # False when an older judge prompt judged this record: its verdict may differ from today's judge's.
+                   "judge_current": judge.get("prompt") == JUDGE_PROMPT_VERSION
+                   if isinstance(judge.get("prompt"), str) else None,
                    "max_dev_tries": _num(method.get("max_dev_tries")),
                    "answers_from": method.get("answers_from") if isinstance(method.get("answers_from"), str)
                    and _ISO_SECONDS.fullmatch(method["answers_from"]) else None},
