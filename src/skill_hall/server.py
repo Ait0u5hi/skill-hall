@@ -123,6 +123,9 @@ class Gate:
         self.setup: bytes | None = None  # digest of the setup code while one waits to be used
         self.lock = threading.Lock()
         self.setup_lock = threading.Lock()  # held through a whole setup, so two browsers cannot both choose
+        # Held through each password check, so guesses sent at once are counted one after another (each sees the
+        # wrong ones before it) and only one Argon2 hash, with its 19 MiB, is worked out at a time.
+        self.check_lock = threading.Lock()
 
     def stored(self) -> str | None:
         return read_password(self.path)
@@ -165,12 +168,13 @@ class Gate:
         return found is not None and found[0] > self.clock() and hmac.compare_digest(found[1], _digest(stored))
 
     def sign_in(self, given: str, stored: str) -> str:
-        at = self.clock()
-        if self.too_many(at):
-            raise Refused(429, "too many wrong passwords: wait a minute and try again")
-        if not check_password(stored, given):
-            self.guessed_wrong(at)
-            raise Refused(401, "that is not the page password")
+        with self.check_lock:
+            at = self.clock()
+            if self.too_many(at):
+                raise Refused(429, "too many wrong passwords: wait a minute and try again")
+            if not check_password(stored, given):
+                self.guessed_wrong(at)
+                raise Refused(401, "that is not the page password")
         return self.new_session(stored, at)
 
     def set_up(self, code: str, chosen: str) -> str:
@@ -330,6 +334,7 @@ class UiServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server: UiServer
     server_version = "skill-hall"
+    timeout = 60  # seconds a connection may sit idle or half-sent before it is closed, so idle ones do not pile up
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
