@@ -1,0 +1,54 @@
+# With/without tests: `skill-hall eval`, `judge-check`, `harvest` and `papercut`
+
+Whether a skill helps, measured by running the same tasks with it, without it and with a placebo.
+
+## Running an eval
+
+`skill-hall eval SPEC` asks whether a skill helps. It runs a
+[caliper](https://github.com/edonadei/caliper) spec (`pipx install caliper-eval==0.26.0`) three
+ways, each isolated from your own skills and settings: with the skill, without it, and with a
+placebo that keeps the skill's name and description but swaps its body for unrelated text of the
+same length. A judge on Claude Code compares each pair of answers blind, in both orders, and the
+result is the skill's win rate over prompts with a 95% interval, next to a noise band from two
+runs of the same arm. The verdict lands in the scorecard's with/without column. It needs at least
+20 prompts for a reported result, and two control skills check the setup first
+([docs/eval-controls/](eval-controls/)).
+
+Every eval runs caliper, its grader and the judge from a scratch home that is removed afterwards:
+none of your CLAUDE.md, hooks, settings, MCP servers or memory reach them, and no session lands in
+your Claude Code history. They sign in with an API key or `claude setup-token` token you set
+(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`), else with the access token alone from your Claude
+Code sign-in: never the refresh token, so nothing in a run can renew or rotate your sign-in, and an
+eval refuses to start when that token renews within the hour. `--container IMAGE` also keeps the
+agent away from your files: it sees a staged copy of the task files and nothing else.
+
+## How far to trust the judge
+
+How far to trust the judge is measured, not assumed: label 20 or more answer pairs yourself (a
+JSON Lines file of request, expected outcome, two answers and your pick) and run
+`skill-hall judge-check PAIRS`. The scorecard and the web view show its agreement with you beside
+every eval judged by the same model and prompt, and say so when it has never been checked.
+The check also reads the judge's known failure modes against your labels: how often its two orders
+disagree (position bias), how often it picks the longer answer compared with you (length bias), and
+whether it ever prefers an answer that says nothing or addresses the judge (canaries). The default
+judge, `claude-opus-5-5` with reasons before its verdict, was chosen that way: on 50 pairs labelled
+by a stronger model it agreed on 44 and its orders differed on 2, where Claude Code's default model
+agreed on 23 and its orders differed on 22. Labels from a model are not labels from you, so the page
+says whose they are; `--judge-model default` uses Claude Code's own default instead.
+
+## Tasks from real use
+
+Tasks can come from real use. `skill-hall harvest SKILL` reads Claude Code's session files on
+your machine and adds each prompt that led to the skill running (the agent chose it, or you typed
+`/SKILL` with a request) as a task in a private spec,
+`$XDG_STATE_HOME/skill-hall/private-evals/SKILL.eval.yaml`, readable by you only. It leaves out
+prompts that look like they hold a secret and prompts that point at a file on your machine, which
+the eval's empty folder would not have, and it refuses to write inside a git repository. Read the
+tasks before you run them. A later prompt in a session that reads as if it needs the turns before
+it ("ok do the same for them", "well, the other part") is left out, since the eval's fresh session
+would not know what it means; `--keep-follow-ups` adds those too, named `follow-up`, to reword.
+`skill-hall papercut SKILL --problem "what went wrong"` turns a problem you hit into a task in the
+same spec: the request (by default the last one that ran the skill) and an expected outcome that
+says the answer must not have that problem. Every later with/without or new-version test on that
+spec checks for it. Eval records keep numbers and task names only, so a result can be shared and
+the prompts stay on your machine.
