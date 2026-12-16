@@ -12659,7 +12659,7 @@ function Gi(e) {
 }
 function Ki(e, t = null) {
 	let n = [], r = Number.parseInt(e.k, 10);
-	return (!Number.isFinite(r) || r < 3) && n.push("k under 3: the result will not be reportable (ADR 0006)."), e.judgePick === "other" && !e.judge ? n.push(`Name the judge model: ${Wi} in the command is a placeholder for a model other than the agent's.`) : Gi(e) || n.push("No judge model named: give one other than the agent's, so the judge does not grade its own model."), e.skill && Array.isArray(t) && !t.includes(e.skill) && n.push(`No skill named ${e.skill} in this catalog: check the name, or the spec's own skill list.`), e.container || n.push("No container: the agent can reach your whole home folder, and only caliper's cheat check guards the spec."), e.spec || n.push("No spec named: write the path of the caliper spec file."), n;
+	return (!Number.isFinite(r) || r < 3) && n.push("k under 3: the result will not be reportable."), e.judgePick === "other" && !e.judge ? n.push(`Name the judge model: ${Wi} in the command is a placeholder for a model other than the agent's.`) : Gi(e) || n.push("No judge model named: give one other than the agent's, so the judge does not grade its own model."), e.skill && Array.isArray(t) && !t.includes(e.skill) && n.push(`No skill named ${e.skill} in this catalog: check the name, or the spec's own skill list.`), e.container || n.push("No container: the agent can reach your whole home folder, and only caliper's cheat check guards the spec."), e.spec || n.push("No spec named: write the path of the caliper spec file."), n;
 }
 function qi(e) {
 	let t = new Map();
