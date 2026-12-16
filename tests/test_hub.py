@@ -157,6 +157,22 @@ class Served(_Served):
         self.assertEqual(push(client, url, self.key, to_test_server), (1, 0))
         self.assertEqual(len(list(read_events(usage_dir(self.state), SCHEMA))), 2)
 
+    def test_join_checks_against_a_real_hub_and_an_empty_check_is_not_a_push(self):
+        server = self.hub_server()
+        url = f"http://127.0.0.1:{server.port}/"
+        config = self.work / "cfg" / "config.yaml"
+        self.assertEqual(join(config, url, self.key), "laptop")
+        listed = server.hub.keys.listing()[0]
+        self.assertEqual((listed["last_push"], listed["events"]), (None, 0), "joining is not a push")
+        server.hub.keys.revoke("laptop")
+        with self.assertRaises(HubError) as caught:
+            join(self.work / "other" / "config.yaml", url, self.key)
+        self.assertIn("does not take this key", str(caught.exception))
+        plain = self.serve(protected=True)
+        with self.assertRaises(HubError) as caught:
+            join(self.work / "other" / "config.yaml", f"http://127.0.0.1:{plain.port}/", self.key)
+        self.assertIn("is not a hub", str(caught.exception))
+
     def test_a_failed_push_is_sent_again_next_time(self):
         client = self.work / "client-state"
         append_event(usage_dir(client), USE, hubmod.datetime(2026, 12, 14))
@@ -171,7 +187,7 @@ class JoinTest(Temp):
     def test_join_keeps_the_address_and_key_privately_and_the_variables_win(self):
         config = self.root / "cfg" / "config.yaml"
         key = "shk_" + "1" * 64
-        join(config, "http://hub.example:8765", key)
+        self.assertIsNone(join(config, "http://hub.example:8765", key, verify=False))
         self.assertEqual(joined(config, {}), ("http://hub.example:8765/", key))
         for name in ("hub.json", "hub-key"):
             self.assertEqual((config.parent / name).stat().st_mode & 0o777, 0o600)
@@ -179,9 +195,35 @@ class JoinTest(Temp):
                          ("https://other.example/", "k"))
         for url, k in (("ftp://x", key), ("http://x", "nope")):
             with self.assertRaises(HubError):
-                join(config, url, k)
+                join(config, url, k, verify=False)
         with self.assertRaises(HubError):
             joined(self.root / "none" / "config.yaml", {})
+
+    def test_join_asks_the_hub_and_keeps_nothing_it_refuses(self):
+        config = self.root / "cfg" / "config.yaml"
+        key = "shk_" + "2" * 64
+        sent = []
+
+        def hub(url, k, body):
+            sent.append((url, k, json.loads(body)))
+            return 200, {"machine": "laptop-2", "taken": 0, "dropped": 0}
+        self.assertEqual(join(config, "http://hub.example:8765", key, sender=hub), "laptop-2")
+        self.assertEqual(sent, [("http://hub.example:8765/", key, {"events": []})])
+        self.assertEqual(joined(config, {}), ("http://hub.example:8765/", key))
+
+        fresh = self.root / "fresh" / "config.yaml"
+        not_a_hub = {"error": "this skill-hall ui is not a hub: start it with --host"}
+        cases = ((lambda u, k, b: (401, {"error": "no"}), "does not take this key"),
+                 (lambda u, k, b: (404, not_a_hub), "not a hub"),
+                 (lambda u, k, b: (404, {}), "not a skill-hall hub"),
+                 (lambda u, k, b: (200, {"ok": True}), "not a skill-hall hub"),
+                 (lambda u, k, b: (_ for _ in ()).throw(ConnectionRefusedError("refused")), "could not reach"))
+        for sender, words in cases:
+            with self.assertRaises(HubError) as caught:
+                join(fresh, "http://wrong.example/", key, sender=sender)
+            self.assertIn(words, str(caught.exception))
+            self.assertFalse((fresh.parent / "hub.json").exists())
+            self.assertFalse((fresh.parent / "hub-key").exists())
 
 
 if __name__ == "__main__":

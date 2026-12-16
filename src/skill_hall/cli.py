@@ -344,11 +344,14 @@ def _parser() -> argparse.ArgumentParser:
     keys.add_argument("name", nargs="?", help="the machine's name: lowercase letters, digits, dots and hyphens")
     keys.add_argument("--config", metavar="PATH", help=config_help)
     join_p = hub_sub.add_parser("join", help="on another machine: keep the hub's address and this machine's key",
-                                description="Reads the key `hub keys add` printed on the hub, twice from the "
-                                            "terminal or once from standard input, and keeps it with the address "
-                                            "beside the configuration file, readable by you only. "
+                                description="Reads the key `hub keys add` printed on the hub, from the terminal "
+                                            "or from standard input, checks both with the hub by sending it an "
+                                            "empty push, and keeps them beside the configuration file, readable by "
+                                            "you only. "
                                             "SKILL_HALL_HUB_URL and SKILL_HALL_HUB_KEY override both.")
     join_p.add_argument("url", help="the hub's address, as `skill-hall ui --host` prints it")
+    join_p.add_argument("--no-check", action="store_true",
+                        help="keep the address and key without asking the hub (it is down or not reachable yet)")
     join_p.add_argument("--config", metavar="PATH", help=config_help)
     push_p = hub_sub.add_parser("push", help="on another machine: send the usage events written since the last push",
                                 description="Sends this machine's skill-use, skill-end and skill-cost events written "
@@ -609,14 +612,15 @@ def _hub(args: argparse.Namespace) -> int:
                 key = getpass.getpass("This machine's hub key: ")
             else:
                 key = sys.stdin.readline().strip()
-            join(config_file, args.url, key)
+            machine = join(config_file, args.url, key, verify=not args.no_check)
         except (EOFError, KeyboardInterrupt):
             print("\nskill-hall hub: stopped; nothing was changed", file=sys.stderr)
             return 2
         except (HubError, OSError) as exc:
             print(f"skill-hall hub join: {scrub.text(str(exc))}", file=sys.stderr)
             return 2
-        print(f"skill-hall hub: joined {args.url}; send this machine's usage with `skill-hall hub push`")
+        known = f" as {machine}" if machine else " without checking it"
+        print(f"skill-hall hub: joined {args.url}{known}; send this machine's usage with `skill-hall hub push`")
         return 0
     if args.every is not None and args.every < 60:
         print("skill-hall hub push: --every is 60 seconds or more", file=sys.stderr)

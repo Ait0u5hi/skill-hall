@@ -209,7 +209,10 @@ skill-hall hub push                            # sends what was written since th
 skill-hall hub push --every 300                # or keep running and push every five minutes
 ```
 
-`SKILL_HALL_HUB_URL` and `SKILL_HALL_HUB_KEY` override what `join` kept. `push` sends the
+`join` sends the hub an empty push first and keeps nothing unless the hub answers with this
+machine's name, so a wrong address or a mistyped or revoked key shows at once. `--no-check`
+keeps them without asking, for a hub that is not reachable yet. `SKILL_HALL_HUB_URL` and
+`SKILL_HALL_HUB_KEY` override what `join` kept. `push` sends the
 skill-use, skill-end and skill-cost lines written since the last push, and moves its place in
 `hub-push.json` (in the state folder) only past lines the hub took. A push that fails is sent
 again the next time.
