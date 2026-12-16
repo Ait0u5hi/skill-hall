@@ -45,7 +45,7 @@ KEY_PREFIX = "shk_"
 KEY = re.compile(r"^shk_[0-9a-f]{64}$")
 EVENTS_BODY_LIMIT = 1024 * 1024  # bytes in one POST /api/events
 EVENTS_PER_POST = 2000
-_TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+_TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 _HEX = re.compile(r"^[0-9a-f]{1,64}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _TOOL_CLASS = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
@@ -168,10 +168,23 @@ def _hex_or_none(value: Any) -> str | None:
     return value if isinstance(value, str) and _HEX.match(value) else None
 
 
+def _real_time(ts: str) -> bool:
+    """A time written as skill-hall writes it, and one the calendar has: "2026-13-45T99:00:00Z" has the form but not
+    the date, and taking it would fail the whole push after the events before it were written (and so written twice
+    when the machine sends them again)."""
+    if not _TS.match(ts):
+        return False
+    try:
+        datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
 def clean_event(given: Any, machine: str) -> dict | None:
     """The event written again from its schema's allowed values, with the machine added; None when it is not one of
     the three schemas or lacks a timestamp or a skill name where one is needed."""
-    if not isinstance(given, dict) or not isinstance(given.get("ts"), str) or not _TS.match(given["ts"]):
+    if not isinstance(given, dict) or not isinstance(given.get("ts"), str) or not _real_time(given["ts"]):
         return None
     schema = given.get("schema")
     tool = _name_or_none(given.get("tool"))
