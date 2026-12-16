@@ -5,6 +5,16 @@ change commands or file formats.
 
 ## Unreleased
 
+- The eval's pairwise judge is now `claude-opus-5-5` by default, with prompt `pairwise/4`, which
+  asks for a few sentences of reasons before the verdict and a tie only when neither answer is better.
+  Calibrated on 50 answer pairs labelled by a stronger model: 44 agreed (28 of 30 held out) and the
+  two orders differed on 2; Claude Code's default model with the old prompt agreed on 23 and its
+  orders differed on 22. `--judge-model default` keeps Claude Code's own default. An eval judged
+  with the old prompt is not matched with a judge check of the new one.
+- `skill-hall judge-check` also measures order agreement (position bias), the share of picks that
+  went to the longer answer against the labels' share and agreement split by which the labels picked
+  (length bias), and the labelled better answers against the eval's canary answers (`--canaries N`,
+  default 4).
 - `skill-hall lint` (and `check`) keeps a crash of the reference validator as the error it ended on,
   not its whole traceback, which named files under the home folder; a validator that hangs is
   reported per skill instead of stopping the run. Two skill names that read alike once made plain

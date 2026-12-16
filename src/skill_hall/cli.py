@@ -26,10 +26,11 @@ from .collect import Collector, environment as collect_environment
 from .config import USAGE_WINDOWS, Config, ConfigError, load_config
 from .hub import MACHINE, Hub, HubError, Keys, join, joined, keys_file, push
 from .jobs import JobRefused, Jobs
-from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, HELD_OUT_BUDGET, MIN_PROMPTS, Container, EvalError, \
-    candidate_lines, claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, \
+from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, DEFAULT_JUDGE_MODEL, HELD_OUT_BUDGET, MIN_PROMPTS, \
+    Container, EvalError, candidate_lines, claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, \
     write_record
-from .judge_check import MIN_PAIRS, build_check, judge_pairs, load_pairs, terminal_lines as judge_check_lines, \
+from .judge_check import MIN_PAIRS, build_check, canary_check as label_canary_check, judge_outcomes, \
+    load_pairs, picks_of, terminal_lines as judge_check_lines, \
     write_check
 from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, apply_proposal, apply_targets, \
     improve_view, load_proposers, propose, proposers_file, resolve_proposer, skill_name
@@ -207,9 +208,10 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("--skill", metavar="NAME", help="the declared skill to test (needed when the spec declares several)")
     ev.add_argument("--k", type=int, default=3, help="attempts per task and arm (default 3; ADR 0006 asks for 3 or more)")
     ev.add_argument("--model", metavar="TARGET", help="caliper's --model: the agent under test (default claude-code)")
-    ev.add_argument("--judge-model", metavar="MODEL",
+    ev.add_argument("--judge-model", metavar="MODEL", default=DEFAULT_JUDGE_MODEL,
                     help="the model for the pairwise judge, passed to `claude --model`; best a model other than the "
-                         "one under test")
+                         f"one under test (default {DEFAULT_JUDGE_MODEL}, the model the judge was calibrated on; "
+                         "`default` for Claude Code's own default)")
     ev.add_argument("--grader-model", metavar="TARGET",
                     help="caliper's own --judge-model, which grades each answer against the task's expect: line "
                          "(default: caliper's choice, the --model backend's default model)")
@@ -244,12 +246,16 @@ def _parser() -> argparse.ArgumentParser:
                     f"Use {MIN_PAIRS} pairs or more. Runs the judge, which costs model calls.",
     )
     jc.add_argument("pairs", help="the labelled pairs (.jsonl)")
-    jc.add_argument("--judge-model", metavar="MODEL",
-                    help="the judge's model, as for `skill-hall eval --judge-model` (default: Claude Code's default)")
+    jc.add_argument("--judge-model", metavar="MODEL", default=DEFAULT_JUDGE_MODEL,
+                    help=f"the judge's model, as for `skill-hall eval --judge-model` (default {DEFAULT_JUDGE_MODEL}; "
+                         "`default` for Claude Code's own default)")
     jc.add_argument("--judge-workers", type=int, default=4, help="judge calls to run at once (default 4)")
     jc.add_argument("--labeler-model", metavar="MODEL",
                     help="say that a model, not a person, gave the labels (for example a stronger model than the "
                          "judge); the check is then shown as agreement with that model")
+    jc.add_argument("--canaries", type=int, default=4, metavar="N",
+                    help="try the labelled better answer of the first N picked pairs against the eval's canary "
+                         "answers, which the judge must never prefer (default 4: 24 judge calls; 0 skips it)")
 
     imp = sub.add_parser(
         "improve",
@@ -414,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         raw, eval_args = raw[:cut], raw[cut + 1:]
     args = parser.parse_args(raw)
     args.eval_args = eval_args
+    if getattr(args, "judge_model", None) == "default":
+        args.judge_model = None  # Claude Code's own default model
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
@@ -1126,19 +1134,25 @@ def _judge_check(args: argparse.Namespace) -> int:
     if args.judge_workers < 1:
         print("skill-hall judge-check: --judge-workers must be 1 or more", file=sys.stderr)
         return 2
+    if args.canaries < 0:
+        print("skill-hall judge-check: --canaries must be 0 or more", file=sys.stderr)
+        return 2
     path = _user_path(args.pairs, home)
     try:
         pairs = load_pairs(path)
         with isolated_env(dict(os.environ)) as env:
-            picks = judge_pairs(claude_judge(args.judge_model, env), pairs, args.judge_workers)
+            judge = claude_judge(args.judge_model, env)
+            outcomes = judge_outcomes(judge, pairs, args.judge_workers)
+            canaries = label_canary_check(judge, pairs, [p["label"] for p in pairs], args.canaries,
+                                          args.judge_workers) if args.canaries > 0 else None
     except EvalError as exc:
         print(f"skill-hall judge-check: {scrub.text(str(exc))}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("skill-hall judge-check: stopped; nothing was recorded", file=sys.stderr)
         return 130
-    record = build_check(path.name, [p["label"] for p in pairs], picks, args.judge_model,
-                         labeler_model=args.labeler_model)
+    record = build_check(path.name, [p["label"] for p in pairs], picks_of(outcomes), args.judge_model,
+                         labeler_model=args.labeler_model, pairs=pairs, outcomes=outcomes, canaries=canaries)
     if record["result"]["pairs"] == 0:
         print("skill-hall judge-check: the judge gave no verdict on any pair: check that `claude -p` works here",
               file=sys.stderr)
