@@ -230,7 +230,8 @@ The hub takes them at `POST /api/events`, with `Authorization: Bearer <key>` and
 - A missing, wrong or revoked key gets 401. A hub started on 127.0.0.1 only takes no events (404).
 
 The events land in the hub's own usage and cost files. A rescan, or the next start, shows them
-on the page. `GET /api/machines` lists the machines for a signed-in browser.
+on the page. Snags ([snags.md](snags.md)) are free text, so a machine sends them only after
+`skill-hall config set hub.send_snags true`; they land in the hub's snags files. `GET /api/machines` lists the machines for a signed-in browser.
 
 ## What it shows
 

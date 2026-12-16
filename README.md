@@ -135,7 +135,8 @@ see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 | `skill-hall scorecard` | One row per skill with usage, reach, time, failures, cost per run, the latest verdict, lint and scan |
 | `skill-hall eval` | With/without/placebo test judged blind in both orders: helps, hurts or no detectable effect |
 | `skill-hall judge-check` | How often the judge agrees with answer pairs you labelled, with a 95% interval |
-| `skill-hall harvest`, `papercut` | Turn real prompts, and problems you hit, into eval tasks in a private spec |
+| `skill-hall harvest` | Turn the real prompts that ran a skill into eval tasks in a private spec |
+| `skill-hall snag` | Agents log a skill that let them down; a person turns one into an eval task |
 | `skill-hall lint`, `scan` | Reference validator, and Gitleaks, Bandit and Semgrep where installed |
 | `skill-hall init`, `check` | Write a skill library with tier folders, and check one in CI |
 | `skill-hall improve` | Propose a new version on a copy; `apply` only what an eval accepted |
@@ -159,6 +160,7 @@ with/without tests run on Claude Code only. See [CHANGELOG.md](CHANGELOG.md).
 - [docs/catalog.md](docs/catalog.md): what the catalog reads, how copies are compared, each finding, every field of `catalog.json`
 - [docs/usage.md](docs/usage.md): the usage hooks for each agent tool, cost collection and the scorecard
 - [docs/eval.md](docs/eval.md): with/without tests, the judge check, and turning real prompts into tasks
+- [docs/snags.md](docs/snags.md): agents logging the skills that let them down, and turning those into eval tasks
 - [docs/ui.md](docs/ui.md): the web view, opening it from another device, the team hub, and what keeps it safe
 - [docs/library.md](docs/library.md): a skill library with tiers, and its check
 - [docs/improve.md](docs/improve.md): proposing and accepting a new version of a skill

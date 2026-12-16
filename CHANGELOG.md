@@ -5,6 +5,16 @@ change commands or file formats.
 
 ## Unreleased
 
+- Snags: `skill-hall snag SKILL --tried T --expected E --got G [--fix F]` lets an agent log a skill
+  that let it down, as a `snag/0` event in the state folder (mode 0600): each field cut to 500
+  characters, a field that looks like a secret left out, the home folder written as `~`, the same
+  problem once a month. `skill-hall snag --print-skill` prints the `log-snag` skill that tells
+  agents when to log one. The web view has a Snags page, grouped by skill with filters by skill and
+  agent tool, and each skill's page shows its count and newest snags; each snag shows the command
+  that makes it an eval task. The scorecard counts them per skill. A hub gets a machine's snags only
+  after `skill-hall config set hub.send_snags true` (see docs/snags.md).
+- The person-run command that adds a problem as an eval task is now `skill-hall snag SKILL --problem
+  TEXT` (same behaviour); new tasks are named `snag NNN`, and tasks already in a spec keep their names.
 - The web view's Evals list and result page mark a result judged with an older judge prompt
   ("older judge") and say how to judge it again, and a record with no judge model names Claude
   Code's default model rather than "the default model".
@@ -223,7 +233,7 @@ change commands or file formats.
 - `skill-hall harvest SKILL` turns the real prompts that ran a skill in Claude Code sessions into
   tasks of a private spec under `$XDG_STATE_HOME/skill-hall/private-evals/` (mode 600, never inside
   a git repository). Prompts that look like they hold a secret, or point at a file on the machine,
-  are left out; the same prompt is added once. `skill-hall papercut SKILL --problem TEXT` adds a
+  are left out; the same prompt is added once. `skill-hall snag SKILL --problem TEXT` adds a
   problem a person hit as a task whose expected outcome is that the answer does not have it.
 - On a phone, a choice in the More menu (Local, read-only; Theme) opens its panel in place of the
   menu instead of on top of it. Every popover opens as one full-width sheet above the tab bar.

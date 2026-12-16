@@ -1,4 +1,4 @@
-# With/without tests: `skill-hall eval`, `judge-check`, `harvest` and `papercut`
+# With/without tests: `skill-hall eval`, `judge-check`, `harvest` and `snag`
 
 Whether a skill helps, measured by running the same tasks with it, without it and with a placebo.
 
@@ -66,8 +66,8 @@ the eval's empty folder would not have, and it refuses to write inside a git rep
 tasks before you run them. A later prompt in a session that reads as if it needs the turns before
 it ("ok do the same for them", "well, the other part") is left out, since the eval's fresh session
 would not know what it means; `--keep-follow-ups` adds those too, named `follow-up`, to reword.
-`skill-hall papercut SKILL --problem "what went wrong"` turns a problem you hit into a task in the
-same spec: the request (by default the last one that ran the skill) and an expected outcome that
+`skill-hall snag SKILL --problem "what went wrong"` turns a problem you or an agent hit (see
+[snags.md](snags.md)) into a task in the same spec: the request (by default the last one that ran the skill) and an expected outcome that
 says the answer must not have that problem. Every later with/without or new-version test on that
 spec checks for it. Eval records keep numbers and task names only, so a result can be shared and
 the prompts stay on your machine.
