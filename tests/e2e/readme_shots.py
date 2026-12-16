@@ -131,7 +131,7 @@ def build(h: Home) -> None:
 
 
 SHOTS = [  # file stem, route, full page
-    ("cockpit", "#/", False),
+    ("overview", "#/", False),
     ("result", "#/result/sql-review/run-1", False),
     ("scorecard", "#/scorecard", False),
 ]
@@ -193,7 +193,7 @@ def main() -> int:
                             return 1
                     finally:
                         w.close()
-                social_card(browser, args.out / "cockpit-dark.png", args.out / "social-preview.png")
+                social_card(browser, args.out / "overview-dark.png", args.out / "social-preview.png")
                 print(f"wrote {args.out / 'social-preview.png'}", flush=True)
                 browser.close()
         finally:

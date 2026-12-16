@@ -23,8 +23,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cockpit-dark.png">
-    <img src="docs/assets/cockpit-light.png" width="900" alt="The skill-hall overview: one skill makes answers worse, three help, twelve skills, 127 runs in 30 days, and a next step that names the skill to fix.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
+    <img src="docs/assets/overview-light.png" width="900" alt="The skill-hall overview: one skill makes answers worse, three help, twelve skills, 127 runs in 30 days, and a next step that names the skill to fix.">
   </picture>
 </p>
 <p align="center"><sub>The overview, on a made-up demo home (<code>make readme-shots</code>). Your own page reads your own skills, on your machine.</sub></p>
