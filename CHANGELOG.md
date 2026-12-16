@@ -13,6 +13,16 @@ change commands or file formats.
   Before, that choice passed nothing, which since the new default ran the calibrated judge.
 - `skill-hall scorecard` says when no skill run was recorded in its window, and names the command
   that prints the hooks to add.
+- `skill-hall ui`: wrong page passwords sent at the same time are counted one after another, so
+  the limit of five a minute holds however they arrive (before, 20 sent at once had 13 checked),
+  and only one password hash is computed at a time. A connection idle for a minute is closed.
+- `skill-hall usage collect` takes events only with the content type `application/json`, so a web
+  page open in the browser can no longer write cost events into the records; a gzip body is
+  unpacked only up to the size limit.
+- `skill-hall hub push` and `hub join` follow no redirect, so a hub address that redirects can no
+  longer pass the machine's key on to another host.
+- `skill-hall catalog` names the file and reason of each PARSE and UNREADABLE finding in its
+  summary, not only their count.
 - `skill-hall eval` help, its "not a reportable result" reasons and the web view's setup warnings
   no longer cite a design record that is not in this repository; docs/eval.md lists what a
   reportable result needs.
