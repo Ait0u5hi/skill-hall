@@ -282,55 +282,67 @@ export function countOf(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-// The one next step, in words, with where it is: a loaded skill that makes answers worse comes first (the worst one),
-// then the top-ranked catalog finding. measures is the local scorecard, or null on a published site. null when
-// nothing needs attention.
-export function nextStep(idx, toolId, measures = null) {
-  const hurt = hurtingSkills(idx, toolId, measures)[0];
-  if (hurt) {
-    const tools = hurt.agent_tools.map((id) => toolName(idx, id)).join(", ");
+// One finding in words: a headline that says what is wrong, what to do about it, and where. The next step and the
+// Needs attention list both read it, so the two never say the same thing differently.
+export function findingAdvice(idx, f) {
+  const where = (f.paths || []).slice();
+  if (f.kind === "HURTS") {
+    const tools = f.agent_tools.map((id) => toolName(idx, id)).join(", ");
     return {
-      finding: hurt,
-      title: `${hurt.name} makes answers worse`,
-      action: `${hurt.message}. Take it out of the folders ${tools} ${hurt.agent_tools.length === 1 ? "loads" : "load"}, `
+      finding: f,
+      title: `${f.name} makes answers worse`,
+      action: `${f.message}. Take it out of the folders ${tools} ${f.agent_tools.length === 1 ? "loads" : "load"}, `
         + "or improve it and test the new version.",
-      where: hurt.paths.slice(),
+      where,
     };
   }
-  const top = rankFindings(findingsFor(idx, toolId))[0];
-  if (!top) return null;
-  const where = (top.paths || []).slice();
-  if (top.kind === "DUPLICATE") {
-    const tool = toolName(idx, top.agent_tool);
+  if (f.kind === "DUPLICATE") {
+    const tool = toolName(idx, f.agent_tool);
     return {
-      finding: top,
-      title: `${tool} reads ${countOf(where.length, "copy", "copies")} of ${top.name}`,
+      finding: f,
+      title: `${tool} reads ${countOf(where.length, "copy", "copies")} of ${f.name}`,
       action: `Decide which copy ${tool} should load, then remove or rename the others, or turn off the plugin that brings one in.`,
       where,
     };
   }
-  if (top.kind === "FORK") {
+  if (f.kind === "FORK") {
     return {
-      finding: top,
-      title: `${top.name} has a copy that differs from its reference`,
+      finding: f,
+      title: `${f.name} has a copy that differs from its reference`,
       action: "Make the copy match the reference, or add its location to known_forks with the reason it differs.",
       where,
     };
   }
-  if (top.kind === "PARSE") {
+  if (f.kind === "PARSE") {
     return {
-      finding: top,
-      title: `The front matter of ${top.name} cannot be read`,
-      action: `Fix the file: ${top.message}`,
+      finding: f,
+      title: `The front matter of ${f.name} cannot be read`,
+      action: `Fix the file: ${f.message}`,
+      where,
+    };
+  }
+  if (f.kind === "UNREADABLE" && /does not exist/.test(f.message || "")) {
+    return {
+      finding: f,
+      title: "A configured source folder does not exist",
+      action: "Remove it from the configuration, or restore the folder, then scan again.",
       where,
     };
   }
   return {
-    finding: top,
+    finding: f,
     title: "Part of the configuration could not be read",
-    action: `${top.message}. Check the path in the configuration.`,
+    action: `${f.message}. Check the path in the configuration.`,
     where,
   };
+}
+
+// The one next step, in words, with where it is: a loaded skill that makes answers worse comes first (the worst one),
+// then the top-ranked catalog finding. measures is the local scorecard, or null on a published site. null when
+// nothing needs attention.
+export function nextStep(idx, toolId, measures = null) {
+  const top = hurtingSkills(idx, toolId, measures)[0] || rankFindings(findingsFor(idx, toolId))[0];
+  return top ? findingAdvice(idx, top) : null;
 }
 
 // ---------- Skill rows for the list ----------
