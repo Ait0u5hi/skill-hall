@@ -671,6 +671,88 @@ class Eval(unittest.TestCase):
         self.assertEqual(m["evals"][0]["method"]["home"], "scratch")
         self.assertEqual(m["judge_checks"][0]["generated_at"], "2099-01-01T00:00:00Z")
 
+    # Kept answers, judged again.
+
+    def answers_file(self) -> Path:
+        files = list((self.state / "eval-answers" / "tidy").glob("*.json"))
+        self.assertEqual(len(files), 1)
+        return files[0]
+
+    def test_kept_answers_are_private_and_the_record_holds_none(self):
+        self.run_eval(str(self.spec()), "--keep-answers")
+        rec = self.record()
+        self.assertIs(rec["method"]["answers_kept"], True)
+        for leaked in ("SECRET-PROMPT", "answer 0", str(self.h.home), "eval-answers"):
+            self.assertNotIn(leaked, self.raw)
+        kept = self.answers_file()
+        self.assertEqual(kept.stem, rec["generated_at"].replace(":", "-"), "named like its record")
+        self.assertEqual(stat.S_IMODE(kept.stat().st_mode), 0o600)
+        for folder in (kept.parent, kept.parent.parent):
+            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        data = json.loads(kept.read_text(encoding="utf-8"))
+        self.assertEqual(set(data["arms"]), {"with", "without", "placebo"})
+        self.assertEqual(data["arms"]["with"]["tasks"]["task 3"][0], ["with answer 0 to task 3", "pass"])
+        self.assertNotIn(self.h.token, kept.read_text(encoding="utf-8"))
+
+    def test_without_the_flag_no_answer_is_kept(self):
+        self.run_eval(str(self.spec()))
+        self.assertNotIn("answers_kept", self.record()["method"])
+        self.assertFalse((self.state / "eval-answers").exists())
+
+    def test_rejudge_judges_the_kept_answers_again_without_running_an_agent(self):
+        spec = self.spec()
+        self.run_eval(str(spec), "--keep-answers")
+        first = self.record()
+        kept = self.answers_file()
+        runs_before = len(self.calls())
+        self.run_eval(str(spec), "--rejudge", str(kept), "--judge-model", "other-judge", FAKE_JUDGE="without")
+        self.assertEqual(len(self.calls()), runs_before, "no agent ran")
+        records = sorted((json.loads(f.read_text(encoding="utf-8")) for f in (self.state / "eval" / "tidy").glob(
+            "*.json")), key=lambda r: "answers_from" in r["method"])
+        self.assertEqual(len(records), 2, "the first record stays, even within the same second")
+        again = records[1]
+        self.assertEqual(again["method"]["answers_from"], first["generated_at"])
+        self.assertEqual(again["method"]["judge"]["model"], "other-judge")
+        self.assertEqual(again["result"]["verdict"], "hurts")
+        self.assertEqual(again["arms"], first["arms"], "the same answers")
+        self.assertEqual((again["runner"], again["method"]["sandbox"], again["method"]["k"]),
+                         (first["runner"], first["method"]["sandbox"], first["method"]["k"]))
+        self.assertIn("judged again: the answers of the eval of", self.done.stdout)
+        from skill_hall.scorecard import ui_measures
+        catalog = {"skills": [{"name": "tidy", "agent_tools": [], "variants": [{}]}]}
+        evals = ui_measures(catalog, self.state)["evals"]
+        self.assertEqual([e["method"]["answers_from"] for e in evals], [first["generated_at"], None],
+                         "the rejudged record is the newest, and says whose answers it judged")
+        self.assertEqual(ev.latest_records(self.state)["tidy"]["method"].get("answers_from"), first["generated_at"])
+
+    def test_answers_are_kept_when_the_judge_fails_and_can_be_judged_later(self):
+        spec = self.spec()
+        self.run_eval(str(spec), "--keep-answers", code=2, FAKE_JUDGE="broken")
+        self.assertFalse((self.state / "eval" / "tidy").exists(), "no record from a judge that gave no verdict")
+        runs_before = len(self.calls())
+        self.run_eval(str(spec), "--rejudge", str(self.answers_file()))
+        self.assertEqual(len(self.calls()), runs_before)
+        self.assertEqual(self.record()["result"]["verdict"], "helps")
+
+    def test_rejudge_refuses_a_changed_spec_another_skill_and_agent_flags(self):
+        spec = self.spec()
+        self.run_eval(str(spec), "--keep-answers")
+        kept = str(self.answers_file())
+        spec.write_text(spec.read_text(encoding="utf-8").replace("it is tidy", "it is very tidy"), encoding="utf-8")
+        self.run_eval(str(spec), "--rejudge", kept, code=2)
+        self.assertIn("has changed since these answers were kept", self.done.stderr)
+        self.run_eval(str(self.spec()), "--rejudge", kept, "--container", "img", code=2)
+        self.assertIn("--rejudge runs no agent", self.done.stderr)
+        self.run_eval(str(self.spec()), "--rejudge", kept, "--keep-answers", code=2)
+        other = self.spec(skills=("./skills/neighbour/SKILL.md",), name="neighbour")
+        self.run_eval(str(other), "--rejudge", kept, code=2)
+        self.assertIn("not 'neighbour'", self.done.stderr)
+        junk = self.h.root / "junk.json"
+        junk.write_text('{"schema": "skill-hall/eval@0"}', encoding="utf-8")
+        self.run_eval(str(self.spec()), "--rejudge", str(junk), code=2)
+        self.assertIn("is not a file of kept answers", self.done.stderr)
+        self.assertEqual(len(list((self.state / "eval" / "tidy").glob("*.json"))), 1, "nothing new was recorded")
+
     def test_candidate_with_another_name_is_refused(self):
         self.run_eval(str(self.spec()), "--candidate", str(self.candidate(name="other")), code=2)
         self.assertIn("keeps the skill's name", self.done.stderr)

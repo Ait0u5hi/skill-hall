@@ -36,6 +36,19 @@ by a stronger model it agreed on 44 and its orders differed on 2, where Claude C
 agreed on 23 and its orders differed on 22. Labels from a model are not labels from you, so the page
 says whose they are; `--judge-model default` uses Claude Code's own default instead.
 
+## Judging the same answers again
+
+A record holds numbers, never answers, so a new judge could otherwise only be tried by running
+every agent again: hours of model calls, and the new verdict would mix the judge's change with the
+agents' own run-to-run variance. `skill-hall eval SPEC --keep-answers` also keeps every arm's
+answers in a private file (mode 0600, under `$XDG_STATE_HOME/skill-hall/eval-answers/`), which the
+web view never shows and the hub never sends. Later, `skill-hall eval SPEC --rejudge FILE
+[--judge-model MODEL]` judges those same answers with this version's judge and writes a new record
+that names the eval whose answers it judged; no agent runs, only judge calls. The answers are kept
+before the judge runs, so an eval whose judge failed can still be judged. The spec must be
+unchanged, since the judge reads its inputs and expected outcomes. The kept file holds your prompts
+and the agents' answers: delete it when you no longer need it.
+
 ## Tasks from real use
 
 Tasks can come from real use. `skill-hall harvest SKILL` reads Claude Code's session files on

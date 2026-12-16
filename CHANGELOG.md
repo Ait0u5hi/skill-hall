@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall eval --keep-answers` keeps every arm's answers in a private file beside the records
+  (mode 0600, never shown by the web view or sent by the hub), and `eval --rejudge FILE` judges
+  those same answers again with this version's judge and `--judge-model`: a new judge is tried
+  without running the agents again, and its verdict is not mixed with the agents' run-to-run
+  variance. The new record, and the eval page, say whose answers it judged. Two records written in
+  the same second no longer overwrite each other.
 - The eval's pairwise judge is now `claude-opus-5-5` by default, with prompt `pairwise/4`, which
   asks for a few sentences of reasons before the verdict and a tie only when neither answer is better.
   Calibrated on 50 answer pairs labelled by a stronger model: 44 agreed (28 of 30 held out) and the

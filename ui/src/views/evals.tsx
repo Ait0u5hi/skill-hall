@@ -130,6 +130,7 @@ function RunLine({ rec }: { rec: Any }) {
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Chip>finished <When iso={rec.generated_at} /></Chip>
       {parts.map(([k, v]) => <Chip key={k}>{k} {v}</Chip>)}
+      {rec.method.answers_from && <Chip><span data-fact="answers-from">judged again: the answers of the run of <When iso={rec.method.answers_from} />; no agent ran</span></Chip>}
     </div>
   );
 }

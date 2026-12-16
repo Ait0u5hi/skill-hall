@@ -1046,8 +1046,7 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
                       "canaries": len(CANARIES)},
             "min_prompts": MIN_PROMPTS,
         },
-        "runner": {"name": CALIPER_PACKAGE, "version": caliper, "backend": meta.get("backend"),
-                   "model": meta.get("model"), "cli_version": meta.get("cli_version")},
+        "runner": _runner(caliper, meta),
         "arms": {arm: run.summary for arm, run in runs.items()},
         "comparisons": comparisons,
         "noise": noise,
@@ -1066,6 +1065,11 @@ def build_record(skill: str, spec_name: str, k: int, runs: dict[str, ArmRun], ju
     }
 
 
+def _runner(caliper: str | None, meta: dict) -> dict:
+    return {"name": CALIPER_PACKAGE, "version": caliper, "backend": meta.get("backend"), "model": meta.get("model"),
+            "cli_version": meta.get("cli_version")}
+
+
 def eval_dir(state: Path) -> Path:
     return state / "eval"
 
@@ -1075,9 +1079,20 @@ def write_record(record: dict, state: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stamp = record["generated_at"].replace(":", "-")
     fd, tmp = tempfile.mkstemp(prefix=".eval.", dir=folder)
-    target = folder / f"{stamp}.json"
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+    # Two records in the same second (a quick --rejudge, say) both stay: a link fails rather than replace one.
+    for n in range(1, 100):
+        target = folder / (f"{stamp}.json" if n == 1 else f"{stamp}-{n}.json")
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
+            continue
+        except OSError:  # a file system without hard links: the last record of that second wins, as before
+            os.replace(tmp, target)
+            return target
+        os.unlink(tmp)
+        return target
     os.replace(tmp, target)
     return target
 
@@ -1086,10 +1101,107 @@ def _safe(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:128] or "_"
 
 
+# Kept answers. An eval's record holds numbers only, so a new judge (another model, another prompt version) could only
+# be tried by running every agent again: hours of model calls, and the new verdict then mixes the judge's change with
+# the agents' own variance. `eval --keep-answers` keeps each arm's answers in a private file beside the records;
+# `eval --rejudge` judges the same answers again. The file holds answers and prompts, so it is the user's alone: mode
+# 0600 in a 0700 folder, never served by the web view, never sent by the hub, never named in a record.
+
+ANSWERS_SCHEMA = "skill-hall/eval-answers@0"
+
+
+def answers_dir(state: Path) -> Path:
+    return state / "eval-answers"
+
+
+def _private_folder(path: Path) -> None:
+    for folder in reversed([path, *path.parents][:2]):  # eval-answers/ and eval-answers/<skill>/
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(folder, 0o700)  # mkdir's mode passes through the umask
+
+
+def save_answers(spec: Spec, runs: dict[str, ArmRun], k: int, runner: dict, sandbox: str | None,
+                 home: str | None, generated_at: str, state: Path) -> Path:
+    """Every arm's answers, outcomes, prompts and run numbers, for `eval --rejudge`; named like the record of the
+    same run (generated_at). Written before the judge runs, so a judge that fails leaves answers to judge again."""
+    folder = answers_dir(state) / _safe(spec.skill)
+    _private_folder(folder)
+    data = {
+        "schema": ANSWERS_SCHEMA,
+        "skill": spec.skill,
+        "spec": spec.path.name,
+        "spec_sha256": spec.sha256,  # a rejudge needs the same tasks, inputs and expected outcomes
+        "record": generated_at,
+        "k": k,
+        "runner": runner,
+        "sandbox": sandbox,
+        "home": home,
+        "arms": {arm: {"meta": run.meta, "prompts": run.prompts, "summary": run.summary,
+                       "tasks": {t: [[a.text, a.outcome] for a in answers] for t, answers in run.tasks.items()}}
+                 for arm, run in runs.items()},
+    }
+    target = folder / f"{generated_at.replace(':', '-')}.json"
+    fd, tmp = tempfile.mkstemp(prefix=".answers.", dir=folder)  # mkstemp makes the file 0600
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data, ensure_ascii=False, allow_nan=False) + "\n")
+    os.replace(tmp, target)
+    return target
+
+
+def load_answers(path: Path, spec: Spec) -> tuple[dict, dict[str, ArmRun]]:
+    """The kept file and its arms, refused when it is not a kept-answers file, is for another skill, or was kept with
+    a spec that has changed since (its tasks, inputs or expected outcomes may differ from the ones answered)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise EvalError(f"cannot read the kept answers {path.name}") from None
+    if not isinstance(data, dict) or data.get("schema") != ANSWERS_SCHEMA or not isinstance(data.get("arms"), dict):
+        raise EvalError(f"{path.name} is not a file of kept answers (written by `skill-hall eval --keep-answers`)")
+    if data.get("skill") != spec.skill:
+        raise EvalError(f"{path.name} holds answers for {data.get('skill')!r}, not {spec.skill!r}")
+    if data.get("spec_sha256") != spec.sha256:
+        raise EvalError(f"{spec.path.name} has changed since these answers were kept: its tasks, inputs or expected "
+                        "outcomes may differ from the ones the agents answered. Judge them with the spec as it was, "
+                        "or run the eval again")
+    if "with" not in data["arms"] or "without" not in data["arms"]:
+        raise EvalError(f"{path.name} lacks the with-skill or no-skill arm")
+    if not isinstance(data.get("k"), int) or data["k"] < 1:
+        raise EvalError(f"{path.name} has no attempt count")
+    runs = {}
+    for arm, a in data["arms"].items():
+        try:
+            tasks = {str(t): [Answer(text=str(x[0]), outcome=str(x[1])) for x in answers]
+                     for t, answers in a["tasks"].items()}
+            runs[arm] = ArmRun(meta=dict(a["meta"]), tasks=tasks, prompts={str(t): str(p) for t, p in
+                                                                           a["prompts"].items()},
+                               summary=dict(a["summary"]))
+        except (KeyError, TypeError, IndexError, AttributeError):
+            raise EvalError(f"{path.name}: the {arm} arm is damaged") from None
+    return data, runs
+
+
+def rejudge(spec: Spec, saved: dict, runs: dict[str, ArmRun], judge_model: str | None, env: dict[str, str],
+            judge: Judge | None = None, workers: int = 4) -> dict:
+    """A new record from kept answers: the same arms, judged again by this judge. The agents do not run; the record
+    says whose answers it judged (`method.answers_from`, that eval's time) and keeps that run's runner and sandbox."""
+    check_isolation(runs, spec.skill)
+    judge = judge or claude_judge(judge_model, env)
+    runner = saved.get("runner") if isinstance(saved.get("runner"), dict) else {}
+    record = build_record(spec.skill, spec.path.name, saved["k"], runs, judge, judge_model, runner.get("version"),
+                          workers=workers, inputs=spec.inputs, expects=spec.expects)
+    record["runner"] = runner or record["runner"]
+    record["method"]["sandbox"] = saved.get("sandbox")
+    record["method"]["home"] = saved.get("home")
+    record["method"]["answers_from"] = saved.get("record")
+    _judge_worked(record["comparisons"]["vs_without"])
+    return record
+
+
 def latest_records(state: Path, kind: str = "with-without") -> dict[str, dict]:
     """The newest record of each skill of one kind (with/without by default), by its generated_at; unreadable files
     and records of the other kind are skipped."""
     out: dict[str, dict] = {}
+    keys: dict[str, tuple[str, str]] = {}
     root = eval_dir(state)
     if not root.is_dir():
         return out
@@ -1104,9 +1216,9 @@ def latest_records(state: Path, kind: str = "with-without") -> dict[str, dict]:
             continue
         if rec.get("kind", "with-without") != kind:
             continue
-        old = out.get(rec["skill"])
-        if old is None or rec["generated_at"] > old["generated_at"]:
-            out[rec["skill"]] = rec
+        key = (rec["generated_at"], path.stem)  # the stem breaks a tie: "<time>-2" was written after "<time>"
+        if rec["skill"] not in keys or key > keys[rec["skill"]]:
+            out[rec["skill"]], keys[rec["skill"]] = rec, key
     return out
 
 
@@ -1193,6 +1305,9 @@ _ARM_KEYS = ("attempts", "usable", "success_rate", "wall_seconds", "tool_calls",
              "activated_attempts", "infra_errors", "no_answer", "spec_leaks")
 
 
+_ISO_SECONDS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
 def ui_record(stem: str, rec: dict) -> dict:
     """What the local web view shows of one eval record: verdicts, rates, intervals, counts, checks and the method's
     settings. Tasks appear as P1, P2, ... (in the order of their names), and no spec name, path, prompt or answer is
@@ -1223,7 +1338,9 @@ def ui_record(stem: str, rec: dict) -> dict:
                    "sandbox": method.get("sandbox") if method.get("sandbox") in ("container", "host") else None,
                    "home": method.get("home") if method.get("home") in ("scratch", "user") else None,
                    "judge_model": judge.get("model") if isinstance(judge.get("model"), str) else None,
-                   "max_dev_tries": _num(method.get("max_dev_tries"))},
+                   "max_dev_tries": _num(method.get("max_dev_tries")),
+                   "answers_from": method.get("answers_from") if isinstance(method.get("answers_from"), str)
+                   and _ISO_SECONDS.fullmatch(method["answers_from"]) else None},
         "runner": {k: runner.get(k) if isinstance(runner.get(k), str) else None
                    for k in ("version", "backend", "model")},
         "arms": arms,
@@ -1289,6 +1406,8 @@ def terminal_lines(record: dict) -> list[str]:
         lines[0] = (f"{record['skill']}: {NOT_LOADED}: the agent loaded it in none of the attempts, so the arms ran the "
                     f"same agent (win rate {_pct(res['win_rate'])} over {res['prompts']} prompts). Make the prompts "
                     "call for the skill, or check its description")
+    if record["method"].get("answers_from"):
+        lines.append(f"  judged again: the answers of the eval of {record['method']['answers_from']}; no agent ran")
     placebo = record["comparisons"].get("vs_placebo")
     if placebo:
         lines.append(f"  against the placebo: {placebo['verdict']}, win rate {_pct(placebo['win_rate'])}")
@@ -1404,7 +1523,9 @@ def _judge_worked(comparison: dict) -> None:
 
 def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, placebo: bool, env: dict[str, str],
              judge: Judge | None = None, workers: int = 4, grader: str | None = None,
-             container: Container | None = None) -> dict:
+             container: Container | None = None, keep_answers: Path | None = None) -> dict:
+    """The with/without record. With keep_answers (the state folder), every arm's answers are also kept privately
+    for `eval --rejudge`, and the record says so."""
     caliper, version = _caliper_ready(env, container)
     judge = judge or claude_judge(judge_model, env)
     plan: Plan = [
@@ -1414,10 +1535,19 @@ def run_eval(spec: Spec, k: int, model: str | None, judge_model: str | None, pla
         plan.append(("placebo", lambda work, s: write_placebo(s, work), None))
     runs = _run_arms(spec, plan, caliper, k, model, grader, env, container)
     check_isolation(runs, spec.skill)
-    record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, workers=workers,
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    if keep_answers is not None:
+        try:
+            save_answers(spec, runs, k, _runner(version, runs["with"].meta), _sandbox(container), _home_kind(env),
+                         iso(now), keep_answers)
+        except OSError as exc:
+            raise EvalError(f"cannot keep the answers: {exc.strerror or exc}") from None
+    record = build_record(spec.skill, spec.path.name, k, runs, judge, judge_model, version, now=now, workers=workers,
                           inputs=spec.inputs, expects=spec.expects)
     record["method"]["sandbox"] = _sandbox(container)
     record["method"]["home"] = _home_kind(env)
+    if keep_answers is not None:
+        record["method"]["answers_kept"] = True
     _judge_worked(record["comparisons"]["vs_without"])
     return record
 

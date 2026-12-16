@@ -27,8 +27,8 @@ from .config import USAGE_WINDOWS, Config, ConfigError, load_config
 from .hub import MACHINE, Hub, HubError, Keys, join, joined, keys_file, push
 from .jobs import JobRefused, Jobs
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, DEFAULT_JUDGE_MODEL, HELD_OUT_BUDGET, MIN_PROMPTS, \
-    Container, EvalError, candidate_lines, claude_judge, isolated_env, load_spec, run_candidate, run_eval, terminal_lines as eval_lines, \
-    write_record
+    Container, EvalError, candidate_lines, claude_judge, isolated_env, load_answers, load_spec, rejudge, run_candidate, \
+    run_eval, terminal_lines as eval_lines, write_record
 from .judge_check import MIN_PAIRS, build_check, canary_check as label_canary_check, judge_outcomes, \
     load_pairs, picks_of, terminal_lines as judge_check_lines, \
     write_check
@@ -234,6 +234,14 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("--container-network", metavar="NAME",
                     help="with --container: the network to attach it to (default: the runtime's own); the agent "
                          "needs to reach its model's API, so `none` cannot work")
+    ev.add_argument("--keep-answers", action="store_true",
+                    help="also keep every arm's answers, for --rejudge: a private file (mode 0600) under "
+                         "$XDG_STATE_HOME/skill-hall/eval-answers/, never shown by the web view or sent by the hub. "
+                         "It holds the prompts and answers, so delete it when you no longer need it")
+    ev.add_argument("--rejudge", metavar="ANSWERS",
+                    help="judge kept answers again instead of running the agents: a file --keep-answers wrote, with "
+                         "the same spec unchanged. Uses this version's judge prompt and --judge-model, and writes a "
+                         "new record that names the eval whose answers it judged. Costs judge calls only")
     jc = sub.add_parser(
         "judge-check",
         help="does the blind judge agree with you? run it on answer pairs you labelled",
@@ -1185,14 +1193,27 @@ def _eval(args: argparse.Namespace) -> int:
             print("skill-hall eval: --held-out goes with --candidate", file=sys.stderr)
             return 2
         held = load_spec(_user_path(args.held_out, home), spec.skill) if args.held_out else None
+        if args.rejudge and (args.candidate or args.container or args.keep_answers or args.model or args.grader_model
+                             or args.no_placebo):
+            print("skill-hall eval: --rejudge runs no agent, so it takes only the spec, --skill, --judge-model and "
+                  "--judge-workers", file=sys.stderr)
+            return 2
+        if args.keep_answers and args.candidate:
+            print("skill-hall eval: --keep-answers goes with a with/without eval, not --candidate", file=sys.stderr)
+            return 2
+        if args.rejudge:
+            saved, runs = load_answers(_user_path(args.rejudge, home), spec)
         with isolated_env(dict(os.environ)) as env:
-            if args.candidate:
+            if args.rejudge:
+                record = rejudge(spec, saved, runs, args.judge_model, env, workers=args.judge_workers)
+            elif args.candidate:
                 record = run_candidate(spec, _user_path(args.candidate, home), args.k, args.model, args.judge_model,
                                        env, workers=args.judge_workers, grader=args.grader_model,
                                        state=state_dir(os.environ, home), held_out=held, container=box)
             else:
                 record = run_eval(spec, args.k, args.model, args.judge_model, not args.no_placebo, env,
-                                  workers=args.judge_workers, grader=args.grader_model, container=box)
+                                  workers=args.judge_workers, grader=args.grader_model, container=box,
+                                  keep_answers=state_dir(os.environ, home) if args.keep_answers else None)
     except EvalError as exc:
         print(f"skill-hall eval: {scrub.text(str(exc))}", file=sys.stderr)
         return 2
