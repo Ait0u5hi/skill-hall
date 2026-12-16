@@ -827,7 +827,7 @@ export function scanText(cell, name) {
   return cell.current ? `${said}${missing}` : `${said}${missing}, for an earlier version: ${run} again`;
 }
 
-// The model `skill-hall eval` judges with when no --judge-model is given (evaluate.DEFAULT_JUDGE_MODEL).
+// The model the evaluator judges with when no --judge-model is given (evaluate.DEFAULT_JUDGE_MODEL).
 export const DEFAULT_JUDGE_MODEL = "claude-opus-5-5";
 
 // The judge choices of the setup form. "calibrated" (the one chosen first) passes no --judge-model, so the judge runs

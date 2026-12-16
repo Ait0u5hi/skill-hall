@@ -25069,7 +25069,7 @@ function P4() {
 							}), (0, x.jsx)(j4, {
 								id: "s-judge-pick",
 								label: "Judge model",
-								hint: "best a model other than the agent's; skill-hall eval --help says how it was calibrated",
+								hint: "best a model other than the agent's; the calibrated one is the evaluator's default",
 								children: (0, x.jsx)("select", {
 									id: "s-judge-pick",
 									value: r.judgePick,

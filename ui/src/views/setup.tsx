@@ -105,7 +105,7 @@ export function SetupView() {
               <Field id="s-k" label="Repeats k" hint="3 or more for a reportable result">
                 <Input id="s-k" className={INPUT} inputMode="numeric" value={f.k} onChange={(e) => set("k", e.target.value.trim())} />
               </Field>
-              <Field id="s-judge-pick" label="Judge model" hint="best a model other than the agent's; skill-hall eval --help says how it was calibrated">
+              <Field id="s-judge-pick" label="Judge model" hint="best a model other than the agent's; the calibrated one is the evaluator's default">
                 <select id="s-judge-pick" value={f.judgePick} onChange={(e) => { logAction("evaluation.judge", { pick: e.target.value }); set("judgePick", e.target.value); }}
                   className="h-10 w-full rounded-xl border bg-background px-3 text-sm">
                   {M.JUDGE_CHOICES.map(([v, t]: [string, string]) => <option key={v} value={v}>{t}</option>)}
