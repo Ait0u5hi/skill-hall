@@ -5,6 +5,8 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall scorecard` says when no skill run was recorded in its window, and names the command
+  that prints the hooks to add.
 - The web view's Cockpit page is now called Overview (sidebar, tab bar and page title).
 - `skill-hall eval --keep-answers` keeps every arm's answers in a private file beside the records
   (mode 0600, never shown by the web view or sent by the hub), and `eval --rejudge FILE` judges
