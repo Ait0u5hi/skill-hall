@@ -26,7 +26,7 @@ import shlex
 import shutil
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
@@ -547,9 +547,17 @@ def claude_code_settings(command: str) -> dict:
     }}
 
 
-def within(events: Iterable[dict], since: datetime) -> Iterator[dict]:
+_EVENT_TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+FUTURE_SLACK = timedelta(days=1)  # a machine whose clock runs this far ahead still counts; further is a wrong clock
+
+
+def within(events: Iterable[dict], since: datetime, until: datetime | None = None) -> Iterator[dict]:
+    """The events from `since` on. A time is compared as text, so only one written as skill-hall writes it counts
+    (another form, "garbage" say, sorts after every date); nor does one more than FUTURE_SLACK after `until` (now by
+    default), which would otherwise count in every window to come."""
     cutoff = iso(since)
+    latest = iso((until or datetime.now(timezone.utc)) + FUTURE_SLACK)
     for event in events:
         ts = event.get("ts")
-        if isinstance(ts, str) and ts >= cutoff:
+        if isinstance(ts, str) and _EVENT_TS.match(ts) and cutoff <= ts <= latest:
             yield event

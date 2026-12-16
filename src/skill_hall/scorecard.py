@@ -151,7 +151,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
     uses_total = 0
     tool_ids = {t["id"] for t in catalog.get("agent_tools", [])}
     by_tool = {t: 0 for t in sorted(tool_ids)}
-    for event in within(uses, since):
+    for event in within(uses, since, now):
         uses_total += 1
         if event.get("tool") in tool_ids:
             by_tool[event["tool"]] += 1
@@ -172,7 +172,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         row["last_used"] = max(filter(None, (row["last_used"], ts)))
 
     ends_total = 0
-    for event in within(ends, since):
+    for event in within(ends, since, now):
         ends_total += 1
         name = _match(event.get("skill"), known)
         if name is not None:
@@ -180,7 +180,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
 
     outside = {NO_SKILL: _blank_cost(), REDACTED: _blank_cost(), UNCATALOGUED: _blank_cost()}
     costs_total = 0
-    for event in within(costs, since):
+    for event in within(costs, since, now):
         costs_total += 1
         raw = event.get("skill")
         name = _match(raw, known)
@@ -295,11 +295,12 @@ def _epoch(ts: object) -> float | None:
         return None
 
 
-def _session_models(costs: Iterable[dict], since: datetime) -> dict[str, list[tuple[float, str, str | None]]]:
+def _session_models(costs: Iterable[dict], since: datetime,
+                    until: datetime | None = None) -> dict[str, list[tuple[float, str, str | None]]]:
     """For each hashed session, the (time, model, skill) of its cost events that name a model. Only Claude Code's
     cost events (skill-hall collect) carry a model; the hooks' skill-use events never do."""
     out: dict[str, list[tuple[float, str, str | None]]] = {}
-    for event in within(costs, since - timedelta(days=1)):
+    for event in within(costs, since - timedelta(days=1), until):
         session, model, at = event.get("session"), event.get("model"), _epoch(event.get("ts"))
         if isinstance(session, str) and session and isinstance(model, str) and model and at is not None:
             skill = event.get("skill")
@@ -341,10 +342,10 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
     runs: dict[str, list[int]] = {}
     other = [0] * weeks
     used = 0
-    sessions = _session_models(costs, since)
+    sessions = _session_models(costs, since, now)
     by_model: dict[str, dict] = {}
     no_model: dict[str, int] = {}
-    for event in within(uses, since):
+    for event in within(uses, since, now):
         i = slot.get(_week(event["ts"]))
         if i is None:
             continue
@@ -370,7 +371,7 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
     ranges = [r for r in TREND_RANGES if r <= weeks]
     per_skill: dict[int, dict[str, dict]] = {r: {} for r in ranges}
     ended = 0
-    for event in within(ends, since):
+    for event in within(ends, since, now):
         i = slot.get(_week(event["ts"]))
         name = _match(event.get("skill"), known)
         if i is None or name is None:
