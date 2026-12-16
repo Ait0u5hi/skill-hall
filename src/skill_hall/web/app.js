@@ -24390,7 +24390,12 @@ function h4() {
 										className: "min-w-0 truncate font-semibold hover:underline",
 										children: e.skill
 									}),
-									(0, x.jsx)(qa, { children: m4(e) })
+									(0, x.jsx)(qa, { children: m4(e) }),
+									e.method.judge_current === !1 && (0, x.jsx)(qa, { children: (0, x.jsx)("span", {
+										"data-fact": "older-judge",
+										title: "judged with an older judge prompt: judge it again or run it again",
+										children: "older judge"
+									}) })
 								]
 							}),
 							(0, x.jsx)("div", {
@@ -24507,7 +24512,7 @@ function x4({ rec: e, sentence: t }) {
 }
 function S4({ rec: e }) {
 	let t = [];
-	return (e.runner.model || e.runner.backend) && t.push(["agent", e.runner.model || e.runner.backend]), t.push(["k", String(e.method.k ?? "-")]), t.push(["judge", e.method.judge_model || "the default model"]), e.runner.version && t.push(["caliper", e.runner.version]), t.push(["sandbox", e.method.sandbox || "not recorded"]), (0, x.jsxs)("div", {
+	return (e.runner.model || e.runner.backend) && t.push(["agent", e.runner.model || e.runner.backend]), t.push(["k", String(e.method.k ?? "-")]), t.push(["judge", e.method.judge_model || "Claude Code's default model"]), e.runner.version && t.push(["caliper", e.runner.version]), t.push(["sandbox", e.method.sandbox || "not recorded"]), (0, x.jsxs)("div", {
 		className: "flex flex-wrap items-center gap-2 text-xs",
 		children: [
 			(0, x.jsxs)(qa, { children: ["finished ", (0, x.jsx)(Ja, { iso: e.generated_at })] }),
@@ -24516,6 +24521,14 @@ function S4({ rec: e }) {
 				" ",
 				t
 			] }, e)),
+			e.method.judge_current === !1 && (0, x.jsx)(qa, { children: (0, x.jsxs)("span", {
+				"data-fact": "older-judge",
+				children: [
+					"judged with an older judge prompt: judge its kept answers again with ",
+					(0, x.jsx)("code", { children: "--rejudge" }),
+					", or run it again"
+				]
+			}) }),
 			e.method.answers_from && (0, x.jsx)(qa, { children: (0, x.jsxs)("span", {
 				"data-fact": "answers-from",
 				children: [

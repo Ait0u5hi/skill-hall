@@ -725,6 +725,15 @@ class Eval(unittest.TestCase):
                          "the rejudged record is the newest, and says whose answers it judged")
         self.assertEqual(ev.latest_records(self.state)["tidy"]["method"].get("answers_from"), first["generated_at"])
 
+    def test_the_web_record_marks_a_result_judged_with_an_older_judge_prompt(self):
+        self.run_eval(str(self.spec()))
+        rec = self.record()
+        self.assertIs(ev.ui_record("now", rec)["method"]["judge_current"], True)
+        older = {**rec, "method": {**rec["method"], "judge": {**rec["method"]["judge"], "prompt": "pairwise/3"}}}
+        self.assertIs(ev.ui_record("old", older)["method"]["judge_current"], False)
+        unknown = {**rec, "method": {**rec["method"], "judge": {}}}
+        self.assertIsNone(ev.ui_record("unknown", unknown)["method"]["judge_current"])
+
     def test_answers_are_kept_when_the_judge_fails_and_can_be_judged_later(self):
         spec = self.spec()
         self.run_eval(str(spec), "--keep-answers", code=2, FAKE_JUDGE="broken")

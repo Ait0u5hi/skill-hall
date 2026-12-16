@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view's Evals list and result page mark a result judged with an older judge prompt
+  ("older judge") and say how to judge it again, and a record with no judge model names Claude
+  Code's default model rather than "the default model".
 - The web view's evaluation setup now starts on the calibrated judge (`claude-opus-5-5`, no
   `--judge-model`), and its "Claude Code's default model" choice passes `--judge-model default`.
   Before, that choice passed nothing, which since the new default ran the calibrated judge.
