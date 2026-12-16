@@ -153,6 +153,12 @@ class Scorecard(unittest.TestCase):
         self.assertIn("cost: not measured", self.done.stdout)
         self.assertEqual(self.row(self.card("--days", "60"), "alpha")["runs"], 2)
 
+    def test_a_time_not_written_as_skill_hall_writes_it_or_far_ahead_is_not_counted(self):
+        bad = [dict(use("alpha", 1), ts=ts) for ts in ("garbage", "2026-12-16 07:00:00", ago(-0.5)[:-1], ago(-30))]
+        self.write("usage", [use("alpha", 1), use("alpha", -0.5), *bad])
+        alpha = self.row(self.card("--days", "30"), "alpha")
+        self.assertEqual(alpha["runs"], 2, "a clock a few hours ahead still counts; a month ahead or no date does not")
+
     def test_no_events_at_all(self):
         card = self.card()
         self.assertEqual(card["summary"]["unused"], 3)

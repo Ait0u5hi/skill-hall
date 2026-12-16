@@ -80,6 +80,7 @@ class CleanTest(unittest.TestCase):
         out = clean_event({**END, "failed_tools": {"bash": 1, "a b": 2, "x": -1}, "duration_ms": "9"}, "m")
         self.assertEqual((out["failed_tools"], out["duration_ms"]), ({"bash": 1}, None))
         for given in ({**USE, "schema": "other/0"}, {**USE, "ts": "yesterday"}, {**USE, "skill": "../etc"},
+                      {**USE, "ts": "2026-13-45T99:00:00Z"}, {**USE, "ts": USE["ts"] + "\n"},
                       [USE], "x", {**END, "skill": None}):
             self.assertIsNone(clean_event(given, "m"), given)
 

@@ -217,13 +217,23 @@ def check_reference(root: Path, command: str) -> list[Finding]:
     return findings
 
 
+VALIDATOR_TIMEOUT = 120  # seconds one skill's validation may take
+
+
 def reference_problems(folder: Path, command: str) -> list[str]:
     """What the reference validator says is wrong with one skill folder: its output lines, or none when it passes."""
-    run = subprocess.run([command, "validate", str(folder)], capture_output=True, text=True, check=False,
-                         timeout=120)
+    try:
+        run = subprocess.run([command, "validate", str(folder)], capture_output=True, text=True, check=False,
+                             timeout=VALIDATOR_TIMEOUT, errors="replace")
+    except subprocess.TimeoutExpired:
+        return [f"the validator did not finish in {VALIDATOR_TIMEOUT} seconds"]
     if run.returncode == 0:
         return []
     lines = [line.strip() for line in (run.stdout + run.stderr).splitlines() if line.strip()]
+    if any(line.startswith("Traceback (most recent call last)") for line in lines):
+        # The validator crashed (for example on a SKILL.md that is not UTF-8). Its traceback names the files of its own
+        # installation, which are no business of a skill's record: keep the error it ended on.
+        return [f"the validator crashed: {lines[-1]}"]
     return lines or [f"exit {run.returncode}"]
 
 
