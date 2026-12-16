@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall hub join` checks the address and key with the hub (an empty push) and keeps nothing
+  the hub refuses, saying whether the address is not a hub, the key is not taken, or the hub is not
+  reachable. `--no-check` keeps them without asking.
 - For contributors: the public-text check (`make public`, the pre-push hook) is now a byte-for-byte
   copy of the shared check in gh-workflows, pinned by hash in `scripts/vendored.sha256`. It adds rules
   for home-folder paths, private addresses, session ids, private names and internal documents. It
