@@ -250,7 +250,8 @@ class Hub:
                 folder = cost_dir(self.state) if event["schema"] == COST_SCHEMA else usage_dir(self.state)
                 append_event(folder, event, when)
                 taken += 1
-        self.keys.note_push(machine, taken)
+        if events:  # an empty push is `hub join` checking its key, not a push
+            self.keys.note_push(machine, taken)
         return taken, dropped
 
 
@@ -260,14 +261,40 @@ def join_files(config_file: Path) -> tuple[Path, Path]:
     return config_file.parent / JOIN_FILE, config_file.parent / KEY_FILE
 
 
-def join(config_file: Path, url: str, key: str) -> None:
+def check(url: str, key: str, sender: "Sender | None" = None) -> str:
+    """Ask the hub to take an empty push: the machine name the hub knows this key by. HubError, saying what is wrong,
+    when the address is not a skill-hall hub or the hub does not take the key."""
+    sender = sender or send
+    try:
+        status, answer = sender(url, key, b'{"events": []}')
+    except (OSError, ValueError) as exc:
+        raise HubError(f"could not reach {url}: {exc}; check the address, or join with --no-check "
+                       "to keep it without asking") from None
+    machine = answer.get("machine") if isinstance(answer, dict) else None
+    if status == 200 and isinstance(machine, str) and machine:
+        return machine
+    if status == 401:
+        raise HubError("the hub does not take this key: copy it again from `skill-hall hub keys add NAME` "
+                       "on the hub, or add a new one if it was revoked")
+    reason = answer.get("error") if isinstance(answer, dict) else None
+    if status == 404 and reason:
+        raise HubError(f"that address answers, but {reason}")
+    raise HubError(f"that address is not a skill-hall hub (it answered {status} to an empty push)")
+
+
+def join(config_file: Path, url: str, key: str, sender: "Sender | None" = None, verify: bool = True) -> str | None:
+    """Keep the hub's address and this machine's key, after checking both with the hub unless verify is False.
+    The machine name the hub knows this key by, or None when nothing was checked."""
     if not re.match(r"^https?://[^\s/]+(/[^\s]*)?$", url):
         raise HubError("the hub's address starts with http:// or https://, as `skill-hall ui --host` prints it")
     if not KEY.match(key.strip()):
         raise HubError("that is not a hub key: it starts with shk_ and is followed by 64 hex digits")
+    url = url.rstrip("/") + "/"
+    machine = check(url, key.strip(), sender) if verify else None
     joined, key_path = join_files(config_file)
     _write_private(key_path, key.strip() + "\n")
     _write_private(joined, json.dumps({"schema": "hub/0", "url": url.rstrip("/") + "/"}, indent=2) + "\n")
+    return machine
 
 
 def joined(config_file: Path, env: dict) -> tuple[str, str]:
