@@ -606,6 +606,151 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
 SIGN_IN_WORD = "e2e only " + "x" * 12
 
 
+def _cli(skill_hall: str, home: Path, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
+    return subprocess.run([skill_hall, *args], cwd=str(home), env=clean_env(home), input=stdin, text=True,
+                          capture_output=True, timeout=120)
+
+
+def _one_use(skill_hall: str, home: Path, when: str) -> None:
+    """One skill-use event in home's state folder, as the usage hook writes it."""
+    python = Path(skill_hall).parent / "python"
+    subprocess.run([str(python), "-c", "import sys, json; from datetime import datetime, timezone; from pathlib import Path; "
+                    "from skill_hall.usage import SCHEMA, append_event, usage_dir; "
+                    "ts = sys.argv[2]; append_event(usage_dir(Path(sys.argv[1])), {'schema': SCHEMA, 'ts': ts, "
+                    "'skill': 'demo-skill', 'plugin': None, 'invoked_by': 'model', 'tool': 'claude-code', "
+                    "'session': '0123456789abcdef'}, datetime.strptime(ts, '%Y-%m-%dT%H:%M:%SZ')"
+                    ".replace(tzinfo=timezone.utc))",
+                    str(home / ".local" / "state" / "skill-hall"), when], check=True, env=clean_env(home))
+
+
+def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
+    """A hub signed in to from another address, end to end: two machines join (the join checks its key) and push;
+    Revoke in the page stops one machine's next push and leaves the other's working; and Apply on an accepted
+    proposal copies the candidate over the skill, after which the page shows nothing left to apply. The accepting
+    eval record is written as `skill-hall eval --candidate` writes it, since a real eval needs a model."""
+    hub = Home(cleanups)
+    skill = hub.skill(".claude/skills", "demo-skill", body="# demo-skill\n\nDo the thing.\n")
+    state = hub.home / ".local" / "state" / "skill-hall"
+    config = hub.home / ".config" / "skill-hall" / "config.yaml"
+    python = Path(skill_hall).parent / "python"
+    subprocess.run([str(python), "-c", "import sys; from pathlib import Path; from skill_hall import server as s; "
+                    "s.write_password(s.password_file(Path(sys.argv[1])), sys.argv[2])", str(config), SIGN_IN_WORD],
+                   check=True, env=clean_env(hub.home))
+    keys = {}
+    for name in ("laptop-1", "laptop-2"):
+        done = _cli(skill_hall, hub.home, "hub", "keys", "add", name)
+        found = re.search(r"\b(shk_[0-9a-f]{64})\b", done.stdout)
+        r.check(done.returncode == 0 and found is not None, f"hub: keys add {name} prints a key", done.stderr[:300])
+        if found is None:
+            return
+        keys[name] = found.group(1)
+    made = hub.root / "made" / "SKILL.md"
+    made.parent.mkdir()
+    made.write_text((skill / "SKILL.md").read_text(encoding="utf-8") + "A better step.\n", encoding="utf-8")
+    done = _cli(skill_hall, hub.home, "improve", "propose", str(skill), "--proposer", "file", "--candidate", str(made))
+    proposals = sorted((state / "improve").glob("**/proposal.json"))
+    r.check(done.returncode == 0 and len(proposals) == 1, "apply: a proposal is kept", (done.stdout + done.stderr)[:400])
+    if len(proposals) != 1:
+        return
+    candidate = proposals[0].parent / "candidate" / "demo-skill"
+    subprocess.run([str(python), "-c", "import sys, json; from pathlib import Path; from skill_hall import improve as i; "
+                    "out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); "
+                    "(out / '2026-12-14T00-00-00Z.json').write_text(json.dumps({'kind': 'new-version', "
+                    "'skill': 'demo-skill', 'result': {'decision': 'accept'}, 'versions': {"
+                    "'current_sha256': i.file_sha256(Path(sys.argv[2]) / 'SKILL.md'), "
+                    "'candidate_folder_sha256': i.folder_sha256(Path(sys.argv[3]))}}))",
+                    str(state / "eval" / "demo-skill"), str(skill), str(candidate)], check=True, env=clean_env(hub.home))
+
+    env = {**clean_env(hub.home), "PYTHONUNBUFFERED": "1"}
+    proc = subprocess.Popen([skill_hall, "ui", "--host", "127.0.0.2", "--port", "0", "--cache", str(hub.root / "cache")],
+                            cwd=str(hub.home), env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    w = None
+    try:
+        url = None
+        for _ in range(40):
+            m = re.match(r"^Open (http://127\.0\.0\.2:\d+/)$", (proc.stdout.readline() or "").strip())
+            if m:
+                url = m.group(1)
+                break
+        r.check(url is not None, "hub: ui --host 127.0.0.2 prints its address")
+        if not url:
+            return
+        clients = {}
+        for i, name in enumerate(keys, 1):
+            c = Home(cleanups)
+            clients[name] = c.home
+            done = _cli(skill_hall, c.home, "hub", "join", url, stdin=keys[name] + "\n")
+            r.check(done.returncode == 0 and f"as {name}" in done.stdout, f"hub: {name} joins and the hub names it",
+                    (done.stdout + done.stderr)[:300])
+            _one_use(skill_hall, c.home, f"2026-12-14T10:0{i}:00Z")
+            done = _cli(skill_hall, c.home, "hub", "push")
+            r.check(done.returncode == 0 and "took 1 event" in done.stdout, f"hub: {name} pushes one event",
+                    (done.stdout + done.stderr)[:300])
+
+        w = Watched(browser, DESKTOP)
+        p = w.page
+        p.goto(url, wait_until="load")
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        p.fill("#current", SIGN_IN_WORD)
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click("#signin button")
+        p.wait_for_selector('[data-sidebar="menu-button"]', timeout=20000)
+        w.go(url + "#/settings/access")
+        p.wait_for_selector('[data-machines="2"]', timeout=20000)
+        rows = {n: (p.locator(f'li[data-machine="{n}"]').text_content() or "") for n in keys}
+        r.check(all("1 event" in t for t in rows.values()), "hub: the page lists both machines with one event each",
+                str(rows))
+        p.locator('li[data-machine="laptop-1"] button', has_text="Revoke").click()
+        dialog = p.get_by_role("alertdialog")
+        dialog.wait_for(timeout=10000)
+        dialog.get_by_role("button", name="Revoke").click()
+        p.wait_for_selector('[data-machines="1"]', timeout=20000)
+        said = p.locator('[data-machines] [role="status"]').text_content() or ""
+        r.check(said == "Revoked laptop-1." and p.locator('li[data-machine="laptop-1"]').count() == 0,
+                "hub: Revoke in the page removes the machine and says so", said)
+        for i, name in enumerate(keys, 1):
+            _one_use(skill_hall, clients[name], f"2026-12-14T11:0{i}:00Z")
+        done = _cli(skill_hall, clients["laptop-1"], "hub", "push")
+        r.check(done.returncode == 1 and "401" in done.stderr, "hub: the revoked machine's next push is refused",
+                (done.stdout + done.stderr)[:300])
+        done = _cli(skill_hall, clients["laptop-2"], "hub", "push")
+        r.check(done.returncode == 0 and "took 1 event" in done.stdout, "hub: the other machine still pushes",
+                (done.stdout + done.stderr)[:300])
+        w.go(url + "#/settings/access")
+        p.wait_for_selector('[data-machines="1"]', timeout=20000)
+        left = p.locator('li[data-machine="laptop-2"]').text_content() or ""
+        r.check("2 events" in left, "hub: after a reload the page shows the other machine's two events", left)
+
+        w.go(url + "#/improve")
+        row = p.locator('li[data-proposal][data-status="accepted"]')
+        row.wait_for(timeout=20000)
+        r.check(row.locator("[data-apply] button", has_text="Apply").count() == 1,
+                "apply: a signed-in page offers Apply on the accepted proposal")
+        row.locator("[data-apply] button", has_text="Apply").click()
+        dialog = p.get_by_role("alertdialog")
+        dialog.wait_for(timeout=10000)
+        title = dialog.text_content() or ""
+        r.check("Apply this candidate to demo-skill?" in title and "replaced" in title,
+                "apply: the confirm names the skill and says the version there is replaced", title[:200])
+        with p.expect_navigation(wait_until="load", timeout=60000):
+            dialog.get_by_role("button", name="Apply").click()
+        p.wait_for_selector("main h1", timeout=20000)
+        p.wait_for_selector('li[data-proposal] [data-apply="none"]', timeout=20000)
+        r.check(p.locator("[data-apply] button").count() == 0,
+                "apply: after the reload the page offers nothing left to apply")
+        text = (skill / "SKILL.md").read_text(encoding="utf-8")
+        r.check("A better step." in text, "apply: the skill folder now holds the candidate")
+        r.check(w.violations() == [] and w.errors == [] and w.dialogs == [], "hub and apply: no policy violation, "
+                "console error or browser dialog", str(w.violations() + w.errors + w.dialogs))
+    finally:
+        if w is not None:
+            w.close()
+        proc.terminate()
+        proc.wait(timeout=20)
+        if proc.stdout:
+            proc.stdout.close()
+
+
 def eval_records(home: Path) -> None:
     """Made-up eval records in the home's state folder: helps, hurts, not loaded, no effect, and an accepted new
     version, so the Evals list has something under each filter chip."""
@@ -1276,6 +1421,8 @@ def fixture_run(args, r: Report) -> None:
                 if args.plant is None:
                     print("----  ui --host 127.0.0.2: the sign-in page", flush=True)
                     stage(r, "sign-in", "sign in", sign_in, r, browser, args.skill_hall, h.home, h.root / "cache-signin")
+                    print("----  ui --host 127.0.0.2 as a hub: join, push, Revoke and Apply", flush=True)
+                    stage(r, "hub", "hub and apply", hub_and_apply, r, browser, args.skill_hall, cleanups)
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()
