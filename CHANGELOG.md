@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall scan --semgrep-config` names a Semgrep finding by the rule's own id. Semgrep names a
+  rule from a local file by that file's folder path with the slashes as dots, so the scan record
+  and the page's Scan cell held a path of this machine. Checked with Semgrep 1.189.0.
 - `skill-hall harvest` leaves out later prompts in a session that read as if they need the turns
   before them: ones that open a continuation ("well", "and", "also"), are a few words, or are short
   and point back ("that", "them", "again"), after a "thanks" or "ok" at the start is set aside.
