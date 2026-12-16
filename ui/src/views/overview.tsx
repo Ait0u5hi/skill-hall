@@ -6,6 +6,7 @@ import { StatGrid, type Stat } from "@/components/workbench/stat-card";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { IssueList, type Issue, type IssueKind } from "@/components/workbench/issue-list";
 import { cn } from "@/lib/utils";
+import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/frame";
 import {
   type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
@@ -269,12 +270,13 @@ function FirstRun() {
     <Card title="No skills found yet" id="first-run">
       <div data-state="no-skills" className="space-y-3 text-sm">
         <p>skill-hall looked in {M.countOf(folders.length, "folder")} and found no SKILL.md. Add the folder where your skills
-          live to the configuration, then run the scan again.</p>
+          live; the scan then runs again.</p>
         <ul aria-label="Where the scan looked" className="space-y-1">
           {folders.map((f: Any) => <li key={f.path}><code className="sh-code">{f.path}</code> <span className="text-muted-foreground">{f.what}</span></li>)}
           <li data-config="line"><code className="sh-code">{config.path}</code> <span className="text-muted-foreground">{config.what}</span></li>
         </ul>
-        <p>Add to <code className="sh-code">{config.path}</code>, with your own folder:</p>
+        <AddSource label="Add your skills folder" />
+        <p>Or add to <code className="sh-code">{config.path}</code>, with your own folder:</p>
         <CopyBlock text={M.SOURCE_SNIPPET} label="The lines to add" name="sources" />
       </div>
     </Card>

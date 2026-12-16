@@ -505,8 +505,9 @@ def current_nav(p) -> list[str]:
 
 
 def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bool) -> None:
-    """The Settings view: what the configuration file says, section by section, with no control that writes. The local
-    view carries the file; an export says it was made without it."""
+    """The Settings view: what the configuration file says, section by section; the one control that writes is Add a
+    source, checked here up to its check step (which writes nothing). The local view carries the file; an export says
+    it was made without it."""
     w = Watched(browser, DESKTOP)
     p = w.page
     try:
@@ -518,7 +519,7 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
             r.check("made without the configuration" in text, f"{label}: an export says it has no configuration", text[:200])
             return
         banner = (p.locator('main [role="note"]').first.text_content() or "").strip()
-        r.check(banner.startswith("The page reads only."), f"{label}: the settings banner says the page only reads", banner)
+        r.check(banner.startswith("Add a source writes the file for you."), f"{label}: the settings banner says what the page writes", banner)
         r.check((p.locator('[data-config="path"]').text_content() or "") == "~/.config/skill-hall/config.yaml",
                 f"{label}: the file's path is shown from ~")
         rows = p.locator("[data-source]")
@@ -529,7 +530,20 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
         r.check(missing and flagged == missing, f"{label}: a source not on this machine carries a not found chip",
                 f"{flagged} vs {missing}")
         r.check(p.locator("main form, main input:not([type=search]), main textarea, main select").count() == 0,
-                f"{label}: the settings view holds no field that would write")
+                f"{label}: the settings view holds no field that would write until Add a source is opened")
+        p.locator('main [data-action="add-source"]').click()
+        dialog = p.get_by_role("dialog")
+        dialog.wait_for(state="visible")
+        field = dialog.get_by_label("Skills folder")
+        for typed, said in (("~/no-such-folder", "There is no folder at ~/no-such-folder"),
+                            (next(x["path"] for x in catalog["sources"] if x.get("exists") is not False), "is already a source")):
+            field.fill(typed)
+            field.press("Enter")
+            problem = dialog.locator('[data-check="problem"]')
+            problem.wait_for(state="visible")
+            r.check(said in (problem.text_content() or ""), f"{label}: Add a source's check says what is wrong", problem.text_content() or "")
+        p.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
         change = p.locator("main details", has=p.locator("summary", has_text="Remove source 1")).first
         change.locator("summary").click()
         shown = change.locator("pre").first.text_content() or ""
