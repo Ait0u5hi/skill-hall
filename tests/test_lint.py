@@ -40,6 +40,24 @@ class Lint(unittest.TestCase):
         self.assertNotIn(str(self.h.home), failed[0].read_text(encoding="utf-8"))
         self.assertNotIn(str(self.h.home), done.stdout)
 
+    def test_a_validator_crash_is_kept_as_its_error_without_its_traceback(self):
+        folder = self.h.skill(".claude/skills", "gamma")
+        (folder / "SKILL.md").write_bytes(b"---\nname: gamma\ndescription: x\n---\n\xff\xfe not UTF-8\n")
+        done = self.lint("gamma")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        problems = self.kept("gamma")["problems"]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("the validator crashed: "), problems)
+        self.assertNotIn("Traceback", done.stdout)
+        self.assertNotIn(sys.prefix, json.dumps(problems), "the validator's own files are not named")
+
+    def test_names_that_read_alike_once_made_plain_keep_two_records(self):
+        from skill_hall.lint import _safe
+        self.assertEqual(_safe("alpha"), "alpha")
+        self.assertNotEqual(_safe("ünï"), _safe("_n_"))
+        self.assertNotEqual(_safe("a b"), _safe("a_b"))
+        self.assertRegex(_safe(".."), r"^\.\.-[0-9a-f]{16}$")
+
     def test_named_skills_only_and_an_unknown_name_is_a_usage_error(self):
         self.assertEqual(self.lint("alpha").returncode, 0)
         self.assertEqual([p.name for p in (self.state / "lint").glob("*.json")], ["alpha.json"])

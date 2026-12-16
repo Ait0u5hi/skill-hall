@@ -9,6 +9,7 @@ has as its reference is shown as out of date, never as the skill's current state
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -27,7 +28,12 @@ def lint_dir(state: Path) -> Path:
 
 
 def _safe(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:128] or "_"
+    """The record's file name: the skill's name when it is plain, else the name made plain with a short hash of the
+    real name added, so that two names that read alike once made plain (ünï and _n_) keep two records."""
+    plain = re.sub(r"[^A-Za-z0-9._-]", "_", name)[:128]
+    if plain == name and plain not in ("", ".", ".."):
+        return plain
+    return f"{plain[:111]}-{hashlib.sha256(name.encode('utf-8')).hexdigest()[:16]}"
 
 
 def reference_copy(catalog: dict, skill: dict, home: Path) -> Path | None:
@@ -55,7 +61,8 @@ def lint_catalog(catalog: dict, state: Path, home: Path, command: str, version: 
         folder = reference_copy(catalog, skill, home)
         if folder is None:
             continue
-        problems = [p.replace(str(folder), "<skill folder>") for p in reference_problems(folder, command)]
+        problems = [p.replace(str(folder), "<skill folder>").replace(str(home), "~")
+                    for p in reference_problems(folder, command)]
         record = {"schema": SCHEMA, "generated_at": stamp, "skill": skill["name"],
                   "variant": skill.get("reference_variant"),
                   "validator": {"name": "skills-ref", "version": version},
