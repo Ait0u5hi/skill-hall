@@ -207,5 +207,12 @@ class Matching(unittest.TestCase):
         self.assertNotIn("pairs_file", found[0])
 
 
+class WebDefaultJudgeTest(unittest.TestCase):
+    def test_the_web_view_names_the_evaluators_default_judge(self):
+        model_js = (Path(ev.__file__).parent / "web" / "model.js").read_text(encoding="utf-8")
+        self.assertIn(f'export const DEFAULT_JUDGE_MODEL = "{ev.DEFAULT_JUDGE_MODEL}";', model_js,
+                      "the setup form's calibrated judge must be the model `skill-hall eval` judges with by default")
+
+
 if __name__ == "__main__":
     unittest.main()

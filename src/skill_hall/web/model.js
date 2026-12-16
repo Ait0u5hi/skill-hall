@@ -827,25 +827,30 @@ export function scanText(cell, name) {
   return cell.current ? `${said}${missing}` : `${said}${missing}, for an earlier version: ${run} again`;
 }
 
-// The judge choices of the setup form. "other" (the one chosen first) asks for a model id typed beside it; sonnet, opus
-// and haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes no
-// --judge-model, so the judge runs on Claude Code's default model, which may be the agent's own.
+// The model the evaluator judges with when no --judge-model is given (evaluate.DEFAULT_JUDGE_MODEL).
+export const DEFAULT_JUDGE_MODEL = "claude-opus-5-5";
+
+// The judge choices of the setup form. "calibrated" (the one chosen first) passes no --judge-model, so the judge runs
+// on DEFAULT_JUDGE_MODEL, the model it was calibrated on; "other" asks for a model id typed beside it; sonnet, opus and
+// haiku are Claude Code's model aliases, which the evaluator passes to `claude --model`; "default" passes
+// `--judge-model default`, so the judge runs on Claude Code's default model, which may be the agent's own.
 export const JUDGE_CHOICES = [
-  ["other", "A model other than the agent's (name it)"],
+  ["calibrated", `${DEFAULT_JUDGE_MODEL} (calibrated, recommended)`],
+  ["other", "Another model (name it)"],
   ["sonnet", "sonnet (Claude Code alias)"],
   ["opus", "opus (Claude Code alias)"],
   ["haiku", "haiku (Claude Code alias)"],
-  ["default", "Claude Code's default (no --judge-model)"],
+  ["default", "Claude Code's default model"],
 ];
 export const JUDGE_PLACEHOLDER = "MODEL";
 
-// The --judge-model value a form gives: the typed model id for "other" (MODEL until one is typed, so the command
-// never looks complete when it is not), the alias, or none for "default". A form with no judgePick (older callers)
-// gives its judge as it is.
+// The --judge-model value a form gives: none for "calibrated" (the evaluator's own default), the typed model id for
+// "other" (MODEL until one is typed, so the command never looks complete when it is not), the alias, or "default"
+// for Claude Code's default model. A form with no judgePick (older callers) gives its judge as it is.
 export function judgeOf(form) {
   const f = form || {};
   if (f.judgePick === undefined) return f.judge || "";
-  if (f.judgePick === "default") return "";
+  if (f.judgePick === "calibrated") return "";
   if (f.judgePick === "other") return f.judge || JUDGE_PLACEHOLDER;
   return JUDGE_CHOICES.some(([key]) => key === f.judgePick) ? f.judgePick : "";
 }
@@ -858,8 +863,8 @@ export function setupWarnings(form, known = null) {
   if (!Number.isFinite(k) || k < MIN_K) out.push(`k under ${MIN_K}: the result will not be reportable.`);
   if (form.judgePick === "other" && !form.judge) {
     out.push(`Name the judge model: ${JUDGE_PLACEHOLDER} in the command is a placeholder for a model other than the agent's.`);
-  } else if (!judgeOf(form)) {
-    out.push("No judge model named: give one other than the agent's, so the judge does not grade its own model.");
+  } else if (judgeOf(form) === "default") {
+    out.push("Claude Code's default model may be the agent's own, and the judge was calibrated on another: pick the calibrated judge unless you mean to test this one.");
   }
   if (form.skill && Array.isArray(known) && !known.includes(form.skill)) {
     out.push(`No skill named ${form.skill} in this catalog: check the name, or the spec's own skill list.`);
