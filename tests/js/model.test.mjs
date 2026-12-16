@@ -451,23 +451,26 @@ test("the setup form builds a quoted command and warns about settings that canno
     "skill-hall run-it s.yaml --candidate new/SKILL.md --held-out h.yaml");
   assert.equal(m.shellWord("$(rm -rf ~)"), "'$(rm -rf ~)'");
   const warn = m.setupWarnings({ k: "2", judge: "", container: "", spec: "" });
-  assert.equal(warn.length, 4);
+  assert.equal(warn.length, 3, "no judge named means the calibrated default, which needs no warning");
   assert.deepEqual(m.setupWarnings({ k: "3", judge: "sonnet", container: "img", spec: "s.yaml" }), []);
 });
 
-test("the judge list: another model asks for its name, an alias passes through, the default passes none", () => {
+test("the judge list: the calibrated judge passes none, another model asks for its name, an alias passes through", () => {
   const RUN = ["skill-hall", "eval"];
   const base = { spec: "s.yaml", k: "3", container: "img" };
-  assert.equal(m.JUDGE_CHOICES[0][0], "other", "a model other than the agent's comes first");
+  assert.equal(m.JUDGE_CHOICES[0][0], "calibrated", "the calibrated judge comes first");
+  assert.match(m.JUDGE_CHOICES[0][1], new RegExp(m.DEFAULT_JUDGE_MODEL));
+  assert.equal(m.evalCommand({ ...base, judgePick: "calibrated" }, RUN), "skill-hall eval s.yaml --container img");
+  assert.deepEqual(m.setupWarnings({ ...base, judgePick: "calibrated" }), []);
   assert.equal(m.evalCommand({ ...base, judgePick: "other", judge: "" }, RUN), "skill-hall eval s.yaml --judge-model MODEL --container img");
   assert.equal(m.evalCommand({ ...base, judgePick: "other", judge: "my-model" }, RUN), "skill-hall eval s.yaml --judge-model my-model --container img");
   assert.equal(m.evalCommand({ ...base, judgePick: "opus", judge: "ignored" }, RUN), "skill-hall eval s.yaml --judge-model opus --container img");
-  assert.equal(m.evalCommand({ ...base, judgePick: "default" }, RUN), "skill-hall eval s.yaml --container img");
+  assert.equal(m.evalCommand({ ...base, judgePick: "default" }, RUN), "skill-hall eval s.yaml --judge-model default --container img");
   assert.equal(m.evalCommand({ ...base, judgePick: "nonsense" }, RUN), "skill-hall eval s.yaml --container img");
   assert.match(m.setupWarnings({ ...base, judgePick: "other", judge: "" })[0], /^Name the judge model: MODEL/);
   assert.deepEqual(m.setupWarnings({ ...base, judgePick: "other", judge: "x" }), []);
   assert.deepEqual(m.setupWarnings({ ...base, judgePick: "haiku" }), []);
-  assert.match(m.setupWarnings({ ...base, judgePick: "default" })[0], /^No judge model named/);
+  assert.match(m.setupWarnings({ ...base, judgePick: "default" })[0], /^Claude Code's default model may be the agent's own/);
 });
 
 test("the setup form names a skill the catalog does not hold, and stays quiet for one it does", () => {

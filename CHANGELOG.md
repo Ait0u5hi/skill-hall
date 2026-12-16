@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view's evaluation setup now starts on the calibrated judge (`claude-opus-5-5`, no
+  `--judge-model`), and its "Claude Code's default model" choice passes `--judge-model default`.
+  Before, that choice passed nothing, which since the new default ran the calibrated judge.
 - The web view's Cockpit page is now called Overview (sidebar, tab bar and page title).
 - `skill-hall eval --keep-answers` keeps every arm's answers in a private file beside the records
   (mode 0600, never shown by the web view or sent by the hub), and `eval --rejudge FILE` judges
