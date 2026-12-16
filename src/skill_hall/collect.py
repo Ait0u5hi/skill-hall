@@ -11,9 +11,9 @@ Standard library only.
 
 from __future__ import annotations
 
-import gzip
 import json
 import threading
+import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -202,20 +202,29 @@ class _Handler(BaseHTTPRequestHandler):
         if path != "/v1/logs":
             self._answer(404, {"error": "only /v1/logs is read"})
             return
-        if "json" not in (self.headers.get("Content-Type") or ""):
+        # The media type must be application/json itself: a web page can send text/plain to another site without
+        # asking first, but not this, so a page the user has open cannot write cost events here.
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             self._answer(415, {"error": "send OTLP logs as JSON: OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json"})
             return
         try:
             if (self.headers.get("Content-Encoding") or "").lower() == "gzip":
-                body = gzip.decompress(body)
-                if len(body) > 4 * MAX_BODY:
-                    raise ValueError("too large")
+                body = gunzip(body, 4 * MAX_BODY)
             payload = json.loads(body)
         except (ValueError, OSError, EOFError):
             self._answer(400, {"error": "not OTLP JSON"})
             return
         self.server.accept(payload)
         self._answer(200, {})
+
+
+def gunzip(data: bytes, limit: int) -> bytes:
+    """A gzip body unpacked, but never past limit bytes (ValueError then), so a small body cannot unpack to gigabytes."""
+    unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    out = unpacker.decompress(data, limit + 1)
+    if len(out) > limit or not unpacker.eof:
+        raise ValueError("too large, or not one whole gzip stream")
+    return out
 
 
 def environment(port: int) -> dict[str, str]:
