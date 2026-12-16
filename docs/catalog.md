@@ -105,7 +105,7 @@ rule the page does not state is an assumption, written into that tool's `notes` 
 | Zed | `~/.agents/skills/` | children | not stated | https://zed.dev/docs/ai/skills | 2026-12-02 |
 | OpenCode | `~/.claude/skills/`, then `~/.agents/skills/`, then `~/.config/opencode/skills/` | any depth (read to 12 levels) | the folder registered later wins | https://opencode.ai/docs/skills | 2026-12-02 |
 | Antigravity | `~/.gemini/config/skills/`, then the app's built-in skills in `~/.gemini/antigravity/builtin/skills/` | children | a skill in `~/.gemini/config/skills/` overrides a built-in one | https://antigravity.google/docs/skills and the customization guide the app installs | 2026-12-14 |
-| GitHub Copilot | `~/.copilot/skills/`, then `~/.agents/skills/` | any depth (measured; a folder holding a `SKILL.md` is not searched further) | the first found wins, so `~/.copilot/skills/` (measured) | https://docs.github.com/en/copilot/concepts/agents/about-agent-skills, https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills and `copilot help skills` | 2026-12-15 |
+| GitHub Copilot | `~/.copilot/skills/`, then `~/.agents/skills/`, then the skill folders of each enabled plugin in `~/.copilot/config.json`, then the folders `copilot skill add` put in `skillDirectories` in `~/.copilot/settings.json` | any depth (measured for the personal folders, assumed for the others; a folder holding a `SKILL.md` is not searched further) | the first found wins, in that order (measured) | https://docs.github.com/en/copilot/concepts/agents/about-agent-skills, https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills, https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference and `copilot help skills` | 2026-12-15 (plugin reference: 2026-12-16) |
 
 Claude Code's plugins are found by joining `enabledPlugins` in `~/.claude/settings.json` with the
 install records in `~/.claude/plugins/installed_plugins.json`. A plugin's skills are
@@ -128,9 +128,9 @@ What is not read, so every count for that tool is a floor:
   `~/.gemini/skills/`), and workspace `.agents/skills` folders. The app's built-in skills are
   read from the folder it installs them in; the guide says the app mounts them by name, so one it
   installs but does not mount would still be listed.
-- GitHub Copilot: built-in skills, which are not files on disk; plugin skills
-  (`~/.copilot/installed-plugins/`); folders added with `copilot skill add`, the `skillDirectories`
-  setting or `COPILOT_SKILLS_DIRS`; a `COPILOT_HOME` other than `~/.copilot`; project
+- GitHub Copilot: built-in skills, which are not files on disk; `COPILOT_SKILLS_DIRS`, which is set
+  in Copilot's own environment; a legacy plugin whose root `SKILL.md` is the skill because it has no
+  `skills/` folder; a `COPILOT_HOME` other than `~/.copilot`; project
   `.github/skills`, `.agents/skills` and `.claude/skills` folders; and the extra folders VS Code's
   `chat.agentSkillsLocations` setting adds.
 - kandev is not read: its documentation, read on 2026-12-02, does not describe a user skills folder.

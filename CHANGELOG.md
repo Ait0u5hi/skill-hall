@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- The catalog reads GitHub Copilot's plugin skills and the folders added with `copilot skill add`.
+  Plugins come from `~/.copilot/config.json` (`installedPlugins`; a disabled one is left out), each
+  with its manifest's `skills` path or paths, else `skills/`; added folders come from
+  `skillDirectories` in `~/.copilot/settings.json`. A personal skill wins over a plugin's copy, and a
+  plugin's over an added folder's, as Copilot CLI 1.0.121 loads them. The usage hooks find a skill in
+  those folders too.
 - `skill-hall scan --semgrep-config` names a Semgrep finding by the rule's own id. Semgrep names a
   rule from a local file by that file's folder path with the slashes as dots, so the scan record
   and the page's Scan cell held a path of this machine. Checked with Semgrep 1.189.0.
@@ -25,8 +31,7 @@ change commands or file formats.
   `~/.copilot/skills/` and `~/.agents/skills/`, at any depth, with a copy in `~/.copilot/skills/`
   winning over a same-named one (both measured with Copilot CLI 1.0.121). `skill-hall usage install
   copilot` prints a hook file for `~/.copilot/hooks/` that records the `skill` tool, a typed
-  `/name` for a skill, failed tool calls, and the turn and session ends. Plugin skills and folders
-  added with `copilot skill add` are not read yet.
+  `/name` for a skill, failed tool calls, and the turn and session ends.
 - The web view is the React page: `skill-hall ui` and `skill-hall site` serve it at `index.html`, and
   the earlier page and its files (`app.js` of plain modules, `dom.js`, the views' scripts,
   `style.css`, the icon files and `next.html`) are gone. The page's script and stylesheet are now
