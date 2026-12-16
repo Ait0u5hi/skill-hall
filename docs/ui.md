@@ -122,7 +122,7 @@ session at once.
 - **Wrong passwords.** 5 in a minute, or 30 in an hour, and the page stops checking for a while
   (429), the right password included. Wrong setup codes count too.
 - **What can change.** GET and HEAD for everything else. POST is taken only at `/api/signin`,
-  `/api/signout` and `/api/setup`, and at the two actions below: JSON of at most 4 KiB, from the
+  `/api/signout` and `/api/setup`, and at the actions below: JSON of at most 4 KiB, from the
   page's own origin (an `Origin` other than the address asked for, or a `Sec-Fetch-Site` other
   than `same-origin`, is refused), the way agent-workroom takes its changes.
 
@@ -162,7 +162,7 @@ sign-in, as any stop does.
 
 ## Actions
 
-Two jobs can be started from the page, and two quick changes made, by anything that may read
+Two jobs can be started from the page, and four quick changes made, by anything that may read
 it: your own browser on this machine, or one signed in with the page password. A browser that
 is not signed in gets 401 and nothing happens. A job answers 202 with the new job; a quick
 change answers 200 with what was done. The page asks once more before a quick change.
@@ -173,6 +173,8 @@ change answers 200 with what was done. The page asks once more before a quick ch
 | `POST /api/evals` with `{"spec": "~/specs/x.eval.yaml", "skill": "x", "k": 3, "model": "...", "judge_model": "...", "arms": ["with", "without"]}` | Runs `skill-hall eval` on that spec; only `spec` is needed |
 | `POST /api/machines/revoke` with `{"name": "laptop"}` | On a hub, revokes that machine's key, as `skill-hall hub keys revoke laptop` does; its next push is refused. Settings, Page access lists the machines with Revoke. 404 when the view is not a hub or no such machine has a key |
 | `POST /api/improve/apply` with `{"proposal": "<skill>/<time>"}` | Copies a kept proposal's candidate over the one copy of the skill that is still the version it was made from, as `skill-hall improve apply` does: only when an eval record accepts exactly that candidate against exactly that version (else 409, with the reason). A plugin's, a built-in or a synced copy is never written. Two such copies: 409, apply from a terminal. Then a rescan starts, and its job is in the answer |
+| `POST /api/sources/check` with `{"path": "~/skills"}` | Reads the folder and writes nothing: `{"check": {...}}` with the path as it would be written, the skills found laid out flat (`<name>/SKILL.md`) and by tiers (`<tier>/<name>/SKILL.md`), the layout with more of them, a few names, and whether it is in a git repository; or `{"problem": "..."}` when it cannot be added |
+| `POST /api/sources/add` with `{"path": "~/skills", "layout": "tiers"}` | Adds the folder to the configuration's `sources:` list, as `skill-hall source add` does; `layout` is optional (the check's choice). The folder must be a directory inside your home folder, after links are followed, not the home folder itself, not one skill, and not listed already (else 422, with the reason). The rest of the file is kept line for line, and the result is read back before it replaces the file. Then a rescan starts, and its job is in the answer. Settings, Sources, the Sources page and the first-run card carry the **Add a source** button that does this |
 | `GET /api/jobs` | The last 20 jobs, newest first: `id`, `kind`, `state` (`queued`, `running`, `done`, `failed`), `started`, `ended`, `summary`, and `spec` and `skill` for an eval |
 | `GET /api/jobs/<id>` | One job, with the last 40 lines of an eval's output in `log_tail` |
 

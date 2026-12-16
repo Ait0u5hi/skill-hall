@@ -131,6 +131,7 @@ see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 |---|---|
 | `skill-hall catalog` | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | The catalog as a local web page, or as static files |
+| `skill-hall source` | Check a skills folder, or add it to the configuration as a source (the page's Add a source does the same) |
 | `skill-hall usage` | Records which skill ran and how its turn went, for six agent tools; never prompt text |
 | `skill-hall scorecard` | One row per skill with usage, reach, time, failures, cost per run, the latest verdict, lint and scan |
 | `skill-hall eval` | With/without/placebo test judged blind in both orders: helps, hurts or no detectable effect |
