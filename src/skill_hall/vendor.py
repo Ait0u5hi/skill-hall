@@ -64,8 +64,22 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # a redirect is an error here: it would take the request somewhere this module did not choose
 
 
+DOWNLOAD_REDIRECTS = 3
+
+
 def http_fetch(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
-    """GET over HTTPS; the status and at most MAX_BODY bytes. No redirect is followed."""
+    """GET over HTTPS; the status and at most MAX_BODY bytes. A request that carries headers of its own (a key) follows
+    no redirect; one with none (a signed download link) follows up to DOWNLOAD_REDIRECTS, each to https only, still
+    with no key."""
+    for _ in range(DOWNLOAD_REDIRECTS + 1):
+        status, body, location = _get(url, headers)
+        if status not in (301, 302, 303, 307, 308) or headers or not location:
+            return status, body
+        url = urllib.parse.urljoin(url, location)
+    return status, body
+
+
+def _get(url: str, headers: Mapping[str, str]) -> tuple[int, bytes, str | None]:
     if urllib.parse.urlsplit(url).scheme != "https":
         raise VendorError(f"refusing a link that is not https: {urllib.parse.urlsplit(url).netloc or url[:40]}")
     req = urllib.request.Request(url, headers={"User-Agent": f"skill-hall/{__version__}", **headers}, method="GET")
@@ -75,9 +89,9 @@ def http_fetch(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
             body = resp.read(MAX_BODY + 1)
             if len(body) > MAX_BODY:
                 raise VendorError(f"an answer from {urllib.parse.urlsplit(url).netloc} is larger than {MAX_BODY} bytes")
-            return resp.status, body
+            return resp.status, body, None
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(4096) if exc.fp else b""
+        return exc.code, exc.read(4096) if exc.fp else b"", exc.headers.get("Location") if exc.headers else None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
         raise VendorError(f"cannot reach {urllib.parse.urlsplit(url).netloc}: {reason}") from None

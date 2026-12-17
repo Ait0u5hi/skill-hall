@@ -20,7 +20,7 @@ cd skills-market && git add -A && git commit -m "Publish skills" && git push
 | `.claude-plugin/marketplace.json` | the marketplace, as Claude Code reads it |
 | `.github/plugin/marketplace.json` | the same file where Copilot looks first |
 | `plugins/NAME-TIER/.claude-plugin/plugin.json` | one plugin per tier that holds a skill |
-| `plugins/NAME-TIER/skills/SKILL/` | each skill's files, without its `evals/` folder |
+| `plugins/NAME-TIER/skills/SKILL/` | each skill's plain files, without its `evals/` folder, links, hidden files or folders (`.env`, `.git`), `__pycache__`, `node_modules`, `.venv` or `.pyc` files |
 | `settings/claude-code-managed.json` | `extraKnownMarketplaces` and `enabledPlugins` for Claude Code managed settings |
 | `settings/copilot.json` | the same two keys for Copilot organization or MDM settings |
 | `PUBLISHED.md` | which availability to give each plugin, and every skill with a hash of its files |

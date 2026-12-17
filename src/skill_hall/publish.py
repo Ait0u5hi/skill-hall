@@ -48,6 +48,9 @@ RESERVED = {"claude-code-marketplace", "claude-code-plugins", "claude-plugins-of
             "anthropic-plugin-directory", "claude-plugin-directory", "inline", "builtin", "skills-dir", "synced",
             "claude-plugin-test"}
 SKIPPED_FOLDERS = {"evals"}  # never shipped: the evals that judge a skill stay in the library
+# Never shipped anywhere in a skill, as `skill-hall serve` serves: hidden files and folders (.env, .git, editor
+# state), build and package caches, compiled Python. A marketplace repo is read by everyone the admin gives it to.
+SKIPPED_ANYWHERE = {"__pycache__", "node_modules", ".venv"}
 OWNED = (".claude-plugin/marketplace.json", ".github/plugin/marketplace.json", "settings/claude-code-managed.json",
          "settings/copilot.json", "PUBLISHED.md", "publish.json")
 
@@ -91,14 +94,18 @@ class Published:
 
 
 def _skill_files(folder: Path) -> list[Path]:
+    """The plain files to ship: no link, nothing hidden, no cache folder or compiled Python, not the evals folder."""
     files = []
     for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
         here = Path(dirpath)
         if here == folder:
             dirnames[:] = [d for d in dirnames if d not in SKIPPED_FOLDERS]
-        dirnames[:] = sorted(d for d in dirnames if not (here / d).is_symlink())
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in SKIPPED_ANYWHERE
+                             and not (here / d).is_symlink())
         for name in sorted(filenames):
             path = here / name
+            if name.startswith(".") or name.endswith(".pyc"):
+                continue
             if not path.is_symlink() and path.is_file():
                 files.append(path)
     return files
@@ -146,9 +153,13 @@ def _check_out(out: Path) -> bool:
     """Whether OUT holds an earlier publish (so plugins/ is ours to replace). Raises when plugins/ is someone else's."""
     if out.exists() and not out.is_dir():
         raise PublishUsageError(f"--out {out} is a file, not a folder")
+    # A link anywhere on an owned path (the file, or a folder such as .claude-plugin/ or settings/) would send the
+    # write somewhere else.
     for rel in OWNED + ("plugins",):
-        if (out / rel).is_symlink():
-            raise PublishError(f"{out / rel} is a symlink; publishing writes only real files")
+        parts = Path(rel).parts
+        for n in range(1, len(parts) + 1):
+            if (out.joinpath(*parts[:n])).is_symlink():
+                raise PublishError(f"{out.joinpath(*parts[:n])} is a symlink; publishing writes only real files")
     record = out / "publish.json"
     ours = False
     if record.is_file():

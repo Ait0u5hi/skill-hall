@@ -91,6 +91,29 @@ class Publish(unittest.TestCase):
         managed = self.read("settings/copilot.json")
         self.assertEqual(managed["extraKnownMarketplaces"]["acme-skills"]["source"]["repo"], "OWNER/REPO")
 
+    def test_hidden_files_and_caches_are_not_shipped(self):
+        core = self.lib / "skills" / "core" / "fixture-core"
+        (core / ".env").write_text("SETTING=stays-in-the-library\n")
+        (core / ".git").mkdir()
+        (core / ".git" / "config").write_text("[core]\n")
+        for rel in ("__pycache__/x.pyc", "node_modules/m/index.js", "scripts/run.pyc", "scripts/.secret"):
+            (core / rel).parent.mkdir(parents=True, exist_ok=True)
+            (core / rel).write_text("x\n")
+        (core / "scripts" / "run.py").write_text("print(1)\n")
+        self.publish()
+        shipped = self.out / "plugins" / "acme-skills-core" / "skills" / "fixture-core"
+        found = sorted(p.relative_to(shipped).as_posix() for p in shipped.rglob("*") if p.is_file())
+        self.assertEqual(found, ["SKILL.md", "scripts/run.py"])
+
+    def test_a_linked_folder_on_an_owned_path_is_refused(self):
+        elsewhere = self.h.root / "elsewhere"
+        elsewhere.mkdir()
+        self.out.mkdir()
+        (self.out / ".claude-plugin").symlink_to(elsewhere)
+        done = self.publish(code=1)
+        self.assertIn("symlink", done.stderr)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
     def test_a_plugins_folder_that_is_not_ours_is_left_alone(self):
         (self.out / "plugins" / "theirs").mkdir(parents=True)
         done = self.publish(code=1)

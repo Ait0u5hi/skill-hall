@@ -175,6 +175,32 @@ class Http(unittest.TestCase):
         self.assertEqual(self.post(server, b"{not json", self.reader)[0], 400)
         self.assertEqual(self.post(server, None, self.reader, method="GET")[0], 405)
 
+    def test_deep_nesting_and_bad_batches_get_an_answer(self):
+        server = self.start()
+        status, body = self.post(server, b"[" * 100_000, self.reader)
+        self.assertEqual((status, body["error"]["code"]), (400, -32700), "nested past the parser: a parse error")
+        self.assertEqual(self.post(server, [], self.reader)[0], 400, "an empty batch is not a request")
+        self.assertEqual(self.post(server, [rpc("ping", rid=n) for n in range(101)], self.reader)[0], 400,
+                         "every message of a batch gets an answer or the batch is refused, never cut short")
+        status, body = self.post(server, [rpc("ping", rid=n) for n in range(100)], self.reader)
+        self.assertEqual((status, len(body)), (200, 100))
+
+    def test_a_failed_request_names_no_client(self):
+        import contextlib
+        import io
+        server = SkillServer(self.snap, self.keys, self.state, "127.0.0.1", 0)
+        self.addCleanup(server.server_close)
+        for exc in (ssl.SSLError("bad handshake"), ConnectionResetError(), KeyError("x")):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    raise exc
+                except Exception:
+                    server.handle_error(None, ("client.invalid", 4242))
+            self.assertNotIn("client.invalid", err.getvalue())
+            self.assertEqual(err.getvalue(), "" if isinstance(exc, OSError) else
+                             "skill-hall serve: a request failed (KeyError)\n")
+
     def test_a_skill_md_read_is_recorded_under_the_keys_machine(self):
         server = self.start()
         status, body = self.post(server, rpc("resources/read", {"uri": "skill://alpha/SKILL.md"}), self.reader)

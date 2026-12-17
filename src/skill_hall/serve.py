@@ -33,6 +33,7 @@ import json
 import os
 import re
 import ssl
+import sys
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -53,6 +54,7 @@ LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")  # answered after `initializ
 DEFAULT_PORT = 8790
 PATH = "/mcp"
 BODY_LIMIT = 256 * 1024  # bytes in one request
+BATCH_LIMIT = 100  # messages in one JSON-RPC batch
 MAX_FILES = 512  # per skill, the extension's own limit
 MAX_SKILL_BYTES = 16 * 1024 * 1024  # per skill, the extension's own limit
 MAX_FILE_BYTES = 1024 * 1024
@@ -292,6 +294,14 @@ class SkillServer(ThreadingHTTPServer):
         self.tls = tls is not None
         self.lock = threading.Lock()
 
+    def handle_error(self, request, client_address) -> None:
+        """A request that fails (a TLS handshake never finished, a client that hung up) is dropped quietly: the base
+        class would print a traceback naming the client's address, and nothing of a request is kept. A failure of
+        this server's own (not a network error) is still named, by its kind only."""
+        exc = sys.exc_info()[1]
+        if exc is not None and not isinstance(exc, OSError):  # ssl.SSLError and socket timeouts are OSErrors
+            print(f"skill-hall serve: a request failed ({type(exc).__name__})", file=sys.stderr)
+
     def url(self) -> str:
         host, port = self.server_address[:2]
         return f"{'https' if self.tls else 'http'}://{host}:{port}{PATH}"
@@ -362,8 +372,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             msg = json.loads(self.rfile.read(length))
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: JSON nested deeper than the parser goes
             self._reply(400, _err(None, -32700, "Parse error"))
+            return
+        if isinstance(msg, list) and not 0 < len(msg) <= BATCH_LIMIT:
+            self._reply(400, _err(None, -32600, f"Invalid request: a batch holds 1 to {BATCH_LIMIT} messages"))
             return
         skills = self.server.snap.skills
 
@@ -371,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.loaded(skill, machine, meta)
 
         batch = msg if isinstance(msg, list) else [msg]
-        replies = [r for r in (answer(m, skills, on_load) for m in batch[:100]) if r is not None]
+        replies = [r for r in (answer(m, skills, on_load) for m in batch) if r is not None]
         if not replies:
             self._reply(202)
             return
