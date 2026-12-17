@@ -137,3 +137,20 @@ export const applyProposal = (proposal: string) =>
     { proposal });
 
 export const finished = (job: Job) => job.state === "done" || job.state === "failed";
+
+// Add a source (sources.py): a check reads the folder and writes nothing; an add writes it into the configuration and
+// starts a rescan, whose job the answer names.
+export interface SourceCheck {
+  path: string;
+  flat: number;
+  tiers: number;
+  layout: "flat" | "tiers";
+  sample: string[];
+  git: boolean;
+  partial: boolean;
+  overlaps: string[];
+}
+/** The check, or the reason the folder cannot be added (an answer, not a failure). */
+export const checkSource = (path: string) => postJSON<{ check?: SourceCheck; problem?: string }>("api/sources/check", { path });
+export const addSource = (path: string, layout?: string) =>
+  postJSON<{ added: SourceCheck; job: Job | null; note?: string }>("api/sources/add", layout ? { path, layout } : { path });

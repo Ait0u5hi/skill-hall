@@ -5,6 +5,7 @@ import { FolderTree, Terminal } from "lucide-react";
 import { DataTable, type Column } from "@/components/workbench/data-table";
 import { StatCard } from "@/components/workbench/stat-card";
 import { cn } from "@/lib/utils";
+import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/frame";
 import { type Any, Card, Chip, CopyBlock, Facts, Finding, Link, M, Note, useApp } from "../app/core";
 import { ROLE_WORDS } from "./skill";
@@ -95,11 +96,11 @@ export function SourcesView() {
   ];
   const s = ctx.bundle.settings;
   return (
-    <Page title="Sources" crumbs={["skill-hall", "sources"]} actions={<ToolPicker />}
+    <Page title="Sources" crumbs={["skill-hall", "sources"]} actions={<><AddSource variant="outline" /><ToolPicker /></>}
       lede={list.length ? "The skills folders named in the configuration, in order of precedence: the first one holds the reference copy." : "The configuration names no source; only the agent tools' folders were read."}>
       <Note>Configuration: <code className="sh-code">{ctx.idx.catalog.config.path}</code>{ctx.idx.catalog.config.found ? "" : " (not found)"}</Note>
       {list.length > 0 ? <DataTable name="sources" title="Sources" rows={rows} columns={columns} filterOn={["path", "layout"]} /> : (
-        <div className="sh-card p-10 text-center"><FolderTree className="mx-auto size-6 text-muted-foreground" aria-hidden /><p className="mt-2 font-display font-bold">No source configured</p></div>
+        <div className="sh-card p-10 text-center"><FolderTree className="mx-auto size-6 text-muted-foreground" aria-hidden /><p className="mt-2 font-display font-bold">No source configured</p><div className="mt-4"><AddSource /></div></div>
       )}
       {s && (
         <Card title="What the file says" id="file-says" actions={<Link to={{ view: "settings", section: "sources" }} className="text-sm font-medium text-primary hover:underline">Settings: Sources</Link>}>

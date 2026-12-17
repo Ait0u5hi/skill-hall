@@ -1,6 +1,7 @@
 // Settings: what the configuration file says, a section at a time (sections on the left, rows on the right). Every
-// change to the file is shown as the lines or the `skill-hall config` command to make it, with Copy; the page never
-// writes the file. The one change made from here is revoking a hub machine's key, after a confirm.
+// change to the file is shown as the lines or the `skill-hall config` command to make it, with Copy. The page writes
+// the file in one place: Add a source (app/add-source.tsx), after a check of the folder. The other change made from
+// here is revoking a hub machine's key, after a confirm.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { FileCog } from "lucide-react";
@@ -8,6 +9,7 @@ import { useConfirm } from "@/components/workbench/confirm";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { listMachines, type Machine, revokeMachine } from "../api";
+import { AddSource } from "../app/add-source";
 import { Page } from "../app/frame";
 import { type Any, Card, Chip, CopyBlock, Facts, hashHref, M, Note, useApp } from "../app/core";
 
@@ -48,7 +50,10 @@ function Sources({ s }: { s: Any }) {
   const found = ctx.idx.catalog.sources;
   return (
     <>
-      <Note>The skills folders you maintain, in order of precedence: where two hold a skill of the same name, the copy in the earlier one is the reference.</Note>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Note>The skills folders you maintain, in order of precedence: where two hold a skill of the same name, the copy in the earlier one is the reference.</Note>
+        <AddSource />
+      </div>
       {s.sources.length === 0 ? <Note><span data-state="no-sources">The file lists no source; only the agent tools' folders are read.</span></Note> : (
         <ol aria-label="Sources" className="space-y-2">
           {s.sources.map((entry: Any, i: number) => {
@@ -65,7 +70,7 @@ function Sources({ s }: { s: Any }) {
         </ol>
       )}
       <Block title="In the file" text={M.sourcesYaml(s.sources)} />
-      <Block title="Add a source" text={M.sourcesYaml([...s.sources, { path: "~/your/skills", layout: "flat" }])} help="Replace the last line with your folder; layout: tiers for <tier>/<name>/SKILL.md." />
+      <Block title="Or add one in the file" text={M.sourcesYaml([...s.sources, { path: "~/your/skills", layout: "flat" }])} help="Replace the last line with your folder; layout: tiers for <tier>/<name>/SKILL.md." />
     </>
   );
 }
@@ -228,7 +233,7 @@ export function SettingsView() {
   return (
     <Page tabTitle={`Settings: ${label}`} title="Settings" crumbs={["skill-hall", "settings", label.toLowerCase()]}
       lede={<>Configuration file: <code className="sh-code" data-config="path">{s.path}</code>{s.found ? "" : " (no file yet: every key is optional)"}</>}>
-      <p role="note" className="flex items-center gap-2 rounded-xl bg-info-bg px-4 py-3 text-sm text-info"><FileCog className="size-4 shrink-0" aria-hidden />The page reads only. Each change shows the line to put in the file; Skill Hall picks it up on the next scan.</p>
+      <p role="note" className="flex items-center gap-2 rounded-xl bg-info-bg px-4 py-3 text-sm text-info"><FileCog className="size-4 shrink-0" aria-hidden />Add a source writes the file for you. Every other change shows the line to put in the file; Skill Hall picks it up on the next scan.</p>
       <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="flex flex-wrap gap-1 lg:flex-col">
           {M.SETTINGS_SECTIONS.map(([key, text]: [string, string]) => (
