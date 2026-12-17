@@ -23,7 +23,9 @@ adapter states what it records and what it cannot:
   folders (built-in commands such as /model are not skills and are not counted). postToolUseFailure counts a failed
   call; agentStop ends the turn; sessionEnd ends the session, with its reason. Hook inputs measured from Copilot CLI
   1.0.117 to 1.0.121 (~/.copilot/session-state/*/events.jsonl and a capture hook). Copilot has no turn id in its
-  hook input, so a skill is started once per session until its turn ends.
+  hook input, so a skill is started once per session until its turn ends. A skill loaded from an MCP server (`skill-hall
+  serve`) is recorded as <server>:<name>, measured with 1.0.128; while one is active, Copilot asks the person before
+  each hook runs and cannot ask for sessionEnd, so a session that used one records no end.
 
 As in usage.py, each event is built from a few allowed values: prompt text, command lines, file paths and session ids
 are read to find the skill and never written (session and project are keyed hashes).
@@ -304,6 +306,23 @@ def _copilot_args(value: Any) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+_SKILL_URI = re.compile(r"^skill://([^/]+)/SKILL\.md$")
+
+
+def _copilot_skill(args: dict) -> str | None:
+    """The skill a call of Copilot's skill tool loaded. A skill from an MCP server (the Skills extension) is named
+    <server>:<name>, as Claude Code names one, so the scorecard pairs it with the server's own record of the load. The
+    tool takes it two ways (measured with Copilot CLI 1.0.128): {"skill": "mcp:<server>:<name>"} or {"server": ...,
+    "uri": "skill://<name>/SKILL.md"}."""
+    server, uri = args.get("server"), args.get("uri")
+    if isinstance(server, str) and isinstance(uri, str) and (match := _SKILL_URI.match(uri)):
+        return _name(f"{server}:{match.group(1)}")
+    skill = args.get("skill")
+    if isinstance(skill, str) and skill.startswith("mcp:") and skill.count(":") >= 2:
+        return _name(skill[len("mcp:"):])
+    return _name(skill)
+
+
 def handle_copilot(data: Mapping[str, Any], state: Path, home: Path, now_s: float) -> None:
     """Copilot's camelCase hook inputs (sessionId, toolName, toolArgs). A camelCase input does not name its event, so
     the event is told by the keys each one carries (measured): postToolUseFailure has error and no toolResult,
@@ -319,9 +338,10 @@ def handle_copilot(data: Mapping[str, Any], state: Path, home: Path, now_s: floa
         if data.get("toolName") != "skill":
             return
         args = _copilot_args(data.get("toolArgs"))
-        name = _name(args.get("skill")) if args else None
+        name = _copilot_skill(args) if args else None
         if name is not None:
-            path = find_skill_md(skill_folders("copilot", home, cwd), name.split(":", 1)[-1])
+            served = "uri" in args or str(args.get("skill")).startswith("mcp:")  # its SKILL.md is not on this machine
+            path = None if served else find_skill_md(skill_folders("copilot", home, cwd), name.split(":", 1)[-1])
             _start("copilot", state, key, skill=name, invoked_by="model", session=session, cwd=cwd, prompt=None,
                    skill_md=path, now_s=now_s, once=True)
     elif "prompt" in data and "source" not in data and "transformedPrompt" not in data:  # userPromptSubmitted

@@ -311,6 +311,7 @@ class ServedTwins(unittest.TestCase):
     def test_far_apart_or_unpaired_events_all_count(self):
         from skill_hall.scorecard import without_served_twins
         later = {**self.HOOK, "ts": "2026-12-17T04:58:28Z"}
+        self.assertEqual(len(without_served_twins([self.SERVED, {**self.HOOK, "skill": "mcp:hub:alpha"}])), 1)
         self.assertEqual(len(without_served_twins([self.SERVED, later])), 2)
         self.assertEqual(len(without_served_twins([self.SERVED, self.HOOK, {**self.HOOK, "session": "1" * 16}])), 2)
         self.assertEqual(len(without_served_twins([self.SERVED, {**self.HOOK, "skill": "hub:beta"}])), 2)
