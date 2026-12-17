@@ -214,12 +214,20 @@ def publish(library: Path, out: Path, name: str, owner: str, repo: str | None = 
             _write(pdir / ".claude-plugin" / "plugin.json", _json(manifest))
             for skill, folder in skills:
                 files = _skill_files(folder)
-                for path in files:
-                    target = pdir / "skills" / skill / path.relative_to(folder)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(path, target)
+                at = folder
+                try:
+                    for at in files:
+                        target = pdir / "skills" / skill / at.relative_to(folder)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(at, target)
+                    at = folder
+                    digest = _digest(folder, files)
+                except OSError as exc:  # a file this user cannot read, or one removed while publishing
+                    where = at.relative_to(folder).as_posix() if at != folder else "its files"
+                    raise PublishError(f"{skill}: cannot read {where} ({exc.strerror or exc.__class__.__name__}); "
+                                       "fix its permissions and publish again. Nothing was published.") from None
                 record_skills.append({"name": skill, "tier": tier, "plugin": plugin, "files": len(files),
-                                      "sha256": _digest(folder, files),
+                                      "sha256": digest,
                                       "description": _description(folder / "SKILL.md")[:200]})
             result.plugins[plugin] = [s for s, _ in skills]
             entries.append({"name": plugin, "source": f"./plugins/{plugin}", "description": manifest["description"],

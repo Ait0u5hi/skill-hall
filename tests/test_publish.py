@@ -8,6 +8,7 @@ and also .claude-plugin/; a legacy manifest at .claude-plugin/plugin.json; skill
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import unittest
@@ -104,6 +105,18 @@ class Publish(unittest.TestCase):
         shipped = self.out / "plugins" / "acme-skills-core" / "skills" / "fixture-core"
         found = sorted(p.relative_to(shipped).as_posix() for p in shipped.rglob("*") if p.is_file())
         self.assertEqual(found, ["SKILL.md", "scripts/run.py"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_a_file_that_cannot_be_read_is_named_and_nothing_is_published(self):
+        script = self.lib / "skills" / "core" / "fixture-core" / "scripts" / "run.py"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text("print(1)\n")
+        script.chmod(0)
+        self.addCleanup(script.chmod, 0o644)
+        done = self.publish(code=1)
+        self.assertIn("fixture-core: cannot read scripts/run.py", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertFalse((self.out / "plugins").exists())
 
     def test_a_linked_folder_on_an_owned_path_is_refused(self):
         elsewhere = self.h.root / "elsewhere"
