@@ -353,6 +353,19 @@ class ImproveTests(unittest.TestCase):
         self.assertEqual([p["name"] for p in view["proposers"]], ["file", "skillopt", "command"])
         self.assertIn("proposer name", view["proposers_error"])
 
+    def test_a_proposers_file_python_cannot_read_is_said_too(self):
+        # Each of these once raised out of improve_view, and so out of `skill-hall ui` building its page.
+        config = self.tmp / "config" / "skill-hall" / "config.yaml"
+        config.parent.mkdir(parents=True)
+        for text in (b"proposers: [my-loop]\n", b"proposers:\n  my-loop: {command: \"echo 'x\"}\n",
+                     b"proposers: {}\nwhen: 2026-13-45\n", b"proposers: " + b"[" * 5000 + b"\n",
+                     b"proposers:\n  my-loop: {command: [\xff]}\n"):
+            with self.subTest(text=text[:40]):
+                (config.parent / "proposers.yaml").write_bytes(text)
+                view = improve.improve_view(self.state / "skill-hall", config)
+                self.assertEqual([p["name"] for p in view["proposers"]], ["file", "skillopt", "command"])
+                self.assertIn("proposers.yaml", view["proposers_error"])
+
     def test_each_proposal_takes_the_decision_of_the_eval_of_exactly_its_candidate(self):
         cand = self.make_candidate()
         (proposal,) = self.view()["proposals"]

@@ -250,7 +250,7 @@ def front_matter(skill_md: Path) -> dict | None:
         return None
     try:
         data = yaml.safe_load(match.group(1))
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, RecursionError):  # ValueError: an impossible date; RecursionError: too deep
         return None
     return data if isinstance(data, dict) else None
 

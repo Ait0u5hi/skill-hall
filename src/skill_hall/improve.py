@@ -104,18 +104,27 @@ def load_proposers(path: Path) -> dict[str, list[str]]:
         return {}
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ImproveError(f"cannot read {path.name}: {exc}") from exc
+    except (ValueError, RecursionError) as exc:  # YAML Python cannot build: an impossible date, nesting too deep
+        raise ImproveError(f"cannot read {path.name}: {exc.__class__.__name__}") from exc
     if not isinstance(data, dict) or set(data) - {"proposers"}:
         raise ImproveError(f"{path.name} holds one key, proposers")
+    given = data.get("proposers") or {}
+    if not isinstance(given, dict):
+        raise ImproveError(f"{path.name}: proposers is a mapping of names to commands")
     found = {}
-    for name, entry in (data.get("proposers") or {}).items():
+    for name, entry in given.items():
         if not isinstance(name, str) or not _NAME.fullmatch(name) or name in BUILTIN:
             raise ImproveError(f"{path.name}: proposer name {name!r} must be lowercase letters, digits and hyphens, "
                                f"and not one of {', '.join(BUILTIN)}")
         argv = entry.get("command") if isinstance(entry, dict) else None
         if isinstance(argv, str):
-            argv = shlex.split(argv)
+            try:
+                argv = shlex.split(argv)
+            except ValueError as exc:  # an unclosed quote
+                raise ImproveError(f"{path.name}: proposer {name}'s command does not split into words: {exc}") \
+                    from None
         if not (isinstance(argv, list) and argv and all(isinstance(a, str) and a for a in argv)) \
                 or set(entry) - {"command"}:
             raise ImproveError(f"{path.name}: proposer {name} needs command: a list of arguments, and nothing else")

@@ -190,7 +190,7 @@ def _front_name(text: str) -> str | None:
         return None
     try:
         front = yaml.safe_load(match.group(1))
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, RecursionError):  # ValueError: an impossible date; RecursionError: too deep
         return None
     name = front.get("name") if isinstance(front, dict) else None
     return name if isinstance(name, str) and name else None
@@ -206,7 +206,7 @@ def load_spec(path: Path, skill: str | None) -> Spec:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as exc:
         raise EvalError(f"cannot read the spec {path.name}: {getattr(exc, 'strerror', None) or exc}") from None
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, RecursionError):  # ValueError: an impossible date; RecursionError: too deep
         raise EvalError(f"the spec {path.name} is not valid YAML") from None
     if not isinstance(data, dict) or not isinstance(data.get("skills"), list) or not data["skills"]:
         raise EvalError(f"the spec {path.name} has no `skills:` list; see caliper's spec reference")

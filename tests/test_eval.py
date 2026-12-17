@@ -985,5 +985,17 @@ class Pieces(unittest.TestCase):
         self.assertEqual(ev.pair_outcome(judge, "q", None, None), "tie")
 
 
+class SpecReadTests(unittest.TestCase):
+    def test_a_spec_python_cannot_build_is_an_eval_error(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "x.eval.yaml"
+            for text in ("skills: [a]\ntasks: [b]\nwhen: 2026-13-45\n", "skills: " + "[" * 5000 + "\n"):
+                with self.subTest(text=text[:20]):
+                    spec.write_text(text, encoding="utf-8")
+                    with self.assertRaises(ev.EvalError):
+                        ev.load_spec(spec, None)
+
+
 if __name__ == "__main__":
     unittest.main()

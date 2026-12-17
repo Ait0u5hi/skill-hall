@@ -174,6 +174,17 @@ class LayoutTests(Library):
         self.assertIn("NOTE EMPTY", result.stdout)
 
 
+class FrontMatterTests(unittest.TestCase):
+    def test_front_matter_python_cannot_build_is_none(self):
+        # An impossible date or nesting deeper than the parser goes raised out of `skill-hall publish`.
+        with tempfile.TemporaryDirectory() as tmp:
+            md = Path(tmp) / "SKILL.md"
+            for front in ("name: x\ncreated: 2026-13-45", "name: " + "[" * 5000):
+                with self.subTest(front=front[:20]):
+                    md.write_text(f"---\n{front}\n---\nbody\n", encoding="utf-8")
+                    self.assertIsNone(library.front_matter(md))
+
+
 class ReferenceTests(Library):
     """The spec's reference validator, run as a program."""
 
