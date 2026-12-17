@@ -103,6 +103,20 @@ class Scorecard(unittest.TestCase):
         self.assertIn("$0.60", md)
         self.assertIn("alpha", self.done.stdout)
 
+    def test_a_cost_json_cannot_hold_is_not_added(self):
+        # An older collector wrote NaN and Infinity, which Python reads back but JSON has not: summed, they made the
+        # scorecard (and the page's data) a file a strict reader refuses.
+        self.write("usage", [use("alpha", 1)])
+        self.write("cost", [cost("alpha", 1, 0.30), cost("alpha", 1, float("nan")), cost("alpha", 1, float("inf")),
+                            cost("alpha", 1, -2.0)])
+        card = self.card()
+        self.assertAlmostEqual(self.row(card, "alpha")["cost"]["cost_usd"], 0.3)
+
+        def refuse(name: str):
+            raise ValueError(f"{name} is not JSON")
+
+        json.loads((self.h.out / "scorecard.json").read_text(encoding="utf-8"), parse_constant=refuse)
+
     def test_use_events_are_counted_per_agent_tool(self):
         other = {**use("alpha", 1), "tool": "not-a-tool"}
         self.write("usage", [use("alpha", 1), use("beta", 2), use("alpha", 40), other])

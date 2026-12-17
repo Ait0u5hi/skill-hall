@@ -112,7 +112,7 @@ def _add_cost(acc: dict, event: dict) -> None:
         return
     acc["requests"] += 1
     cost = event.get("cost_usd")
-    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0:
         acc["cost_usd"] = (acc["cost_usd"] or 0.0) + cost
     for key, out in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
                      ("cache_read_tokens", "cache_read_tokens"), ("cache_creation_tokens", "cache_creation_tokens"),
