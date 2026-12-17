@@ -10,7 +10,9 @@ import { logAction } from "./log";
 export type QuickThread = { id: string; title: string; agent: string; messages: ChatMessage[] };
 
 /** A question on the side without leaving the page: a floating panel with one tab per quick chat, separate from
- *  tasks. Cmd/Ctrl J or the button toggles it; Esc tucks it away. Opening, tabs, new chats and sends are logged. */
+ *  tasks. Cmd/Ctrl J or the button toggles it; Esc tucks it away. Opening, tabs, new chats and sends are logged.
+ *  While mounted it sets `--wb-fab-clear` on the root, which AppShell adds to the page's end, so the button never
+ *  covers the last row or legend once the reader scrolls to the bottom (Material's floating-button rule). */
 export function QuickChat({ threads, onSend, onNew, shortcut = "j" }: {
   threads: QuickThread[]; onSend: (threadId: string, text: string) => void; onNew?: () => void; shortcut?: string;
 }) {
@@ -25,6 +27,11 @@ export function QuickChat({ threads, onSend, onNew, shortcut = "j" }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [shortcut]);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--wb-fab-clear", "5rem");
+    return () => { root.removeProperty("--wb-fab-clear"); };
+  }, []);
   const cur = threads.find((t) => t.id === tab) ?? threads[0];
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-3">

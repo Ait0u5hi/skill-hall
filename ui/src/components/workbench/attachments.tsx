@@ -1,4 +1,5 @@
 // @wb-kit name=wb-attachments title="Attachments" deps=lucide-react ui=attachment,button kit=wb-log
+import { useState } from "react";
 import { FileText, Image as ImageIcon, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import {
   Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia,
@@ -39,7 +40,8 @@ export function filesFrom(list: FileList | File[]): ChatFile[] {
   });
 }
 
-function describe(f: ChatFile) {
+function describe(f: ChatFile, broken?: boolean) {
+  if (broken && f.state !== "error") return f.size != null ? `Preview unavailable · ${formatBytes(f.size)}` : "Preview unavailable";
   if (f.state === "error") return f.error ? `Couldn’t upload: ${f.error}` : "Couldn’t upload";
   if (f.state === "uploading") return "Uploading…";
   if (f.state === "processing") return "Reading…";
@@ -50,29 +52,32 @@ function describe(f: ChatFile) {
  * A row of files on shadcn's Attachment: an image shows its thumbnail, anything else an icon; the line under the name
  * says the size or the state in words (uploading, reading, couldn't upload and why), so state never rests on the
  * shimmer or the red border alone. With `onRemove` each file has a named remove button (logs chat.file.remove). The
- * row scrolls sideways rather than growing the composer; `wrap` stacks it instead.
+ * row scrolls sideways rather than growing the composer; `wrap` stacks it instead. An image whose preview fails to
+ * load (a revoked object URL, a 404, a CSP without `img-src blob:`) falls back to the image icon and says
+ * "Preview unavailable" instead of showing a broken image.
  */
 export function Attachments({ files, onRemove, size = "sm", wrap, className }: {
   files: ChatFile[]; onRemove?: (file: ChatFile) => void; size?: "default" | "sm" | "xs";
   /** Wrap onto more rows instead of scrolling sideways (a message's files, a list of uploads). */
   wrap?: boolean; className?: string;
 }) {
+  const [broken, setBroken] = useState<Record<string, true>>({});
   if (!files.length) return null;
   return (
     <AttachmentGroup role="list" aria-label="Attached files" className={cn("max-w-full gap-2 pb-1", wrap && "flex-wrap overflow-visible", className)}>
       {files.map((f) => (
         <Attachment key={f.id} role="listitem" state={f.state ?? "done"} size={size} className="max-w-60 rounded-xl"
           aria-busy={f.state === "uploading" || f.state === "processing" || undefined}>
-          <AttachmentMedia variant={f.url ? "image" : "icon"}>
-            {f.url ? <img src={f.url} alt="" />
+          <AttachmentMedia variant={f.url && !broken[f.id] ? "image" : "icon"}>
+            {f.url && !broken[f.id] ? <img src={f.url} alt="" onError={() => setBroken((b) => ({ ...b, [f.id]: true }))} />
               : f.state === "error" ? <TriangleAlert />
               : f.state === "uploading" || f.state === "processing" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-              : f.kind === "image" ? <ImageIcon /> : <FileText />}
+              : f.kind === "image" || f.url ? <ImageIcon /> : <FileText />}
           </AttachmentMedia>
           <AttachmentContent>
             <AttachmentTitle title={f.name}>{f.name}</AttachmentTitle>
             {/* A failure's reason wraps instead of truncating: it is the one line the reader must see whole. */}
-            <AttachmentDescription className={cn("wb-num", f.state === "error" && "whitespace-normal")} title={describe(f)}>{describe(f)}</AttachmentDescription>
+            <AttachmentDescription className={cn("wb-num", (f.state === "error" || broken[f.id]) && "whitespace-normal")} title={describe(f, broken[f.id])}>{describe(f, broken[f.id])}</AttachmentDescription>
           </AttachmentContent>
           {onRemove && (
             <AttachmentActions>

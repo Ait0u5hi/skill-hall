@@ -1,5 +1,5 @@
 // @wb-kit name=wb-theme-toggle title="Theme toggle" deps=lucide-react ui=switch kit=wb-log
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Moon } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { logAction } from "./log";
@@ -22,10 +22,34 @@ export function applySavedTheme() {
   if (typeof document !== "undefined") document.documentElement.classList.toggle("dark", initial());
 }
 
-/** Toggles the `dark` class on <html> (what shadcn and theme.css read), remembers it, and logs the change. */
+/** Sets light or dark on <html> (the `dark` class shadcn and theme.css read) and remembers it. Every switch in the
+ *  app goes through this or `toggleTheme`, so each one shows the same state and a reload keeps it. */
+export function setTheme(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  try { localStorage.setItem(KEY, dark ? "dark" : "light"); } catch { /* storage can be blocked */ }
+}
+
+/** Flips light and dark (for a menu entry), remembers it, and returns the new state. */
+export function toggleTheme() {
+  const dark = !document.documentElement.classList.contains("dark");
+  setTheme(dark);
+  return dark;
+}
+
+const subscribe = (f: () => void) => {
+  const o = new MutationObserver(f);
+  o.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => o.disconnect();
+};
+/** True while <html> is dark, whoever changed it (this toggle, a menu entry, a settings switch). */
+export function useDark() {
+  return useSyncExternalStore(subscribe, () => document.documentElement.classList.contains("dark"), () => false);
+}
+
+/** A dark mode switch: follows the `dark` class on <html>, changes it through `setTheme`, and logs the change. */
 export function ThemeToggle() {
-  const [dark, setDark] = useState(initial);
-  useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
+  const dark = useDark();
+  useEffect(applySavedTheme, []);
   return (
     <label className="flex items-center gap-2 text-sm text-muted-foreground">
       <Moon className="size-4" aria-hidden />
@@ -34,8 +58,7 @@ export function ThemeToggle() {
         className={HIT}
         checked={dark}
         onCheckedChange={(v) => {
-          setDark(v);
-          try { localStorage.setItem(KEY, v ? "dark" : "light"); } catch { /* ignore */ }
+          setTheme(v);
           logAction("theme.toggle", { dark: v });
         }}
       />

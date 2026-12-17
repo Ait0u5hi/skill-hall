@@ -1,9 +1,12 @@
-// @wb-kit name=wb-code-block title="Code block and diff" deps= ui=code-block,button kit=wb-log
-import type { ReactNode } from "react";
+// @wb-kit name=wb-code-block title="Code block and diff" deps=lucide-react ui=code-block,button kit=wb-log,wb-copy
+import { useEffect, useState, type ReactNode } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-  CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockFooter, CodeBlockHeader, CodeBlockLine, CodeBlockTitle,
+  CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockFooter, CodeBlockHeader, CodeBlockLine, CodeBlockTitle,
 } from "@/components/ui/code-block";
 import { cn } from "@/lib/utils";
+import { copyText } from "./copy";
 import { logAction } from "./log";
 
 /*
@@ -36,10 +39,23 @@ export type CodeProps = {
   className?: string;
 };
 
+/** shadcn's code-block copy button, copying through `copyText`: its own Clipboard API call throws on a plain-http
+ *  LAN address (no Clipboard API outside secure contexts), so the kit draws the same button itself. */
 function Copy({ value, what }: { value: string; what: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
   return (
     <CodeBlockActions>
-      <CodeBlockCopyButton value={value} className="wb-press" onClick={() => logAction("code.copy", { what, chars: value.length })} />
+      <Button data-slot="code-block-copy-button" data-copied={copied || undefined} variant="ghost" size="icon-xs" className="wb-press"
+        aria-label={copied ? "Copied" : "Copy"}
+        onClick={async () => { const ok = await copyText(value); logAction("code.copy", { what, chars: value.length, ok }); setCopied(ok); }}>
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </Button>
+      <span aria-live="polite" className="sr-only">{copied ? "Copied" : ""}</span>
     </CodeBlockActions>
   );
 }

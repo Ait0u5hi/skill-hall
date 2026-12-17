@@ -73,12 +73,23 @@ export function VerdictBadge({ verdict, words, className }: { verdict: Verdict; 
   return <StateBadge tone={W.tone} label={words?.[verdict] ?? W.text} className={className} />;
 }
 
-export type IntervalRow = { id: string; label: ReactNode; value: number; low: number; high: number; verdict?: Verdict; meta?: ReactNode };
+export type IntervalRow = {
+  id: string; label: ReactNode;
+  /** The estimate and its interval; null when the run recorded none: the track then reads "no result" and the figures "-". */
+  value: number | null; low: number | null; high: number | null;
+  verdict?: Verdict; meta?: ReactNode;
+  /** The track's colour, when the verdict alone does not say it (caution for a result not yet reportable). */
+  tone?: BadgeTone;
+  /** Shown in place of the verdict word, for a state the interval cannot give ("not reportable", "accepted"). */
+  badge?: ReactNode;
+};
 
 /**
  * A list of estimates on one shared scale, so they compare at a glance: name, track, the figures in mono ("78% · 67%
  * to 88%"), then the verdict word and any meta. From sm up the columns are fixed so every track lines up; on a phone
- * the track takes its own line under the name. A footnote
+ * the track takes its own line under the name. A row without figures still lines up (its track reads "no result"),
+ * and `badge` replaces the verdict word for a state the interval cannot give. Each row carries `data-row` and
+ * `data-verdict` for tests and styles. A footnote
  * says how to read the track, once, under the list.
  */
 export function IntervalList({ rows, min = 0, max = 1, reference = 0.5, format = pct, words, note, className, loading, error, onRetry, empty }: {
@@ -96,20 +107,21 @@ export function IntervalList({ rows, min = 0, max = 1, reference = 0.5, format =
     <div className={cn("min-w-0", className)}>
       <ul className="divide-y">
         {rows.map((r) => {
-          const v = r.verdict ?? verdictOf(r.low, r.high, reference);
+          const ranged = typeof r.low === "number" && typeof r.high === "number";
+          const v = r.verdict ?? (ranged ? verdictOf(r.low as number, r.high as number, reference) : "unclear");
           return (
-            <li key={r.id} className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:grid sm:grid-cols-[minmax(0,10rem)_minmax(8rem,1fr)_9.5rem_minmax(0,16rem)]",
+            <li key={r.id} data-row={r.id} data-verdict={v} className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:grid sm:grid-cols-[minmax(0,10rem)_minmax(8rem,1fr)_9.5rem_minmax(0,16rem)]",
               v === "worse" && "-mx-3 rounded-lg bg-destructive/[0.04] px-3")}>
               {/* Fixed columns from sm up, so every track starts and ends at the same x and the rows compare; the name
                   first (what the reader scans for), the verdict word last, as in a results table. */}
               <span className="min-w-0 flex-[1_1_8rem] truncate font-medium" title={typeof r.label === "string" ? r.label : undefined}>{r.label}</span>
-              <IntervalTrack value={r.value} low={r.low} high={r.high} min={min} max={max} reference={reference} verdict={v} format={format}
+              <IntervalTrack value={r.value} low={r.low} high={r.high} min={min} max={max} reference={reference} verdict={v} tone={r.tone} format={format}
                 label={typeof r.label === "string" ? r.label : undefined} className="order-last w-full sm:order-none sm:w-auto" />
               <span className="wb-num shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                {format(r.value)} · {format(r.low)} to {format(r.high)}
+                {typeof r.value === "number" ? format(r.value) : "-"} · {ranged ? `${format(r.low as number)} to ${format(r.high as number)}` : "-"}
               </span>
               <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                <VerdictBadge verdict={v} words={words} />
+                {r.badge ?? <VerdictBadge verdict={v} words={words} />}
                 {r.meta && <span className="font-mono text-[11px] text-muted-foreground">{r.meta}</span>}
               </span>
             </li>

@@ -25,7 +25,7 @@ export function StatCard({ stat, className, style }: { stat: Stat; className?: s
       </div>
       <div className="mt-2 flex items-end justify-between gap-3">
         {loading ? <LoadingFigure label={`Loading ${label}`} />
-          : <div className="wb-num shrink-0 whitespace-nowrap font-display text-3xl font-semibold leading-none tracking-tight md:text-4xl" data-empty={none || error ? "" : undefined}>{none || error ? "—" : value}</div>}
+          : <div className="wb-num min-w-0 truncate font-display text-3xl font-semibold leading-none tracking-tight md:text-4xl" data-empty={none || error ? "" : undefined}>{none || error ? "—" : value}</div>}
         {trend && !loading && !error && <Sparkline data={trend} className="w-auto min-w-0 max-w-28 flex-1" />}
       </div>
       {error ? (

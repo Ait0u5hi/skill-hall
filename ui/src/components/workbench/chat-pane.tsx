@@ -1,4 +1,4 @@
-// @wb-kit name=wb-chat-pane title="Chat pane and composer" deps=lucide-react ui=button,textarea,attachment,marker,trace,collapsible,code-block kit=wb-agent-avatar,wb-copy,wb-attachments,wb-usage-meter,wb-log,wb-empty-state,wb-load-state,wb-run-trace,wb-code-block kind=data states=loading,empty,error
+// @wb-kit name=wb-chat-pane title="Chat pane and composer" deps=lucide-react ui=button,textarea,attachment,marker,trace,collapsible,code-block kit=wb-agent-avatar,wb-copy,wb-attachments,wb-usage-meter,wb-log,wb-empty-state,wb-load-state,wb-run-trace,wb-code-block,wb-reasoning kind=data states=loading,empty,error
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Check, Copy, Paperclip, Pause, Pencil, Play, RotateCcw, ShieldAlert, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { logAction } from "./log";
 import { copyText } from "./copy";
 import { Code } from "./code-block";
 import { RunTrace, type Step } from "./run-trace";
+import { ReasoningBlock, type Reasoning } from "./reasoning";
 import { UsageMeter } from "./usage-meter";
 import { Attachments, filesFrom, type ChatFile } from "./attachments";
 
@@ -20,6 +21,8 @@ export type ChatMessage = {
   /** What the agent did on the way to this reply (reasoning, tools, sources), drawn with wb-run-trace above the body;
    *  `stepsFromParts(message.parts)` makes them from an AI SDK message. */
   steps?: Step[];
+  /** What the agent thought before replying, as a folding block above the steps (wb-reasoning; `reasoningFromParts`). */
+  reasoning?: Reasoning;
   /** The agent waits on the reader before a tool runs: approve or decline inline (AI SDK tool approvals; `askFromPart`). */
   ask?: ChatAsk;
   /** The message as plain text, for Copy and Edit when `body` is not a string. */
@@ -180,6 +183,7 @@ export function ChatPane({ title, status, live, chips = [], messages, typing, ag
             {/* The time sits under the bubble, on the card: inside, at 11 px, neither bubble's faded text passed AA. */}
             <div className={cn("flex min-w-0 max-w-[85%] flex-col gap-1", m.mine && "items-end")}>
               <div className={cn("min-w-0 rounded-2xl px-3.5 py-2.5", m.mine ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted")}>
+                {m.reasoning ? <ReasoningBlock {...m.reasoning} className={cn((m.steps?.length || m.body) && "mb-2")} /> : null}
                 {m.steps?.length ? <RunTrace steps={m.steps} className={cn(m.body && "mb-2")} /> : null}
                 {m.body}
                 {m.ask && <AskCard ask={m.ask} />}
