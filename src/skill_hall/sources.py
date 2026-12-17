@@ -75,11 +75,15 @@ def check_source(raw: object, home: Path, cfg) -> dict:
         raise SourceRefused("Use a full path: one that starts with ~/ or /.")
     given = Path(os.path.normpath(given))
     real_home = home.resolve()
-    real = given.resolve()
     shown = scrub.path(given)
-    if not real.exists():
+    try:
+        real = given.resolve()
+        exists, is_dir = real.exists(), real.is_dir()
+    except (OSError, RuntimeError):  # a name too long for the file system, a loop of links
+        raise SourceRefused("That is not a path a folder can have.") from None
+    if not exists:
         raise SourceRefused(f"There is no folder at {shown}. Check the spelling, or create it first.")
-    if not real.is_dir():
+    if not is_dir:
         raise SourceRefused(f"{shown} is a file, not a folder.")
     if real == real_home:
         raise SourceRefused("That is your whole home folder. Choose the folder that holds your skills.")
