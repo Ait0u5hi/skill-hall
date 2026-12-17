@@ -172,6 +172,21 @@ class Adapters(unittest.TestCase):
                          ("done", "copilot", {"Read": 1, "mcp": 1, "other": 1}))
         self.assert_no_canary()
 
+    def test_copilot_loads_of_a_served_skill_are_named_server_and_skill(self) -> None:
+        """A skill from an MCP server (skill-hall serve) is named <server>:<name>, either way the skill tool takes it
+        (measured with Copilot CLI 1.0.128), so the scorecard pairs it with the server's record; and a local skill of
+        the same name is not hashed in its place."""
+        self.h.skill(".copilot/skills", "cp-m")
+        self.copilot(toolName="skill", toolArgs={"server": "team", "uri": "skill://cp-m/SKILL.md"},
+                     toolResult={"resultType": "success"})
+        self.copilot(transcriptPath=f"/x/{self.c}", stopReason="end_turn")
+        self.copilot(toolName="skill", toolArgs={"skill": "mcp:team:cp-m"}, toolResult={"resultType": "success"})
+        self.copilot(toolName="skill", toolArgs={"server": "team", "uri": "skill://cp-m/refs/a.md"},
+                     toolResult={"resultType": "success"})  # not a SKILL.md: not a load
+        starts = self.starts()
+        self.assertEqual([(s["skill"], s["skill_sha256"]) for s in starts], [("team:cp-m", None)] * 2)
+        self.assert_no_canary()
+
     def test_copilot_slash_command_for_a_skill_is_a_user_start(self) -> None:
         self.h.skill(".agents/skills", "cp-u")
         self.copilot(prompt="/model gpt")  # a built-in command: no skill of that name

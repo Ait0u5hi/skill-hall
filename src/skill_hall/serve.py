@@ -261,7 +261,19 @@ INSTRUCTIONS = "Skills from this team's skill library, served read-only by skill
 
 
 def answer(msg: Any, skills: dict[str, Served], on_load: Callable[[Served, dict], None]) -> dict | None:
-    """The reply to one JSON-RPC message; None for a notification. on_load is called when a SKILL.md is read."""
+    """The reply to one JSON-RPC message; None for a notification. on_load is called when a SKILL.md is read. A
+    request on the 2026-07-28 protocol (server/discover, or _meta naming the version) gets resultType "complete" on its
+    result, that protocol's marker of a whole result: Copilot CLI 1.0.128 warns on each result without it."""
+    reply = _answer(msg, skills, on_load)
+    if reply is not None and isinstance(reply.get("result"), dict) and isinstance(msg, dict):
+        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+        if msg.get("method") == "server/discover" or meta.get("io.modelcontextprotocol/protocolVersion") in MODERN:
+            reply["result"] = {"resultType": "complete", **reply["result"]}
+    return reply
+
+
+def _answer(msg: Any, skills: dict[str, Served], on_load: Callable[[Served, dict], None]) -> dict | None:
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return _err(msg.get("id") if isinstance(msg, dict) else None, -32600, "Invalid request")
     method, rid = msg["method"], msg.get("id")

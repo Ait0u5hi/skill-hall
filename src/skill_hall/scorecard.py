@@ -44,8 +44,8 @@ def _match(name: object, known: set[str]) -> str | None:
         return None
     if name in known:
         return name
-    if ":" in name and name.split(":", 1)[1] in known:
-        return name.split(":", 1)[1]
+    if ":" in name and name.rsplit(":", 1)[1] in known:
+        return name.rsplit(":", 1)[1]
     return None
 
 
@@ -55,7 +55,8 @@ SERVED_TWIN_SECONDS = 10
 def without_served_twins(uses: Iterable[dict]) -> list[dict]:
     """The use events with each load counted once when two records saw it: `skill-hall serve` records a read of a
     SKILL.md as <name> with "via": "mcp", and the agent tool's hook on the other machine records the same load as
-    <server>:<name> (measured with Claude Code 2.1.346: the same second). A hook event named <x>:<name> within
+    <server>:<name> (measured with Claude Code 2.1.346: the same second; Copilot CLI's skill tool can name it
+    mcp:<server>:<name>, measured with 1.0.128). A hook event named <x>:<name> (the part after the last colon) within
     SERVED_TWIN_SECONDS of an unpaired served event for <name> is that load: it is dropped, and the served event takes
     what only the hook knows (invoked_by, tool, session, project). Each served event pairs with one hook event at most,
     the nearest in time.
@@ -75,7 +76,7 @@ def without_served_twins(uses: Iterable[dict]) -> list[dict]:
         if e.get("via") == "mcp" or not isinstance(name, str) or ":" not in name:
             continue
         t = _epoch(e.get("ts"))
-        candidates = [(abs(ts - t), j) for ts, j in served.get(name.split(":", 1)[1], ())
+        candidates = [(abs(ts - t), j) for ts, j in served.get(name.rsplit(":", 1)[1], ())
                       if t is not None and j not in twin_of and abs(ts - t) <= SERVED_TWIN_SECONDS]
         if candidates:
             j = min(candidates)[1]
