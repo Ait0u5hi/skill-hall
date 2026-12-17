@@ -47,6 +47,7 @@ CURSOR_FILE = "hub-push.json"
 MACHINE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,62}$")
 KEY_PREFIX = "shk_"
 KEY = re.compile(r"^shk_[0-9a-f]{64}$")
+SCOPES = ("events", "skills")  # send usage events to the hub; read skills from `skill-hall serve`
 EVENTS_BODY_LIMIT = 1024 * 1024  # bytes in one POST /api/events
 EVENTS_PER_POST = 2000
 _TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
@@ -82,8 +83,18 @@ def _write_private(path: Path, text: str) -> None:
 
 # ---------- Keys, on the hub ----------
 
+def scopes_of(entry: dict) -> list[str]:
+    """What a key may do. A key made before scopes existed may only send events: it never reads skills."""
+    given = entry.get("scopes")
+    if not isinstance(given, list):
+        return ["events"]
+    return [s for s in SCOPES if s in given]
+
+
 class Keys:
-    """The machines' keys, as SHA-256 hashes, with when each was made and last used."""
+    """The machines' keys, as SHA-256 hashes, with when each was made and last used, and what each may do: send usage
+    events (the scope every key had before scopes existed) or read skills from `skill-hall serve`. A key has one scope,
+    so a key that leaks from a machine that only sends events cannot read the library."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -103,15 +114,18 @@ class Keys:
     def _write(self, machines: dict[str, dict]) -> None:
         _write_private(self.path, json.dumps({"schema": "hub-keys/0", "machines": machines}, indent=2) + "\n")
 
-    def add(self, name: str) -> str:
+    def add(self, name: str, scope: str = "events") -> str:
         """A new key for the machine (replacing any earlier one), returned once; only its hash is kept."""
+        if scope not in SCOPES:
+            raise HubError(f"a key's scope is one of {', '.join(SCOPES)}")
         if not MACHINE.match(name):
             raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
                            "with a letter or digit")
         key = KEY_PREFIX + secrets.token_hex(32)
         with self.lock:
             machines = self.read()
-            machines[name] = {"sha256": _digest(key), "created": _now(), "last_push": None, "events": 0}
+            machines[name] = {"sha256": _digest(key), "created": _now(), "last_push": None, "events": 0,
+                              "scopes": [scope]}
             self._write(machines)
         return key
 
@@ -124,8 +138,8 @@ class Keys:
             self._write(machines)
         return True
 
-    def machine_of(self, authorization: str | None) -> str | None:
-        """The machine whose key the Authorization header carries, or None."""
+    def machine_of(self, authorization: str | None, scope: str = "events") -> str | None:
+        """The machine whose key the Authorization header carries, when that key has this scope; else None."""
         if not authorization or not authorization.startswith("Bearer "):
             return None
         key = authorization[len("Bearer "):].strip()
@@ -134,7 +148,7 @@ class Keys:
         given = _digest(key)
         found = None
         for name, entry in self.read().items():
-            if hmac.compare_digest(given, entry["sha256"]):
+            if hmac.compare_digest(given, entry["sha256"]) and scope in scopes_of(entry):
                 found = name
         return found
 
@@ -149,7 +163,7 @@ class Keys:
 
     def listing(self) -> list[dict]:
         return [{"name": name, "created": e.get("created"), "last_push": e.get("last_push"),
-                 "events": e.get("events") or 0} for name, e in sorted(self.read().items())]
+                 "events": e.get("events") or 0, "scopes": scopes_of(e)} for name, e in sorted(self.read().items())]
 
 
 def keys_file(config_file: Path) -> Path:

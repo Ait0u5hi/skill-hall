@@ -57,6 +57,7 @@ smoke: venv
 	$(VENV)/bin/skill-hall --version
 	$(VENV)/bin/skill-hall catalog --help > /dev/null
 	$(VENV)/bin/skill-hall ui --help > /dev/null
+	$(VENV)/bin/skill-hall serve --help > /dev/null
 	$(VENV)/bin/skill-hall ui service print > /dev/null
 	$(VENV)/bin/skill-hall site --help > /dev/null
 	$(VENV)/bin/skill-hall usage --help > /dev/null

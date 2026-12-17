@@ -19,6 +19,14 @@ change commands or file formats.
   totals only, never per person; the key is never written. The scorecard shows them per skill in a
   "Use counted by the vendors" section and a `vendor` cell, beside the hooks' runs, not added to
   them.
+- `skill-hall serve` serves the configured sources' skills, read-only, to agents that load skills from an MCP server
+  (the Skills extension, `io.modelcontextprotocol/skills`), at `/mcp`: the copy in the earliest source for each name,
+  its plain UTF-8 files only, their text published as `skill-hall site` publishes it. Each request needs a key made
+  with `skill-hall hub keys add NAME --scope skills`; it listens on 127.0.0.1 unless `--host` is given, and on another
+  address only with `--tls-cert` and `--tls-key`. Each read of a `SKILL.md` is recorded as a skill-use event with
+  `"via": "mcp"`. See docs/serve.md.
+- Hub keys have a scope: `events` (the default, and every key made before) sends usage events, `skills` reads skills
+  from `skill-hall serve`. `hub keys list` shows it.
 - `skill-hall scan` lists and fails on findings of medium severity or higher by default, so routine
   Bandit LOW findings (an `assert`, `import subprocess`) no longer fail every library with helper
   scripts. `--min-severity low|medium|high`, or `scan: min_severity:` in the configuration, sets
