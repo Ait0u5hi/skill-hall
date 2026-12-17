@@ -6,12 +6,14 @@ as ~, one event per problem, the log-snag skill text, the hub's opt-in, and the 
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -74,6 +76,31 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.run_cli("snag", "tidy", "--tried", "step 2", "--expected", "a script",
                                       "--got", "the script failed").returncode, 0)
         self.assertEqual(len(self.snags()), 2)
+
+    def test_the_same_problem_logged_at_the_same_moment_is_one_snag(self):
+        # Two agents (or one retrying) logging the same snag at once both looked, found none, and both wrote it.
+        args = ("snag", "tidy", "--tried", "step 2", "--expected", "a script", "--got", "no script")
+        self.state.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.state / ".snags.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)  # the other logger, between its look and its write
+            base = {k: v for k, v in clean_env(self.h.home).items() if k != "CLAUDECODE"}
+            child = subprocess.Popen([sys.executable, "-m", "skill_hall", *args], env=base, cwd=self.h.home,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            time.sleep(2.0)
+            waited = child.poll() is None
+            now = datetime.now(timezone.utc).replace(microsecond=0)
+            append_event(snags_dir(self.state), {"schema": SNAG_SCHEMA, "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                                 "id": "0" * 16, "skill": "tidy", "skill_sha256": None, "tool": None,
+                                                 "tried": "step 2", "expected": "a script", "got": "no script",
+                                                 "fix": None}, now)
+        finally:
+            os.close(fd)
+        out, err = child.communicate(timeout=60)
+        self.assertEqual(child.returncode, 0, err)
+        self.assertTrue(waited, "the second logger waited for the first")
+        self.assertIn("already logged", out)
+        self.assertEqual(len(self.snags()), 1)
 
     def test_fields_are_capped_secrets_dropped_and_the_home_folder_written_as_tilde(self):
         done = self.run_cli("snag", "tidy", "--tried", f"read {self.h.home}/notes/a.md\n\n  then   step 3",

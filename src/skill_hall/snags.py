@@ -18,8 +18,10 @@ Kept free of the catalog and web modules: an agent runs this in the middle of it
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
+import os
 import secrets
 import shlex
 from datetime import datetime
@@ -87,13 +89,21 @@ def log_snag(state: Path, home: Path, skill: str, given: Mapping[str, Any], tool
     when = now or utc_now()
     folder = snags_dir(state)
     month = folder / f"{when.strftime('%Y-%m')}.jsonl"
-    for event in read_events_in(month):
-        if _same(event, skill, fields):
-            return event, dropped, False
-    event = {"schema": SNAG_SCHEMA, "ts": iso(when), "id": secrets.token_hex(8), "skill": skill,
-             "skill_sha256": _skill_md_sha256(skill, None, home, _project_root(cwd), cwd), "tool": tool,
-             **fields}
-    append_event(folder, event, when)
+    sha = _skill_md_sha256(skill, None, home, _project_root(cwd), cwd)
+    folder.mkdir(parents=True, exist_ok=True)
+    # Held from the look for the same snag to the write: two agents logging the same snag at once (parallel
+    # sessions, or one agent retrying) would otherwise both find none and both write it.
+    fd = os.open(state / ".snags.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        for event in read_events_in(month):
+            if _same(event, skill, fields):
+                return event, dropped, False
+        event = {"schema": SNAG_SCHEMA, "ts": iso(when), "id": secrets.token_hex(8), "skill": skill,
+                 "skill_sha256": sha, "tool": tool, **fields}
+        append_event(folder, event, when)
+    finally:
+        os.close(fd)  # closing the file lets go of the lock
     return event, dropped, True
 
 
