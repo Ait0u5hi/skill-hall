@@ -6,8 +6,10 @@
 // event per action, so what the page did is always on record.
 
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import { AlertTriangle, Check, CircleDashed, CircleHelp, Copy, Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertTriangle, Check, Copy } from "lucide-react";
+import { IntervalTrack } from "@/components/workbench/interval";
 import { logAction } from "@/components/workbench/log";
+import { StateBadge, type BadgeTone } from "@/components/workbench/state-badge";
 import { cn } from "@/lib/utils";
 import * as model from "../../../src/skill_hall/web/model.js";
 
@@ -60,26 +62,15 @@ export function Link({ to, className, children, label, log, current }: {
 
 export type VerdictKind = "helps" | "hurts" | "none" | "noverdict" | "untested" | "ok";
 
-const VERDICT_STYLE: Record<string, string> = {
-  hurts: "bg-hurts-bg text-hurts ring-1 ring-hurts/30",
-  helps: "bg-helps-bg text-helps",
-  none: "bg-muted text-muted-foreground",
-  noverdict: "bg-caution-bg text-caution",
-  untested: "border border-dashed border-border text-muted-foreground",
-  ok: "bg-helps-bg text-helps",
+// A verdict is the kit's StateBadge in a tone: the word carries it, the icon repeats it, the colour follows.
+const VERDICT_TONE: Record<string, BadgeTone> = {
+  hurts: "negative", helps: "positive", none: "neutral", noverdict: "caution", untested: "pending", ok: "positive",
 };
-const VERDICT_ICON: Record<string, typeof Check> = {
-  hurts: TrendingDown, helps: TrendingUp, none: Minus, noverdict: CircleHelp, untested: CircleDashed, ok: Check,
-};
+export const verdictTone = (kind: string): BadgeTone => VERDICT_TONE[kind] || "neutral";
 
 export function Verdict({ kind, word, size = "sm", className }: { kind: string; word: ReactNode; size?: "sm" | "lg"; className?: string }) {
-  const Icon = VERDICT_ICON[kind] || CircleHelp;
-  return (
-    <span data-verdict={kind} className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full font-semibold",
-      size === "lg" ? "px-3 py-1.5 text-sm" : "px-2 py-0.5 text-xs", VERDICT_STYLE[kind] || VERDICT_STYLE.none, className)}>
-      <Icon className={size === "lg" ? "size-4" : "size-3.5"} aria-hidden /> {word}
-    </span>
-  );
+  return <span data-verdict={kind} className="inline-flex shrink-0"><StateBadge tone={verdictTone(kind)} label={word} size={size}
+    icon={kind === "ok" ? Check : undefined} className={className} /></span>;
 }
 
 const FINDING_WORDS: Record<string, string> = { DUPLICATE: "Duplicate", FORK: "Fork", PARSE: "Parse error", UNREADABLE: "Unreadable", HURTS: "Hurts" };
@@ -112,25 +103,13 @@ export function tokensText(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 }
 
-// ---------- A win rate on a 0 to 100% track: the 95% interval as a bar, the rate as a mark, 50% dashed ----------
-
-const TRACK_FILL: Record<string, string> = { helps: "bg-helps/35", hurts: "bg-hurts/40", none: "bg-muted-foreground/25", noverdict: "bg-caution/30" };
-const TRACK_MARK: Record<string, string> = { helps: "bg-helps", hurts: "bg-hurts", none: "bg-foreground", noverdict: "bg-caution" };
+// ---------- A win rate on a 0 to 100% track: the kit's interval track, 50% dashed; the figures sit beside it ----------
 
 export function Track({ interval, rate, kind, noise, className }: {
   interval?: [number, number] | null; rate?: number | null; kind: string; noise?: [number, number] | null; className?: string;
 }) {
-  const pct = (x: number) => `${Math.max(0, Math.min(100, x * 100))}%`;
-  return (
-    <span aria-hidden data-track="interval" className={cn("relative block h-3 w-full min-w-24 rounded-full bg-muted", className)}>
-      {noise && <span className="absolute inset-y-0 rounded-full bg-info/15" style={{ left: pct(noise[0]), right: `calc(100% - ${pct(noise[1])})` }} />}
-      <span data-half="" className="absolute inset-y-[-2px] left-1/2 border-l border-dashed border-muted-foreground/60" />
-      {interval && <span className={cn("absolute inset-y-0.5 rounded-full", TRACK_FILL[kind] || TRACK_FILL.none)}
-        style={{ left: pct(interval[0]), right: `calc(100% - ${pct(interval[1])})` }} />}
-      {typeof rate === "number" && <span className={cn("absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card", TRACK_MARK[kind] || TRACK_MARK.none)}
-        style={{ left: pct(rate) }} />}
-    </span>
-  );
+  return <IntervalTrack value={rate} low={interval ? interval[0] : null} high={interval ? interval[1] : null} band={noise}
+    tone={verdictTone(kind)} decorative className={cn("w-full", className)} />;
 }
 
 // ---------- A command or snippet to copy: the page shows commands; a terminal runs them ----------
