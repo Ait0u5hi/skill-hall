@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import threading
@@ -24,7 +25,8 @@ from .bundle import BundleError, build_bundle, remove_marked_folder, settings_vi
 from .catalog import build_catalog
 from .collect import Collector, environment as collect_environment
 from .config import USAGE_WINDOWS, Config, ConfigError, load_config
-from .hub import MACHINE, Hub, HubError, Keys, join, joined, keys_file, push
+from .hub import MACHINE, SCOPES, Hub, HubError, Keys, join, joined, keys_file, push
+from .serve import DEFAULT_PORT as SERVE_PORT, ServeError, SkillServer, snapshot
 from .jobs import JobRefused, Jobs
 from .evaluate import CALIPER_PACKAGE, CALIPER_VERSION, DEFAULT_JUDGE_MODEL, HELD_OUT_BUDGET, MIN_PROMPTS, \
     Container, EvalError, candidate_lines, claude_judge, isolated_env, load_answers, load_spec, rejudge, run_candidate, \
@@ -396,6 +398,23 @@ def _parser() -> argparse.ArgumentParser:
     pub.add_argument("--repo", metavar="OWNER/NAME",
                      help="the GitHub repo OUT is pushed to; fills in the settings snippets (else OWNER/REPO)")
     pub.add_argument("--include-deprecated", action="store_true", help="publish deprecated skills too")
+    srv = sub.add_parser(
+        "serve",
+        help="serve the sources' skills read-only to agents over MCP (the Skills extension), behind skills keys",
+        description="Serves, read-only, the skills in the configured sources (the copy in the earliest source for each "
+                    "name) to agents that load skills from an MCP server (the io.modelcontextprotocol/skills "
+                    "extension), at /mcp. Each request needs a key made with `skill-hall hub keys add NAME --scope "
+                    "skills`. Text is published as `skill-hall site` publishes it (home folder as ~, other folders "
+                    "labelled); links, hidden files and non-UTF-8 files are not served. Listens on 127.0.0.1 unless "
+                    "--host is given, and on any other address only with --tls-cert and --tls-key. Each read of a "
+                    "skill's SKILL.md is recorded as a skill-use event under the key's machine name. The skills are "
+                    "read once, at the start: restart to serve a change.",
+    )
+    srv.add_argument("--host", default=LOOPBACK, help="the address to listen on (default 127.0.0.1)")
+    srv.add_argument("--port", type=int, default=SERVE_PORT, help=f"the port (default {SERVE_PORT})")
+    srv.add_argument("--tls-cert", metavar="PATH", help="the HTTPS certificate chain (PEM); needed off 127.0.0.1")
+    srv.add_argument("--tls-key", metavar="PATH", help="the HTTPS private key (PEM)")
+    srv.add_argument("--config", metavar="PATH", help=config_help)
     hub = sub.add_parser(
         "hub",
         help="the team view: give machines keys to send their usage to this one, or send this machine's",
@@ -412,6 +431,9 @@ def _parser() -> argparse.ArgumentParser:
                                           "last sent and how many events.")
     keys.add_argument("op", choices=["add", "list", "revoke"])
     keys.add_argument("name", nargs="?", help="the machine's name: lowercase letters, digits, dots and hyphens")
+    keys.add_argument("--scope", choices=SCOPES, default="events",
+                      help="with add: events (the default) sends usage events to the hub; skills reads skills from "
+                           "`skill-hall serve`. A key has one scope; give a machine that needs both two names.")
     keys.add_argument("--config", metavar="PATH", help=config_help)
     join_p = hub_sub.add_parser("join", help="on another machine: keep the hub's address and this machine's key",
                                 description="Reads the key `hub keys add` printed on the hub, from the terminal "
@@ -508,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
             "scorecard": _scorecard, "lint": _lint, "scan": _scan, "eval": _eval, "judge-check": _judge_check,
             "init": _init, "check": _check, "publish": _publish,
-            "improve": _improve, "hub": _hub, "harvest": _harvest, "snag": _snag, "source": _source}[args.command](args)
+            "improve": _improve, "hub": _hub, "serve": _serve, "harvest": _harvest, "snag": _snag, "source": _source}[args.command](args)
 
 
 def _home() -> Path:
@@ -662,6 +684,41 @@ def _ui_service(args: argparse.Namespace, home: Path) -> int:
         return 2
     print(f"skill-hall ui service: {enabled}, {active} ({shown}{'' if target.exists() else ' is not there'})")
     return 0
+def _serve(args: argparse.Namespace) -> int:
+    home, scrub, cfg = _load(args)
+    if cfg is None:
+        return 2
+    if bool(args.tls_cert) != bool(args.tls_key):
+        print("skill-hall serve: give both --tls-cert and --tls-key", file=sys.stderr)
+        return 2
+    if not cfg.sources:
+        print("skill-hall serve: no sources configured; add a skills folder with `skill-hall source add PATH`",
+              file=sys.stderr)
+        return 2
+    tls = (_user_path(args.tls_cert, home), _user_path(args.tls_key, home)) if args.tls_cert else None
+    snap = snapshot(build_catalog(cfg, home), home)
+    for note in snap.notes:
+        print(f"skill-hall serve: {scrub.text(note)}", file=sys.stderr)
+    keys = Keys(keys_file(cfg.path))
+    try:
+        server = SkillServer(snap, keys, state_dir(os.environ, home), args.host, args.port, tls)
+    except (ServeError, OSError, ssl.SSLError) as exc:
+        print(f"skill-hall serve: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    readers = [m["name"] for m in keys.listing() if "skills" in m["scopes"]]
+    print(f"skill-hall serve: {len(snap.skills)} skill{'' if len(snap.skills) == 1 else 's'} at {server.url()}; "
+          + (f"keys that may read them: {', '.join(readers)}" if readers else
+             "no key may read them yet: `skill-hall hub keys add NAME --scope skills`"), flush=True)
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def _hub(args: argparse.Namespace) -> int:
     home = _home()
     scrub = HomeScrubber(home)
@@ -676,8 +733,8 @@ def _hub(args: argparse.Namespace) -> int:
             if not listed:
                 print("skill-hall hub: no machine has a key yet; add one with `skill-hall hub keys add NAME`")
             for m in listed:
-                print(f"{m['name']}  {m['events']} event{'' if m['events'] == 1 else 's'}  last sent {m['last_push'] or 'never'}  "
-                      f"key made {m['created']}")
+                print(f"{m['name']}  {'+'.join(m['scopes'])}  {m['events']} event{'' if m['events'] == 1 else 's'}  "
+                      f"last sent {m['last_push'] or 'never'}  key made {m['created']}")
             return 0
         if not args.name:
             print(f"skill-hall hub keys {args.op}: name the machine", file=sys.stderr)
@@ -689,10 +746,15 @@ def _hub(args: argparse.Namespace) -> int:
             print(f"skill-hall hub: {args.name}'s key stops working now; what it sent stays")
             return 0
         try:
-            key = keys.add(args.name)
+            key = keys.add(args.name, args.scope)
         except (HubError, OSError) as exc:
             print(f"skill-hall hub: {scrub.text(str(exc))}", file=sys.stderr)
             return 2
+        if args.scope == "skills":
+            print(f"Key for {args.name} to read skills (shown once; only its hash is kept in {scrub.path(keys.path)}):\n"
+                  f"  {key}\nOn {args.name}, add `skill-hall serve`'s address as an MCP server with the header "
+                  "`Authorization: Bearer <key>`, read from an environment variable rather than written in a file.")
+            return 0
         print(f"Key for {args.name} (shown once; only its hash is kept in {scrub.path(keys.path)}):\n  {key}\n"
               f"On {args.name}, run `skill-hall hub join <this hub's address>` and paste it, then "
               "`skill-hall hub push`. The hub takes events at /api/events whenever `skill-hall ui --host` runs.")

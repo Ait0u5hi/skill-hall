@@ -1,0 +1,65 @@
+# Serving skills to agents: `skill-hall serve`
+
+`skill-hall serve` hands a team's skills to agents that load skills from an MCP server, through the MCP Skills
+extension ([SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension), `io.modelcontextprotocol/skills`).
+The agent sees each skill's name and description, and reads a skill's files only when it loads it. The skill text
+stays on the machine that serves it.
+
+It is read-only: it answers `skills/list`, `skills/get`, `resources/list` and `resources/read`, and has no tools and
+no prompts.
+
+## Start it
+
+```
+skill-hall hub keys add laptop --scope skills     # on the serving machine; prints the key once
+skill-hall serve                                  # http://127.0.0.1:8790/mcp
+```
+
+On the agent's machine, add the server with its key read from an environment variable. For Claude Code, in
+`.mcp.json` or with `claude mcp add`:
+
+```json
+{"mcpServers": {"team-skills": {"type": "http", "url": "https://skills.example.internal/mcp",
+  "headers": {"Authorization": "Bearer ${SKILL_HALL_SKILLS_KEY}"}}}}
+```
+
+Claude Code lists served skills as `team-skills:<name>` in interactive sessions. It does not load skills from MCP
+servers in `claude -p`, GitHub Actions or the Agent SDK; there, install skills as files.
+
+## What is served
+
+- The skills in the configured sources, one per name: the copy in the earliest source, as the catalog picks its
+  reference. Skills found only in an agent tool's own folders or plugin caches are not served.
+- A skill's plain files: no link is followed (a link is left out, also one to a file in the same folder), no hidden
+  file or folder, nothing in `__pycache__`, `node_modules` or `.venv`, no file over 1 MB, and text only (UTF-8).
+  A skill over 512 files or 16 MiB is left out whole. The start lists each skill or file left out, and why.
+- Each file's text as `skill-hall site` publishes it: the home folder as `~`, and each folder outside it that the
+  catalog names as `<external-N>`.
+- A snapshot taken at the start. Restart the server to serve a change.
+- A skill's name must follow the Agent Skills rule (lowercase letters, digits and hyphens).
+
+## Keys
+
+A key has one scope. `skill-hall hub keys add NAME` makes an `events` key, which sends usage to the hub, as every key
+did before scopes. `--scope skills` makes a key that reads skills here and cannot send events. A key made before
+scopes is an `events` key, so a key copied from a machine that only sends events cannot read the library. Give a
+machine that needs both two names. `hub keys list` shows each key's scope; `hub keys revoke NAME` stops it at once.
+
+A request with no key, or with an `events` key, gets 401. A request carrying an `Origin` header comes from a browser
+page and gets 403.
+
+## HTTPS
+
+The server listens on 127.0.0.1 unless `--host` is given, and on any other address only with `--tls-cert` and
+`--tls-key`, so a key or a skill never crosses a network in clear text. Behind a proxy that adds HTTPS, keep the
+server on 127.0.0.1.
+
+## Loads in the scorecard
+
+Each read of a skill's `SKILL.md` is written as a skill-use event in this machine's usage folder, named by the key's
+machine, with `"via": "mcp"` and the SHA-256 of `SKILL.md` as it is on disk. Reading a skill's other files is not a
+load. Measured with Claude Code 2.1.346: every load read `SKILL.md` again, also within the 5 minutes the server lets
+a client cache it (11 loads in 5 sessions, 11 reads). A client that caches longer would count fewer loads, never
+more. A machine that also records usage with hooks may record the same load under the served name (`<server>:<name>` in Claude Code), on a row of its own; that is not checked yet.
+
+Nothing else of a request is kept: no prompt, no client address, no request log.

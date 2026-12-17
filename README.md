@@ -103,6 +103,7 @@ skill-hall scorecard --days 30         # one row per skill: runs, time, failures
 | Check | `skill-hall lint`, `skill-hall scan` | The Agent Skills reference validator, and Gitleaks, Bandit and Semgrep where installed; each finding's rule, file and line, never the matched text, failing on medium severity or higher unless `--min-severity` says otherwise. |
 | Improve | `skill-hall improve` | Run a skill improver on a copy without its evals; only an eval that accepts the new version can apply it. |
 | Share | `skill-hall hub`, `skill-hall site` | One page for a team's machines behind a key, or static files for any web host. |
+| Serve | `skill-hall serve` | The library's skills, read-only, to agents that load skills from an MCP server, behind read-only keys and HTTPS. |
 
 ## Agent tools
 
@@ -142,12 +143,13 @@ see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 | `skill-hall init`, `check` | Write a skill library with tier folders, and check one in CI |
 | `skill-hall improve` | Propose a new version on a copy; `apply` only what an eval accepted |
 | `skill-hall hub` | Collect usage from every machine that holds one of its keys |
+| `skill-hall serve` | Serve the sources' skills read-only over MCP (the Skills extension), counting each load |
 
 `skill-hall COMMAND --help` lists every option.
 
 ## Works with what you have
 
-skill-hall measures; it does not install or distribute skills. Keep using Microsoft APM or Vercel's skills CLI to
+skill-hall measures, and can serve a library's skills over MCP; it does not install skills as files. Keep using Microsoft APM or Vercel's skills CLI to
 install them, caliper to run tasks, and your scanners to scan: skill-hall reads and joins what they produce.
 
 ## Status
@@ -165,6 +167,7 @@ with/without tests run on Claude Code only. See [CHANGELOG.md](CHANGELOG.md).
 - [docs/ui.md](docs/ui.md): the web view, opening it from another device, the team hub, and what keeps it safe
 - [docs/library.md](docs/library.md): a skill library with tiers, and its check
 - [docs/publish.md](docs/publish.md): publishing a library as one plugin marketplace for Claude and Copilot
+- [docs/serve.md](docs/serve.md): serving the library's skills to agents over MCP, its keys and HTTPS
 - [docs/improve.md](docs/improve.md): proposing and accepting a new version of a skill
 - [docs/config.example.yaml](docs/config.example.yaml): a configuration to start from
 
