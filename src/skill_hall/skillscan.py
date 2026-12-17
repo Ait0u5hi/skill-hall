@@ -152,7 +152,7 @@ def rule_ids(rules: Path) -> set[str]:
     for path in files:
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError, RecursionError):
             continue
         for rule in (data.get("rules") if isinstance(data, dict) else None) or []:
             if isinstance(rule, dict) and isinstance(rule.get("id"), str) and rule["id"]:

@@ -250,7 +250,7 @@ def load(path: Path) -> dict:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError, RecursionError) as exc:
         raise HarvestError(f"cannot read {path.name} ({exc.__class__.__name__}); move it aside and run again") from None
     return data if isinstance(data, dict) else {}
 
