@@ -80,11 +80,6 @@ def picks_of(outcomes: list[str]) -> list[str | None]:
     return [_OUTCOME.get(o) for o in outcomes]
 
 
-def judge_pairs(judge: Judge, pairs: list[dict], workers: int = 4) -> list[str | None]:
-    """The judge's pick for each pair (A, B or tie), or None when it gave no verdict."""
-    return picks_of(judge_outcomes(judge, pairs, workers))
-
-
 def longer_of(pair: dict) -> str | None:
     """A or B, whichever answer is longer, or None when they are the same length."""
     a, b = len(pair["a"]), len(pair["b"])

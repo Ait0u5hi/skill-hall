@@ -688,6 +688,8 @@ def _ui_service(args: argparse.Namespace, home: Path) -> int:
         return 2
     print(f"skill-hall ui service: {enabled}, {active} ({shown}{'' if target.exists() else ' is not there'})")
     return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     home, scrub, cfg = _load(args)
     if cfg is None:
@@ -1583,6 +1585,9 @@ def _improve(args: argparse.Namespace) -> int:
     if done.returncode != 0:
         return done.returncode
     print(f"if it says accept: skill-hall improve apply {scrub.path(candidate)} {scrub.path(skill_dir)}")
+    return 0
+
+
 def _harvest(args: argparse.Namespace) -> int:
     from .harvest import HarvestError, add_found, harvest, spec_path
     home = _home()

@@ -45,10 +45,6 @@ INSTALL = {
 }
 
 
-class ScanError(Exception):
-    """A usage problem: exit 2."""
-
-
 def level(finding: dict) -> str:
     """The finding's severity as one of SEVERITIES."""
     severity = finding.get("severity")
