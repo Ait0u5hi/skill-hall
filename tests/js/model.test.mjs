@@ -126,6 +126,21 @@ test("the next step names the top-ranked finding, and there is none when all is 
   assert.equal(m.nextStep(m.indexCatalog(clear), ""), null);
 });
 
+test("every finding has a headline and a fix in words, and the next step reads the same advice", () => {
+  const idx = m.indexCatalog(catalog());
+  const titles = Object.fromEntries(idx.catalog.findings.map((f) => [f.kind, m.findingAdvice(idx, f).title]));
+  assert.deepEqual(titles, {
+    DUPLICATE: "Claude Code reads 2 copies of beta",
+    UNREADABLE: "A configured source folder does not exist",
+    PARSE: "The front matter of broken cannot be read",
+    FORK: "alpha has a copy that differs from its reference",
+  });
+  for (const f of idx.catalog.findings) assert.ok(m.findingAdvice(idx, f).action.length > 20, f.kind);
+  const other = m.findingAdvice(idx, { kind: "UNREADABLE", paths: ["~/x.toml"], message: "not valid TOML" });
+  assert.equal(other.title, "Part of the configuration could not be read");
+  assert.deepEqual(m.nextStep(idx, "").title, m.findingAdvice(idx, m.rankFindings(idx.catalog.findings)[0]).title);
+});
+
 // ---------- Rows, filters, sorting, pages ----------
 
 test("skill rows carry findings, the shared tag, tiers and sources", () => {

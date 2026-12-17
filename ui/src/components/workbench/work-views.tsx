@@ -1,8 +1,10 @@
-// @wb-kit name=wb-work-views title="Work views (list, board, timeline)" deps= ui=tabs kit=wb-run-list,wb-state-badge,wb-agent-avatar,wb-log
+// @wb-kit name=wb-work-views title="Work views (list, board, timeline)" deps= ui=tabs kit=wb-run-list,wb-state-badge,wb-agent-avatar,wb-log,wb-empty-state,wb-load-state kind=data states=loading,empty,error
 import { useState, type ReactNode } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
+import { EmptyState } from "./empty-state";
+import { ErrorState, LoadingRows } from "./load-state";
 import { logAction } from "./log";
 import { RunList, type Run } from "./run-list";
 import { StateBadge, type RunState } from "./state-badge";
@@ -16,24 +18,33 @@ const COLUMNS: { state: RunState; label: string }[] = [
 ];
 
 /** One data set, three views behind tabs (GitHub Projects, Linear). Switching is logged as `runs.view`. */
-export function WorkViews({ title = "Runs", runs, views = ["List", "Board", "Timeline"], initial, onOpen, now }: {
+export function WorkViews({ title = "Runs", runs, views = ["List", "Board", "Timeline"], initial, onOpen, now, loading, error, onRetry, empty }: {
   title?: ReactNode; runs: TimedRun[]; views?: View[]; initial?: View; onOpen?: (run: Run) => void; now?: Date;
+  /** Runs are on their way; every view shows the same skeleton. */
+  loading?: boolean;
+  /** Runs could not be fetched: the reason in words; with onRetry, a Try again button. */
+  error?: ReactNode; onRetry?: () => void; empty?: ReactNode;
 }) {
   const [view, setView] = useState<View>(initial ?? views[0]);
   const pick = (v: string) => { logAction("runs.view", { view: v }); setView(v as View); };
   return (
     <section className="wb-enter wb-lift rounded-2xl bg-card" style={{ animationDelay: "200ms" }}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
-        <h2 className="font-display text-2xl font-bold tracking-tight">{title}</h2>
+        <h2 className="text-balance font-display text-2xl font-bold tracking-tight">{title}</h2>
         <Tabs value={view} onValueChange={pick}>
           <TabsList className="rounded-full">
             {views.map((v) => <TabsTrigger key={v} value={v} className="rounded-full">{v}</TabsTrigger>)}
           </TabsList>
         </Tabs>
       </div>
-      {view === "List" && <RunList bare runs={runs} onOpen={onOpen} />}
-      {view === "Board" && <RunBoard runs={runs} onOpen={onOpen} />}
-      {view === "Timeline" && <RunTimeline runs={runs} onOpen={onOpen} now={now} />}
+      {error ? <ErrorState name="runs" title="Runs didn’t load" body={error} onRetry={onRetry} />
+        : loading ? <LoadingRows label="Loading runs" />
+        : runs.length === 0 ? (empty ?? <EmptyState title="No runs yet" body="Start one with New run; it shows up in every view as it works." />)
+        : <>
+          {view === "List" && <RunList bare runs={runs} onOpen={onOpen} />}
+          {view === "Board" && <RunBoard runs={runs} onOpen={onOpen} />}
+          {view === "Timeline" && <RunTimeline runs={runs} onOpen={onOpen} now={now} />}
+        </>}
     </section>
   );
 }
@@ -52,7 +63,7 @@ export function RunBoard({ runs, onOpen }: { runs: Run[]; onOpen?: (run: Run) =>
         return (
           <div key={c.state} className="min-w-[240px] snap-start rounded-xl bg-muted/50 p-2 md:min-w-0">
             <div className="flex items-center justify-between px-2 py-1.5 text-sm font-semibold">
-              <span>{c.label}</span><span className="font-mono text-xs text-muted-foreground">{here.length}</span>
+              <span>{c.label}</span><span className="text-xs tabular-nums text-muted-foreground">{here.length}</span>
             </div>
             <ul className="space-y-2">
               {here.map((r) => (
@@ -90,9 +101,11 @@ const t = (d?: string | Date) => (d ? new Date(d).getTime() : NaN);
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** Bars against a time axis with a "now" line (Linear, GitHub roadmap). Runs without times are listed last. */
-export function RunTimeline({ runs, onOpen, now = new Date() }: { runs: TimedRun[]; onOpen?: (run: Run) => void; now?: Date }) {
+export function RunTimeline({ runs, onOpen, now }: { runs: TimedRun[]; onOpen?: (run: Run) => void; now?: Date }) {
   const timed = runs.filter((r) => !Number.isNaN(t(r.start)));
-  const n = now.getTime();
+  // Read the clock once on mount, not on every render (render stays pure); pass `now` to move the line.
+  const [mounted] = useState(() => Date.now());
+  const n = now ? now.getTime() : mounted;
   const lo = Math.min(n, ...timed.map((r) => t(r.start)));
   const end = Math.max(n, ...timed.map((r) => (Number.isNaN(t(r.end)) ? n : t(r.end))));
   // Leave a fifth of the axis after now, so a running bar has room to read and grow.

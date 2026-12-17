@@ -4,10 +4,11 @@
 import { AlertTriangle, ArrowRight, CheckCircle2, FlaskConical, Layers } from "lucide-react";
 import { StatGrid, type Stat } from "@/components/workbench/stat-card";
 import { EmptyState } from "@/components/workbench/empty-state";
+import { IssueList, type Issue, type IssueKind } from "@/components/workbench/issue-list";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
 import {
-  type Any, Card, Chip, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
+  type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
 } from "../app/core";
 
 const PARTS: Array<[string, string, string]> = [["hurts", "hurt", "bg-hurts"], ["helps", "help", "bg-helps"],
@@ -219,37 +220,45 @@ function Tiers() {
   );
 }
 
+const KINDS: Record<string, IssueKind> = {
+  HURTS: { label: "Hurts answers", tone: "danger" },
+  PARSE: { label: "Parse error", plural: "Parse errors", tone: "warn" },
+  UNREADABLE: { label: "Unreadable", tone: "warn" },
+  DUPLICATE: { label: "Duplicate", plural: "Duplicates", tone: "info" },
+  FORK: { label: "Fork", plural: "Forks", tone: "note" },
+};
+
+// Everything that needs attention as one ranked list (kit wb-issue-list): a headline per finding from the same advice
+// the next step gives, the backend's own words as the why, the fix, the paths and the links behind a disclosure.
 function Attention() {
   const ctx = useApp();
   const ranked = [...M.hurtingSkills(ctx.idx, ctx.tool, ctx.bundle.measures), ...M.rankFindings(M.findingsFor(ctx.idx, ctx.tool))];
+  const issues: Array<Issue> = ranked.map((f: Any, i: number) => {
+    const { title, action: fixText, where } = M.findingAdvice(ctx.idx, f);
+    const known = f.name && ctx.idx.skills.has(f.name);
+    const rec = f.kind === "HURTS" ? M.latestHelpRecord(ctx.bundle, f.name) : null;
+    const tools: Array<string> = f.kind === "HURTS" ? f.agent_tools : f.agent_tool ? [f.agent_tool] : [];
+    return {
+      id: `${f.kind}-${f.name || ""}-${f.agent_tool || ""}-${i}`,
+      kind: f.kind,
+      title,
+      scope: tools.length ? `in ${tools.map((t) => M.toolName(ctx.idx, t)).join(", ")}` : undefined,
+      why: f.kind === "HURTS" ? undefined : f.message,
+      fix: f.kind === "PARSE" ? "Fix the front matter in the file below, then scan again." : fixText,
+      paths: where,
+      actions: (
+        <>
+          {known && <Link to={{ view: "skill", name: f.name }}>Open {f.name}</Link>}
+          {f.kind === "DUPLICATE" && <Link to={{ view: "tools" }}>See the agent tools' folders</Link>}
+          {f.kind === "UNREADABLE" && <Link to={{ view: "sources" }}>See the sources</Link>}
+          {rec && <Link to={{ view: "result", name: f.name, id: rec.id }}>Open the result</Link>}
+        </>
+      ),
+    };
+  });
   return (
-    <section aria-labelledby="attention" className="space-y-3">
-      <h2 id="attention" tabIndex={-1} className="flex items-center gap-2 font-display text-xl font-bold tracking-tight outline-none">
-        Needs attention <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-xs" data-count="attention">{ranked.length}</span>
-      </h2>
-      {ranked.length === 0 ? <p className="text-sm text-helps">Nothing needs attention.</p> : (
-        <ol className="sh-card divide-y overflow-hidden">
-          {ranked.map((f: Any, i: number) => (
-            <li key={`${f.kind}-${f.name || ""}-${i}`} data-kind={f.kind} className={cn("space-y-1.5 px-5 py-4", f.kind === "HURTS" && "bg-hurts-bg/40")}>
-              <div className="flex flex-wrap items-center gap-2">
-                <Finding kind={f.kind} />
-                {f.name && ctx.idx.skills.has(f.name) && <Link to={{ view: "skill", name: f.name }} className="font-semibold hover:underline">{f.name}</Link>}
-                {f.agent_tool && <Chip>in {M.toolName(ctx.idx, f.agent_tool)}</Chip>}
-              </div>
-              <p className="text-sm">{f.message}</p>
-              <Paths paths={f.paths} />
-              <p className="flex flex-wrap gap-3 text-xs">
-                {f.kind === "DUPLICATE" && <Link to={{ view: "tools" }}>See the agent tools' folders</Link>}
-                {f.kind === "UNREADABLE" && <Link to={{ view: "sources" }}>See the sources</Link>}
-                {f.kind === "HURTS" && M.latestHelpRecord(ctx.bundle, f.name) && (
-                  <Link to={{ view: "result", name: f.name, id: M.latestHelpRecord(ctx.bundle, f.name).id }}>Open the result</Link>
-                )}
-              </p>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+    <IssueList id="attention" title="Needs attention" issues={issues} kinds={KINDS} limit={6}
+      empty={<p className="px-5 pb-5 text-sm text-helps">Nothing needs attention.</p>} />
   );
 }
 

@@ -95,6 +95,14 @@ VENDORED_FALSE_HITS = {
          '{a.action}{a.target && <span className="font-mono text-sm font-normal text-muted-foreground"> · {a.target}</span>}'},
     # work-views names its own function open(run); window.open is never called.
     ("work-views.tsx", "window.open"): None,
+    # Two kit parts Skill Hall does not render (the kit installs whole). A typed empty array (`out: T[] = []`) reads
+    # as node[k] = v; the chart measures colours on a canvas and a probe span, never script or markup; the run trace
+    # links a step to its own href, and Skill Hall passes it no steps.
+    ("chart.tsx", "a property set by a computed name"): {"const out: number[] = [];"},
+    ("chart.tsx", "createElement"): {'const c = document.createElement("canvas");', 'const probe = document.createElement("span");'},
+    ("run-trace.tsx", "a property set by a computed name"): {"const out: Step[] = [];"},
+    ("run-trace.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {'<a href={step.href} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}'},
 }
 VENDORED = ("components/ui/", "components/workbench/")
 COMPUTED = re.compile(r"[\w$)\]]\[[^\]]*\]\s*[-+*/%&|^?]{0,3}=(?![=>])")  # node[k] = v, node[k] += v
@@ -140,9 +148,9 @@ def find_sinks_in(paths: list[Path], allow=None) -> list[str]:
                     found.append(f"{path.name}:{i + 1}: {what}")
             if re.search(r"\bsetAttribute(NS)?\s*\(", line):
                 found.append(f"{path.name}:{i + 1}: setAttribute")
-            if COMPUTED.search(line):
+            if COMPUTED.search(line) and not (allow and allow(path, line, "a property set by a computed name")):
                 found.append(f"{path.name}:{i + 1}: a property set by a computed name")
-            if re.search(r"\bcreateElement(NS)?\s*\(", line):
+            if re.search(r"\bcreateElement(NS)?\s*\(", line) and not (allow and allow(path, line, "createElement")):
                 found.append(f"{path.name}:{i + 1}: createElement")
     return found
 

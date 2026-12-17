@@ -235,8 +235,12 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         step = p.locator('section[aria-labelledby="next-step"]').text_content() or ""
         r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the overview prints no empty part", str(stray_words(w)))
-        r.check(p.locator("section[aria-labelledby=attention] li[data-kind]").count() == len(catalog["findings"]),
-                f"{label}: every finding is listed")
+        att = p.locator("section[aria-labelledby=attention]")
+        r.check((att.locator('[data-count="attention"]').text_content() or "").strip() == str(len(catalog["findings"])),
+                f"{label}: Needs attention counts every finding")
+        if att.get_by_role("button", name="Show all").count():
+            att.get_by_role("button", name="Show all").click()
+        r.check(att.locator("li[data-kind]").count() == len(catalog["findings"]), f"{label}: every finding is listed")
         r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
                 f"{label}: the shield shows in the sidebar")
         p.click("#trust")
@@ -444,7 +448,7 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
     try:
         w.go(base + "#/")
         r.check(h1(w) == "Overview", f"{label}: the overview opens on an empty catalog")
-        text = p.locator("main main").text_content() or ""
+        text = p.locator("main").text_content() or ""
         r.check("No skills found yet" in text, f"{label}: an empty catalog says no skills found yet", text[:200])
         r.check("All clear" not in text and "Nothing needs attention" not in text,
                 f"{label}: an empty catalog is not all clear", text[:300])
@@ -510,7 +514,7 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
         r.check(h1(w) == "Settings", f"{label}: the settings view opens")
         r.check(current_nav(p) == ["Settings"], f"{label}: the Settings entry is current", str(current_nav(p)))
         if not local:
-            text = p.locator("main main").text_content() or ""
+            text = p.locator("main").text_content() or ""
             r.check("made without the configuration" in text, f"{label}: an export says it has no configuration", text[:200])
             return
         banner = (p.locator('main [role="note"]').first.text_content() or "").strip()
@@ -1025,7 +1029,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         coloured = {bg for st, bg in marks if st in ("ok", "fail")}
         r.check({"info", "ok"} <= states and len(neutral) == 1 and not (neutral & coloured),
                 f"{label}: only a pass or a fail is coloured; information rows are neutral", str(marks))
-        text = p.locator("main main").text_content() or ""
+        text = p.locator("main").text_content() or ""
         r.check(re.search(r"\d+ (attempt|prompt)s?\b", text) is not None and "1 attempts" not in text
                 and " - win" not in text, f"{label}: counts meet their nouns", text[:300])
         r.check(not stray_words(w), f"{label}: the result prints no empty part", str(stray_words(w)))
@@ -1033,7 +1037,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         names = [x.get_attribute("data-proposer") for x in p.locator("[data-proposer]").all()]
         r.check(names == ["file", "skillopt", "command", "my-loop"], f"{label}: Improve lists the proposers, yours last",
                 str(names))
-        r.check("loop/run.py" not in (p.locator("main main").text_content() or ""),
+        r.check("loop/run.py" not in (p.locator("main").text_content() or ""),
                 f"{label}: a proposer's command line stays off the page")
         row = p.locator(f'[data-proposal="{RESULT_SKILL}/2026-12-01T00-00-00Z"]')
         row_text = row.text_content() or ""

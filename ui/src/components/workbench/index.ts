@@ -1,4 +1,4 @@
-// @wb-kit name=wb-kit title="Workbench kit (everything)" deps= ui= kit=wb-log,wb-sparkline,wb-agent-avatar,wb-state-badge,wb-stat-card,wb-run-list,wb-empty-state,wb-theme-toggle,wb-page-header,wb-app-shell,wb-chat-pane,wb-notify,wb-command-palette,wb-work-views,wb-approvals,wb-data-table,wb-settings-form,wb-picker,wb-confirm,wb-task-composer,wb-quick-chat,wb-settings-nav,wb-account-menu
+// @wb-kit name=wb-kit title="Workbench kit (everything)" deps= ui= kit=wb-log,wb-sparkline,wb-agent-avatar,wb-state-badge,wb-stat-card,wb-run-list,wb-empty-state,wb-load-state,wb-theme-toggle,wb-page-header,wb-app-shell,wb-chat-pane,wb-notify,wb-command-palette,wb-work-views,wb-approvals,wb-data-table,wb-settings-form,wb-picker,wb-confirm,wb-task-composer,wb-quick-chat,wb-settings-nav,wb-account-menu,wb-chart,wb-run-trace,wb-issue-list
 export * from "./log";
 export * from "./sparkline";
 export * from "./agent-avatar";
@@ -6,6 +6,7 @@ export * from "./state-badge";
 export * from "./stat-card";
 export * from "./run-list";
 export * from "./empty-state";
+export * from "./load-state";
 export * from "./theme-toggle";
 export * from "./page-header";
 export * from "./app-shell";
@@ -22,3 +23,6 @@ export * from "./task-composer";
 export * from "./quick-chat";
 export * from "./settings-nav";
 export * from "./account-menu";
+export * from "./chart";
+export * from "./run-trace";
+export * from "./issue-list";
