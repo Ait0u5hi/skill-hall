@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
 from . import __version__
 from .evaluate import all_records, cell_text, latest_records, records_for, ui_record, version_cell
+from .files import write_text_atomic
 from .judge_check import all_checks, matching_check
 from .lint import lint_cells
 from .skillscan import scan_cells
@@ -611,14 +610,6 @@ def write_scorecard(card: dict, out_dir: Path) -> list[Path]:
     for name, text in (("scorecard.json", json.dumps(card, indent=2, ensure_ascii=False, allow_nan=False) + "\n"),
                        ("SCORECARD.md", render_markdown(card))):
         target = out_dir / name
-        fd, tmp = tempfile.mkstemp(prefix=f".{name}.", dir=out_dir)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(text)
-            os.replace(tmp, target)
-        except BaseException:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-            raise
+        write_text_atomic(target, text)
         written.append(target)
     return written

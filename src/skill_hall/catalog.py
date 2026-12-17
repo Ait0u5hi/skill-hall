@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
-from .agents import AgentTool, FolderSpec, agent_tools
+from .agents import FolderSpec, agent_tools
 from .config import Config
 from .paths import HomeScrubber
 from .scan import Found, SkillDoc, Variant, Walk, git_info, read_skill_md, variant_of, walk_for_skills

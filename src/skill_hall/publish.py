@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import __version__
+from .files import write_text_atomic
 from .library import TIERS, Finding, check_layout, check_policy, front_matter, skills_under
 
 PUBLISH_SCHEMA = "skill-hall/publish@0"
@@ -125,15 +126,7 @@ def _json(value: object) -> str:
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    write_text_atomic(path, text)
 
 
 def _description(skill_md: Path) -> str:
