@@ -33,6 +33,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -339,6 +340,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 60  # seconds a connection may sit idle or half-sent before it is closed, so idle ones do not pile up
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    replied = False  # whether this request has its answer already (_reply)
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002 - the base class's name
         return  # print nothing per request
@@ -369,10 +371,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and self._path() not in POST_PATHS:
             self._refuse_method()
             return
+        self.replied = False
         try:
             self._gated(body)
         except Refused as no:
             self._json(no.status, {"error": no.reason, **no.extra}, close=self.command == "POST")
+        except Exception as exc:  # noqa: BLE001 - a failure of this server's own still gets an answer
+            # Without this the connection closed with no answer at all, which a browser shows as a network failure.
+            # Only the kind is printed: a message can hold a path, and nothing of a request is kept.
+            print(f"skill-hall ui: a request failed ({type(exc).__name__})", file=sys.stderr, flush=True)
+            if not self.replied:
+                self._json(500, {"error": "skill-hall ui failed on this request; try again, and see its output if it "
+                                          "fails again"}, close=True)
+            else:
+                self.close_connection = True
 
     # ---------- The sign-in ----------
 
@@ -584,6 +596,7 @@ class Handler(BaseHTTPRequestHandler):
             self.request_version = "HTTP/1.0"
             close = True
         data = payload.encode("utf-8") if isinstance(payload, str) else payload
+        self.replied = True
         self.send_response(code)
         for key, value in SECURITY_HEADERS + tuple(extra):
             self.send_header(key, value)

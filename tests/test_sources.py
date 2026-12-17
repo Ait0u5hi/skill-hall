@@ -62,6 +62,7 @@ class Check(Folders):
             "": "Type a folder", "skills": "full path", "~/missing": "no folder at ~/missing",
             "~/note.txt": "is a file", "~": "whole home folder", str(self.outside): "inside your home folder",
             "~/link-out": "inside your home folder", "~/skills/alpha": "one skill", "~/a\0b": "not a path",
+            "~/" + "a" * 300: "not a path",  # a name longer than the file system takes raised OSError
         }
         for raw, words in cases.items():
             with self.subTest(raw=raw), self.assertRaises(SourceRefused) as caught:

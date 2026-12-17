@@ -4,6 +4,8 @@ an eval runs only an existing .eval.yaml file under the home folder, with checke
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
@@ -275,6 +277,25 @@ class Served(_Served):
                          headers={**JSON, "Origin": "http://evil.example"})[0]
         self.assertEqual(status, 403)
         self.assertEqual(len(seen), 3, "a post from another site reaches nothing")
+
+    def test_a_failure_of_the_servers_own_is_a_500_and_the_server_keeps_answering(self):
+        # An error that was not a refusal used to close the connection with no answer, which the page shows as a
+        # network failure with nothing to go on.
+        server = self.serve_with_jobs(protected=True)
+
+        def act(path, given):
+            raise OSError(36, "File name too long", "private-folder-name")
+        server.jobs.act_fn = act
+        session = session_of(self.sign_in(server)[1])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            status, headers, body = request(server.port, "POST", "/api/sources/check", cookie=session, headers=JSON,
+                                            body=b'{"path": "~/x"}')
+        self.assertEqual(status, 500)
+        self.assertEqual(headers["Connection"], "close")
+        self.assertIn("failed on this request", json.loads(body)["error"])
+        self.assertNotIn("private-folder-name", body.decode() + err.getvalue(), "only the kind of failure is named")
+        self.assertIn("OSError", err.getvalue())
+        self.assertEqual(request(server.port, "GET", "/api/jobs", cookie=session)[0], 200)
 
     def test_a_server_with_no_jobs_answers_503_and_lists_none(self):
         server = self.serve(protected=True)
