@@ -16,7 +16,7 @@ from pathlib import Path
 
 from catalog_fixtures import Home
 
-from skill_hall import evaluate as ev
+from skill_hall import eval_records, evaluate as ev
 
 FAKE_CALIPER = r'''
 import json, os, sys, yaml
@@ -723,16 +723,16 @@ class Eval(unittest.TestCase):
         evals = ui_measures(catalog, self.state)["evals"]
         self.assertEqual([e["method"]["answers_from"] for e in evals], [first["generated_at"], None],
                          "the rejudged record is the newest, and says whose answers it judged")
-        self.assertEqual(ev.latest_records(self.state)["tidy"]["method"].get("answers_from"), first["generated_at"])
+        self.assertEqual(eval_records.latest_records(self.state)["tidy"]["method"].get("answers_from"), first["generated_at"])
 
     def test_the_web_record_marks_a_result_judged_with_an_older_judge_prompt(self):
         self.run_eval(str(self.spec()))
         rec = self.record()
-        self.assertIs(ev.ui_record("now", rec)["method"]["judge_current"], True)
+        self.assertIs(eval_records.ui_record("now", rec)["method"]["judge_current"], True)
         older = {**rec, "method": {**rec["method"], "judge": {**rec["method"]["judge"], "prompt": "pairwise/3"}}}
-        self.assertIs(ev.ui_record("old", older)["method"]["judge_current"], False)
+        self.assertIs(eval_records.ui_record("old", older)["method"]["judge_current"], False)
         unknown = {**rec, "method": {**rec["method"], "judge": {}}}
-        self.assertIsNone(ev.ui_record("unknown", unknown)["method"]["judge_current"])
+        self.assertIsNone(eval_records.ui_record("unknown", unknown)["method"]["judge_current"])
 
     def test_answers_are_kept_when_the_judge_fails_and_can_be_judged_later(self):
         spec = self.spec()
