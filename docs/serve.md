@@ -65,6 +65,11 @@ Each read of a skill's `SKILL.md` is written as a skill-use event in this machin
 machine, with `"via": "mcp"` and the SHA-256 of `SKILL.md` as it is on disk. Reading a skill's other files is not a
 load. Measured with Claude Code 2.1.346: every load read `SKILL.md` again, also within the 5 minutes the server lets
 a client cache it (11 loads in 5 sessions, 11 reads). A client that caches longer would count fewer loads, never
-more. A machine that also records usage with hooks may record the same load under the served name (`<server>:<name>` in Claude Code), on a row of its own; that is not checked yet.
+more.
+
+A machine that also records usage with hooks records a load the agent chose as `<server>:<name>` (measured with Claude
+Code 2.1.346, the same second as the server's read; a load typed as `/<server>:<name>` was not recorded by the hook).
+When both records reach one scorecard, a hook event named `<x>:<name>` within 10 seconds of a served load of `<name>`
+counts as that load, once, and adds what only the hook knows: who invoked it, the agent tool and the session.
 
 Nothing else of a request is kept: no prompt, no client address, no request log.

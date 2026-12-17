@@ -49,6 +49,50 @@ def _match(name: object, known: set[str]) -> str | None:
     return None
 
 
+SERVED_TWIN_SECONDS = 10
+
+
+def without_served_twins(uses: Iterable[dict]) -> list[dict]:
+    """The use events with each load counted once when two records saw it: `skill-hall serve` records a read of a
+    SKILL.md as <name> with "via": "mcp", and the agent tool's hook on the other machine records the same load as
+    <server>:<name> (measured with Claude Code 2.1.346: the same second). A hook event named <x>:<name> within
+    SERVED_TWIN_SECONDS of an unpaired served event for <name> is that load: it is dropped, and the served event takes
+    what only the hook knows (invoked_by, tool, session, project). Each served event pairs with one hook event at most,
+    the nearest in time.
+    ceiling: two different loads of one skill, one served and one from a plugin also named <x>:<name>, within the same
+    few seconds would count once."""
+    events = list(uses)
+    served: dict[str, list[tuple[float, int]]] = {}
+    for j, e in enumerate(events):
+        if e.get("via") == "mcp" and isinstance(e.get("skill"), str) and (t := _epoch(e.get("ts"))) is not None:
+            served.setdefault(e["skill"], []).append((t, j))
+    if not served:
+        return events
+    twin_of: dict[int, int] = {}  # served event index -> the hook event index paired with it
+    dropped: set[int] = set()
+    for i, e in enumerate(events):
+        name = e.get("skill")
+        if e.get("via") == "mcp" or not isinstance(name, str) or ":" not in name:
+            continue
+        t = _epoch(e.get("ts"))
+        candidates = [(abs(ts - t), j) for ts, j in served.get(name.split(":", 1)[1], ())
+                      if t is not None and j not in twin_of and abs(ts - t) <= SERVED_TWIN_SECONDS]
+        if candidates:
+            j = min(candidates)[1]
+            twin_of[j] = i
+            dropped.add(i)
+    out = []
+    for k, e in enumerate(events):
+        if k in dropped:
+            continue
+        if k in twin_of:
+            hook = events[twin_of[k]]
+            e = {**e, **{f: hook[f] for f in ("invoked_by", "tool", "session", "project")
+                         if e.get(f) is None and hook.get(f) is not None}}
+        out.append(e)
+    return out
+
+
 def _week(ts: str) -> str:
     try:
         year, week, _ = datetime.fromisoformat(ts.replace("Z", "+00:00")).isocalendar()
@@ -154,7 +198,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
     uses_total = 0
     tool_ids = {t["id"] for t in catalog.get("agent_tools", [])}
     by_tool = {t: 0 for t in sorted(tool_ids)}
-    for event in within(uses, since, now):
+    for event in within(without_served_twins(uses), since, now):
         uses_total += 1
         if event.get("tool") in tool_ids:
             by_tool[event["tool"]] += 1
@@ -366,7 +410,7 @@ def build_trends(catalog: dict, uses: Iterable[dict], ends: Iterable[dict], week
     sessions = _session_models(costs, since, now)
     by_model: dict[str, dict] = {}
     no_model: dict[str, int] = {}
-    for event in within(uses, since, now):
+    for event in within(without_served_twins(uses), since, now):
         i = slot.get(_week(event["ts"]))
         if i is None:
             continue

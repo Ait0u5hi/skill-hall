@@ -277,3 +277,27 @@ class Trends(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServedTwins(unittest.TestCase):
+    """A load that skill-hall serve recorded and the agent's hook recorded too is counted once."""
+
+    SERVED = {"schema": "skill-use/0", "ts": "2026-12-17T04:57:28Z", "skill": "alpha", "skill_sha256": "a" * 64,
+              "invoked_by": None, "tool": None, "session": None, "machine": "laptop", "via": "mcp"}
+    HOOK = {"schema": "skill-use/0", "ts": "2026-12-17T04:57:28Z", "skill": "hub:alpha", "skill_sha256": None,
+            "invoked_by": "model", "tool": "claude-code", "session": "848a35d77bbc7b4f"}
+
+    def test_a_hook_event_at_the_same_time_is_the_same_load(self):
+        from skill_hall.scorecard import without_served_twins
+        out = without_served_twins([self.SERVED, self.HOOK])
+        self.assertEqual(len(out), 1)
+        self.assertEqual((out[0]["skill"], out[0]["via"], out[0]["invoked_by"], out[0]["session"]),
+                         ("alpha", "mcp", "model", "848a35d77bbc7b4f"))
+
+    def test_far_apart_or_unpaired_events_all_count(self):
+        from skill_hall.scorecard import without_served_twins
+        later = {**self.HOOK, "ts": "2026-12-17T04:58:28Z"}
+        self.assertEqual(len(without_served_twins([self.SERVED, later])), 2)
+        self.assertEqual(len(without_served_twins([self.SERVED, self.HOOK, {**self.HOOK, "session": "1" * 16}])), 2)
+        self.assertEqual(len(without_served_twins([self.SERVED, {**self.HOOK, "skill": "hub:beta"}])), 2)
+        self.assertEqual(len(without_served_twins([self.HOOK, {**self.HOOK, "ts": "2026-12-17T04:57:29Z"}])), 2)
