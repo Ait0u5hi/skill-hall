@@ -334,7 +334,10 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
 
         w.go(base + "#/skills")
         r.check(count(w, "skills-list") == f"{total} of {total} skills shown", f"{label}: the skills list counts every skill")
-        r.check(p.locator("main table tbody tr").count() == total, f"{label}: the list holds every skill", str(p.locator("main table tbody tr").count()))
+        shown = p.locator("main table tbody tr").count()
+        r.check(shown == min(total, 25), f"{label}: the list shows its first page of skills (25 a page)", str(shown))
+        footer = p.locator("main section").filter(has=p.locator("table")).first.text_content() or ""
+        r.check(total <= 25 or f"of {total}" in footer, f"{label}: the table's footer counts every skill", footer[-80:])
         p.get_by_placeholder("Filter").fill("gamma")
         r.check(p.locator("main table tbody tr").count() == 1, f"{label}: the filter box narrows the list")
         gamma = next(i for i in catalog["instances"] if i["name"] == "gamma")
