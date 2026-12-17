@@ -1,10 +1,14 @@
 // The overview: harm first. A skill whose with/without test says it makes answers worse leads the page in red, then
 // the verdicts across the catalog, the numbers at a glance, the next step, and everything that needs attention.
 
-import { AlertTriangle, ArrowRight, CheckCircle2, FlaskConical, Layers } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Copy, FlaskConical, Layers } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { StatGrid, type Stat } from "@/components/workbench/stat-card";
 import { EmptyState } from "@/components/workbench/empty-state";
+import { copyText } from "@/components/workbench/copy";
 import { IssueList, type Issue, type IssueKind } from "@/components/workbench/issue-list";
+import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/frame";
@@ -37,7 +41,7 @@ function Harm({ hurting }: { hurting: Any[] }) {
       className="wb-enter overflow-hidden rounded-2xl bg-card ring-1 ring-hurts/40" >
       <div className="flex flex-wrap items-center gap-3 bg-hurts-bg px-5 py-4 text-hurts">
         <AlertTriangle className="size-5 shrink-0" aria-hidden />
-        <h2 id="harm" tabIndex={-1} className="min-w-0 flex-1 font-display text-lg font-bold tracking-tight">
+        <h2 id="harm" tabIndex={-1} className="min-w-0 flex-1 basis-56 font-display text-lg font-bold tracking-tight">
           {hurting.length === 1 ? "1 skill makes answers worse" : `${hurting.length} skills make answers worse`}
         </h2>
         <span className="font-mono text-xs">from their latest with/without tests</span>
@@ -228,38 +232,67 @@ const KINDS: Record<string, IssueKind> = {
   DUPLICATE: { label: "Duplicate", plural: "Duplicates", tone: "info" },
   FORK: { label: "Fork", plural: "Forks", tone: "note" },
 };
+const WORD: Record<string, string> = { HURTS: "makes answers worse", DUPLICATE: "duplicate", FORK: "fork", PARSE: "front matter unreadable", UNREADABLE: "unreadable" };
 
-// Everything that needs attention as one ranked list (kit wb-issue-list): a headline per finding from the same advice
-// the next step gives, the backend's own words as the why, the fix, the paths and the links behind a disclosure.
+// The fix as a command to copy: skill-hall only reads, so the page hands it over and the next scan shows it worked.
+function CopyFix({ label, text }: { label: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button type="button" size="sm" variant="outline" className="wb-press rounded-full" title={text} data-fix="copy"
+      onClick={async () => { logAction("attention.copy-fix", { label }); if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 2000); } }}>
+      {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}{copied ? "Copied" : label}
+      <span className="sr-only" aria-live="polite">{copied ? "Copied to the clipboard" : ""}</span>
+    </Button>
+  );
+}
+
+// Everything that needs attention as one ranked list (kit wb-issue-list), one row per skill: a skill with three
+// findings is one thing to fix, not three rows. The row leads with its worst finding; opened, it says each finding in
+// a sentence, what to do, the paths, and the command that fixes each one, to copy.
 function Attention() {
   const ctx = useApp();
   const ranked = [...M.hurtingSkills(ctx.idx, ctx.tool, ctx.bundle.measures), ...M.rankFindings(M.findingsFor(ctx.idx, ctx.tool))];
-  const issues: Array<Issue> = ranked.map((f: Any, i: number) => {
-    const { title, action: fixText, where } = M.findingAdvice(ctx.idx, f);
-    const known = f.name && ctx.idx.skills.has(f.name);
-    const rec = f.kind === "HURTS" ? M.latestHelpRecord(ctx.bundle, f.name) : null;
-    const tools: Array<string> = f.kind === "HURTS" ? f.agent_tools : f.agent_tool ? [f.agent_tool] : [];
+  const groups = new Map<string, Any[]>();
+  for (const f of ranked) {
+    const key = f.name || (f.paths || [])[0] || f.message;
+    groups.set(key, [...(groups.get(key) || []), f]);
+  }
+  const toolsOf = (f: Any): string[] => (f.kind === "HURTS" ? f.agent_tools : f.agent_tool ? [f.agent_tool] : []);
+  const issues: Array<Issue> = [...groups.entries()].map(([key, fs]) => {
+    const lead = fs[0];
+    const advice = fs.map((f) => M.findingAdvice(ctx.idx, f));
+    const known = lead.name && ctx.idx.skills.has(lead.name);
+    const rec = fs.some((f) => f.kind === "HURTS") ? M.latestHelpRecord(ctx.bundle, lead.name) : null;
+    const tools = [...new Set(fs.flatMap(toolsOf))];
+    const fixes = fs.map((f) => M.fixCommand(f)).filter(Boolean);
+    const one = fs.length === 1;
     return {
-      id: `${f.kind}-${f.name || ""}-${f.agent_tool || ""}-${i}`,
-      kind: f.kind,
-      title,
-      scope: tools.length ? `in ${tools.map((t) => M.toolName(ctx.idx, t)).join(", ")}` : undefined,
-      why: f.kind === "HURTS" ? undefined : f.message,
-      fix: f.kind === "PARSE" ? "Fix the front matter in the file below, then scan again." : fixText,
-      paths: where,
+      id: `${lead.kind}-${key}`,
+      kind: lead.kind,
+      title: one ? advice[0].title : `${lead.name}: ${M.countOf(fs.length, "problem")} (${fs.map((f) => WORD[f.kind] || f.kind).join(", ")})`,
+      scope: tools.length > 2 ? `in ${tools.length} agent tools` : tools.length ? `in ${tools.map((t) => M.toolName(ctx.idx, t)).join(", ")}` : undefined,
+      why: one ? (lead.kind === "HURTS" ? undefined : lead.message) : (
+        <ul className="list-disc space-y-1 pl-4">{fs.map((f, i) => <li key={i}>{f.message}</li>)}</ul>
+      ),
+      fix: one ? (lead.kind === "PARSE" ? "Fix the front matter in the file below, then scan again." : advice[0].action)
+        : <ul className="list-disc space-y-1 pl-4">{advice.map((a, i) => <li key={i}>{String(a.action).replace(`${fs[i].message}. `, "")}</li>)}</ul>,
+      paths: [...new Set(advice.flatMap((a) => a.where))],
       actions: (
         <>
-          {known && <Link to={{ view: "skill", name: f.name }}>Open {f.name}</Link>}
-          {f.kind === "DUPLICATE" && <Link to={{ view: "tools" }}>See the agent tools' folders</Link>}
-          {f.kind === "UNREADABLE" && <Link to={{ view: "sources" }}>See the sources</Link>}
-          {rec && <Link to={{ view: "result", name: f.name, id: rec.id }}>Open the result</Link>}
+          {fixes.map((x: Any, i: number) => <CopyFix key={i} label={x.label} text={x.text} />)}
+          {known && <Link to={{ view: "skill", name: lead.name }}>Open {lead.name}</Link>}
+          {fs.some((f) => f.kind === "DUPLICATE") && <Link to={{ view: "tools" }}>See the agent tools' folders</Link>}
+          {lead.kind === "UNREADABLE" && <Link to={{ view: "sources" }}>See the sources</Link>}
+          {rec && <Link to={{ view: "result", name: lead.name, id: rec.id }}>Open the result</Link>}
         </>
       ),
     };
   });
   return (
-    <IssueList id="attention" title="Needs attention" issues={issues} kinds={KINDS} limit={6}
-      empty={<p className="px-5 pb-5 text-sm text-helps">Nothing needs attention.</p>} />
+    <div data-count-findings={ranked.length}>
+      <IssueList id="attention" title="Needs attention" issues={issues} kinds={KINDS} limit={6}
+        empty={<p data-state="all-clear" className="px-5 pb-5 text-sm text-helps">Nothing needs attention.</p>} />
+    </div>
   );
 }
 
@@ -312,6 +345,7 @@ export function Overview() {
         </p>
       ) : null}
       <StatGrid stats={stats} />
+      <Attention />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Verdicts names={names} v={v} />
         <NextStep />
@@ -335,7 +369,6 @@ export function Overview() {
           ))}
         </dl>
       </details>
-      <Attention />
     </Page>
   );
 }
