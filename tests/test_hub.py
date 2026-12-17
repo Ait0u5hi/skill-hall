@@ -186,6 +186,37 @@ class Served(_Served):
         self.assertEqual(len(sent), 1)
 
 
+    def test_a_large_backlog_goes_in_posts_the_hub_takes(self):
+        # 2,000 snags with long escaped fields once made one body of megabytes: the hub refused it (413) and the
+        # push was stuck on it for good. Each post now stays under the hub's body limit, and one event too large to
+        # send alone is skipped, not retried forever.
+        client = self.work / "client-state"
+        snag = {"schema": "snag/0", "ts": "2026-12-14T10:00:00Z", "id": "0123456789abcdef", "skill": "alpha",
+                "skill_sha256": None, "tool": "claude-code", **{f: "\u00e9" * 490 for f in ("tried", "expected", "got", "fix")}}
+        for _ in range(400):
+            append_event(hubmod.snags_dir(client), snag, hubmod.datetime(2026, 12, 14))
+        append_event(usage_dir(client), {**USE, "skill": "x" * 100, "junk": "y" * hubmod.EVENTS_BODY_LIMIT},
+                     hubmod.datetime(2026, 12, 14))
+        append_event(usage_dir(client), USE, hubmod.datetime(2026, 12, 14))
+        sizes = []
+
+        def hub(u, k, body):
+            sizes.append(len(body))
+            if len(body) > hubmod.EVENTS_BODY_LIMIT:
+                return 413, {"error": "too large"}
+            return 200, {"taken": len(json.loads(body)["events"])}
+        self.assertEqual(push(client, "http://x/", "k", hub, snags=True), (401, 1))
+        self.assertGreater(len(sizes), 2)
+        self.assertLessEqual(max(sizes), hubmod.EVENTS_BODY_LIMIT)
+        self.assertEqual(push(client, "http://x/", "k", hub, snags=True), (0, 0), "nothing left to send")
+
+    def test_an_answer_that_is_not_an_object_is_a_hub_error(self):
+        client = self.work / "client-state"
+        append_event(usage_dir(client), USE, hubmod.datetime(2026, 12, 14))
+        with self.assertRaises(HubError):
+            push(client, "http://x/", "k", lambda u, k, b: (502, ["not", "an", "object"]))
+
+
 class JoinTest(Temp):
     def test_join_keeps_the_address_and_key_privately_and_the_variables_win(self):
         config = self.root / "cfg" / "config.yaml"

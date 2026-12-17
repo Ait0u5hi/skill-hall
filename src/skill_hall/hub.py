@@ -437,9 +437,14 @@ def push(state: Path, url: str, key: str, sender: Sender = send, snags: bool = F
         _write_private(cursor_path, json.dumps(cursor, indent=2) + "\n")
 
     for name, end, events in _new_lines(state, cursor, snags):
-        for i in range(0, len(events), EVENTS_PER_POST):
-            chunk = events[i:i + EVENTS_PER_POST]
+        for chunk, too_big in _batches(events):
+            if not chunk:  # one event over the hub's body limit alone: the hub would refuse it every time
+                dropped += 1
+                keep(name, too_big)
+                continue
             status, answer = sender(url, key, json.dumps({"events": [e for _, e in chunk]}).encode("utf-8"))
+            if not isinstance(answer, dict):
+                answer = {}
             if status != 200:
                 raise HubError(f"the hub answered {status}: {answer.get('error', 'no reason given')}")
             taken += int(answer.get("taken") or 0)
@@ -448,3 +453,27 @@ def push(state: Path, url: str, key: str, sender: Sender = send, snags: bool = F
         if cursor.get(name) != end:
             keep(name, end)
     return taken, dropped
+
+
+def _batches(events: list[tuple[int, dict]]) -> Iterator[tuple[list[tuple[int, dict]], int]]:
+    """The events in posts the hub takes: at most EVENTS_PER_POST each, and a body of at most EVENTS_BODY_LIMIT bytes
+    (2,000 snags of 500 characters a field, escaped, run to megabytes). Yields (events, 0), or ([], offset after it)
+    for one event too large to send alone."""
+    room = EVENTS_BODY_LIMIT - len(json.dumps({"events": []}).encode("utf-8"))
+    batch: list[tuple[int, dict]] = []
+    size = 0
+    for at, event in events:
+        n = len(json.dumps(event).encode("utf-8")) + len(", ")
+        if n > room:
+            if batch:
+                yield batch, 0
+                batch, size = [], 0
+            yield [], at
+            continue
+        if batch and (len(batch) >= EVENTS_PER_POST or size + n > room):
+            yield batch, 0
+            batch, size = [], 0
+        batch.append((at, event))
+        size += n
+    if batch:
+        yield batch, 0
