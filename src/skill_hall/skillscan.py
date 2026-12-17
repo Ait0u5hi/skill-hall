@@ -25,6 +25,7 @@ from pathlib import Path
 
 import yaml
 
+from .files import plain_name
 from .lint import reference_copy
 
 SCHEMA = "skill-hall/skill-scan@0"
@@ -61,10 +62,6 @@ def at_least(finding: dict, floor: str) -> bool:
 
 def scan_dir(state: Path) -> Path:
     return state / "scan"
-
-
-def _safe(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:128] or "_"
 
 
 def find_tool(name: str, given: str | None) -> str | None:
@@ -238,7 +235,7 @@ def scan_catalog(catalog: dict, state: Path, home: Path, tools: dict[str, str | 
                   "notes": ["the skill's own .gitleaks.toml applied to Gitleaks"] if own_config else []}
         target = scan_dir(state)
         target.mkdir(parents=True, exist_ok=True)
-        path = target / f"{_safe(skill['name'])}.json"
+        path = target / f"{plain_name(skill['name'])}.json"
         tmp = path.with_name(f".{path.name}.{os.getpid()}")
         tmp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
@@ -252,7 +249,7 @@ def scan_cells(catalog: dict, state: Path) -> dict[str, dict]:
     cells = {}
     for skill in catalog.get("skills", []):
         try:
-            rec = json.loads((scan_dir(state) / f"{_safe(skill['name'])}.json").read_text(encoding="utf-8"))
+            rec = json.loads((scan_dir(state) / f"{plain_name(skill['name'])}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not isinstance(rec, dict) or rec.get("schema") != SCHEMA or rec.get("skill") != skill["name"]:

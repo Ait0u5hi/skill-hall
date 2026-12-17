@@ -29,7 +29,6 @@ Proposers:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -44,6 +43,7 @@ from pathlib import Path
 import yaml
 
 from . import __version__
+from .files import file_sha256, folder_sha256
 from .library import front_matter
 from .paths import expand_user_path
 
@@ -67,18 +67,6 @@ class Proposer:
     kind: str  # file, skillopt or command
     argv: list[str] = field(default_factory=list)
     candidate: Path | None = None  # kind file
-
-
-def folder_sha256(folder: Path) -> str:
-    """One hash over every file of a skill folder (relative path and content): the same as `eval` records."""
-    h = hashlib.sha256()
-    for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
-        h.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    return h.hexdigest()
-
-
-def file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _evals_sha256(folder: Path) -> str | None:

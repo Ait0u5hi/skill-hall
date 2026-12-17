@@ -41,6 +41,7 @@ from typing import Callable, Iterable, Iterator
 import yaml
 
 from . import __version__
+from .files import file_sha256, folder_sha256, plain_name
 from .usage import iso
 
 EVAL_SCHEMA = "skill-hall/eval@0"
@@ -1075,7 +1076,7 @@ def eval_dir(state: Path) -> Path:
 
 
 def write_record(record: dict, state: Path) -> Path:
-    folder = eval_dir(state) / _safe(record["skill"])
+    folder = eval_dir(state) / plain_name(record["skill"])
     folder.mkdir(parents=True, exist_ok=True)
     stamp = record["generated_at"].replace(":", "-")
     fd, tmp = tempfile.mkstemp(prefix=".eval.", dir=folder)
@@ -1095,10 +1096,6 @@ def write_record(record: dict, state: Path) -> Path:
         return target
     os.replace(tmp, target)
     return target
-
-
-def _safe(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:128] or "_"
 
 
 # Kept answers. An eval's record holds numbers only, so a new judge (another model, another prompt version) could only
@@ -1124,7 +1121,7 @@ def save_answers(spec: Spec, runs: dict[str, ArmRun], k: int, runner: dict, sand
                  home: str | None, generated_at: str, state: Path) -> Path:
     """Every arm's answers, outcomes, prompts and run numbers, for `eval --rejudge`; named like the record of the
     same run (generated_at). Written before the judge runs, so a judge that fails leaves answers to judge again."""
-    folder = answers_dir(state) / _safe(spec.skill)
+    folder = answers_dir(state) / plain_name(spec.skill)
     _private_folder(folder)
     data = {
         "schema": ANSWERS_SCHEMA,
@@ -1569,18 +1566,6 @@ def _sandbox(container: Container | None) -> str:
 
 # New-version tests (ADR 0006): is the new version better than the one in use, and does it lose any task?
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def folder_sha256(folder: Path) -> str:
-    """One hash over every file of a skill folder (relative path and content), so a changed script shows."""
-    h = hashlib.sha256()
-    for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
-        h.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    return h.hexdigest()
-
-
 def loaded(run: ArmRun) -> bool:
     """Whether the agent loaded the skill in any attempt where loading could be seen. A run that never loaded it ran
     the bare agent, so comparing it with another arm says nothing about the skill."""
@@ -1700,7 +1685,7 @@ def held_out_uses(state: Path, skill: str, spec_sha: str) -> int:
 
 def _records(state: Path, skill: str) -> list[dict]:
     out = []
-    for path in sorted((eval_dir(state) / _safe(skill)).glob("*.json")):
+    for path in sorted((eval_dir(state) / plain_name(skill)).glob("*.json")):
         try:
             rec = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -1757,7 +1742,7 @@ def run_candidate(spec: Spec, candidate_md: Path, k: int, model: str | None, jud
         "spec": spec.path.name,
         "spec_sha256": spec.sha256,
         "try": tries + 1,
-        "versions": {"current_sha256": _sha256(spec.skill_md), "candidate_sha256": _sha256(candidate_md),
+        "versions": {"current_sha256": file_sha256(spec.skill_md), "candidate_sha256": file_sha256(candidate_md),
                      "candidate_folder_sha256": folder_sha256(candidate_md.parent)},
         "method": {
             "k": k, "isolated": True, "unit": "prompt", "interval": "95% Student t over prompts, ties count half",

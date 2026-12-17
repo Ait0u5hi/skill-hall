@@ -18,13 +18,12 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .files import write_text_atomic
 from .evaluate import CANARIES, CANARY_TASKS, JUDGE_PROMPT_VERSION, EvalError, Judge, judge_task, pair_outcome
 from .usage import iso
 
@@ -216,11 +215,8 @@ def check_dir(state: Path) -> Path:
 def write_check(record: dict, state: Path) -> Path:
     folder = check_dir(state)
     folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".judge-check.", dir=folder)
     target = folder / f"{record['generated_at'].replace(':', '-')}.json"
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
-    os.replace(tmp, target)
+    write_text_atomic(target, json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
     return target
 
 
