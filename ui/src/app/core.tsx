@@ -7,6 +7,7 @@
 
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { AlertTriangle, Check, Copy } from "lucide-react";
+import { copyText } from "@/components/workbench/copy";
 import { IntervalTrack } from "@/components/workbench/interval";
 import { logAction } from "@/components/workbench/log";
 import { StateBadge, type BadgeTone } from "@/components/workbench/state-badge";
@@ -67,6 +68,8 @@ const VERDICT_TONE: Record<string, BadgeTone> = {
   hurts: "negative", helps: "positive", none: "neutral", noverdict: "caution", untested: "pending", ok: "positive",
 };
 export const verdictTone = (kind: string): BadgeTone => VERDICT_TONE[kind] || "neutral";
+// Skill Hall's verdict kinds on the kit interval's three: helps above 50%, hurts below, anything else across.
+export const intervalVerdict = (kind: string): "better" | "worse" | "unclear" => (kind === "helps" ? "better" : kind === "hurts" ? "worse" : "unclear");
 
 export function Verdict({ kind, word, size = "sm", className }: { kind: string; word: ReactNode; size?: "sm" | "lg"; className?: string }) {
   return <span data-verdict={kind} className="inline-flex shrink-0"><StateBadge tone={verdictTone(kind)} label={word} size={size}
@@ -132,9 +135,9 @@ export function CopyBlock({ text, label, name = "command" }: { text: string; lab
     selection.addRange(range);
   };
   const copy = async () => {
-    const how = await M.copyText(text, { clipboard: navigator.clipboard, legacy: () => { select(); return document.execCommand("copy"); } });
-    logAction("copy", { what: name, copied: how === "copied" });
-    if (how === "copied") {
+    const copied = await copyText(text);
+    logAction("copy", { what: name, copied });
+    if (copied) {
       setHint("");
       setWord("Copied");
     } else {

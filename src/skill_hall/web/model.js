@@ -1056,29 +1056,6 @@ export function searchedFolders(catalog) {
   return { folders, config };
 }
 
-// ---------- Copy, with a fallback ----------
-
-// Copies text, and says how: "copied" through the clipboard API, else "copied" through the legacy path (select the
-// text and copy the selection), else "selected" (the text is left selected for the person to copy). The clipboard API
-// exists only in a secure context (https or localhost): over plain http on a LAN address it is undefined.
-export async function copyText(text, { clipboard, legacy }) {
-  if (clipboard && typeof clipboard.writeText === "function") {
-    try {
-      await clipboard.writeText(text);
-      return "copied";
-    } catch {
-      // refused: fall through to the legacy path
-    }
-  }
-  let ok = false;
-  try {
-    ok = Boolean(legacy());
-  } catch {
-    ok = false;
-  }
-  return ok ? "copied" : "selected";
-}
-
 // ---------- Settings: what the configuration file says (bundle.settings, the local view only) ----------
 
 export const SETTINGS_SECTIONS = [
