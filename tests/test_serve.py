@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -199,6 +200,10 @@ class Http(unittest.TestCase):
         context.check_hostname = False
         status, body = self.post(server, rpc("skills/list"), self.reader, context=context)
         self.assertEqual(status, 200)
+        # A client that connects and never starts the handshake holds up no one else.
+        stalled = socket.create_connection(server.server_address[:2], timeout=5)
+        self.addCleanup(stalled.close)
+        self.assertEqual(self.post(server, rpc("skills/list"), self.reader, context=context)[0], 200)
 
 
 class _Cleanups:

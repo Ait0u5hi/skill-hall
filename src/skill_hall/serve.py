@@ -283,7 +283,9 @@ class SkillServer(ThreadingHTTPServer):
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(str(tls[0]), str(tls[1]))
-            self.socket = context.wrap_socket(self.socket, server_side=True)
+            # The handshake runs in each request's own thread (Handler.setup), not in accept(): a client that never
+            # finishes it would otherwise hold up every other.
+            self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
         self.snap = snap
         self.keys = keys
         self.state = state
@@ -307,6 +309,13 @@ class Handler(BaseHTTPRequestHandler):
     server: SkillServer
     server_version = "skill-hall"
     sys_version = ""
+    timeout = 30  # seconds a connection may sit idle or send slowly before it is closed
+
+    def setup(self) -> None:
+        self.request.settimeout(self.timeout)
+        if isinstance(self.request, ssl.SSLSocket):
+            self.request.do_handshake()
+        super().setup()
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002 - the base class's name
         pass  # nothing of a request is kept
