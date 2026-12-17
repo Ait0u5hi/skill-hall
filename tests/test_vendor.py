@@ -174,6 +174,28 @@ class Fetching(unittest.TestCase):
         with self.assertRaisesRegex(VendorError, "not https"):
             vendor.http_fetch("http://example.com/x", {})
 
+    def test_only_a_keyless_download_follows_redirects_and_only_to_https(self):
+        seen = []
+
+        def fake_get(url, headers):
+            seen.append((url, dict(headers)))
+            if url.startswith("http://"):
+                raise VendorError("refusing a link that is not https")
+            if url.endswith("/start"):
+                return 302, b"", "https://files.example/final"
+            if url.endswith("/plain"):
+                return 302, b"", "http://files.example/final"
+            return 200, b"data", None
+        real = vendor._get
+        vendor._get = fake_get
+        self.addCleanup(setattr, vendor, "_get", real)
+        self.assertEqual(vendor.http_fetch("https://dl.example/start", {}), (200, b"data"))
+        self.assertEqual([h for _, h in seen], [{}, {}], "the followed request carries no key")
+        self.assertEqual(vendor.http_fetch("https://api.example/start", {"Authorization": "x"}), (302, b""),
+                         "a request with a key never follows a redirect")
+        with self.assertRaisesRegex(VendorError, "not https"):
+            vendor.http_fetch("https://dl.example/plain", {})
+
 
 class ScorecardJoin(unittest.TestCase):
     def setUp(self):

@@ -5,6 +5,13 @@ change commands or file formats.
 
 ## Unreleased
 
+- Fixes from a review of `usage pull`, `publish` and `serve`: `publish` no longer ships a skill's
+  hidden files or folders (`.env`, `.git`), `__pycache__`, `node_modules`, `.venv` or `.pyc` files,
+  and refuses an output folder where `.claude-plugin/`, `.github/`, `settings/` or `plugins/` is a
+  link; `usage pull copilot` follows a redirect from a signed report link (https only, without the
+  token); `serve` answers JSON nested too deep for the parser with a parse error, refuses an empty
+  batch or one over 100 messages instead of dropping the rest, and no longer prints a traceback
+  naming the client's address when a request fails.
 - The web view on a fresh install: Skills and Scorecard with no skill catalogued say so and offer
   to add a skills folder, instead of "try another agent tool" and "every skill has a with/without
   test"; Skills, Scorecard and the Unused filter show runs as -, not 0, when no usage event was
