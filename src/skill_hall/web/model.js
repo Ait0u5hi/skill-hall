@@ -309,7 +309,7 @@ export function findingAdvice(idx, f) {
     return {
       finding: f,
       title: `${f.name} has a copy that differs from its reference`,
-      action: "Make the copy match the reference, or add its location to known_forks with the reason it differs.",
+      action: "Make the copy match the reference, or register it as a known fork (known_forks in the configuration) with the reason it differs.",
       where,
     };
   }
@@ -335,6 +335,43 @@ export function findingAdvice(idx, f) {
     action: `${f.message}. Check the path in the configuration.`,
     where,
   };
+}
+
+// A path as a POSIX shell word: a home-relative path keeps its ~ outside the quotes so the shell still expands it.
+// null for anything that is not a real path (a published site writes <external-N> labels instead).
+export function shellPath(p) {
+  if (typeof p !== "string") return null;
+  const q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
+  if (p === "~") return "~";
+  if (p.startsWith("~/")) return `~/${q(p.slice(2))}`;
+  if (p.startsWith("/")) return q(p);
+  return null;
+}
+
+// The command or configuration lines that act on a finding, for a Copy button: skill-hall only reads, so the page
+// hands over the fix and the next scan shows whether it worked. { label, text }, or null when there is nothing safe to
+// copy (the paths are labels, or the fix is a decision only a person can make).
+export function fixCommand(f) {
+  const paths = (f.paths || []).map(shellPath);
+  if (!paths.length || paths.some((p) => p === null)) return null;
+  if (f.kind === "HURTS") {
+    // Set the loaded copies aside, outside every folder an agent tool reads; mv back to undo.
+    const lines = ["mkdir -p ~/skills-set-aside"];
+    paths.forEach((p, i) => lines.push(`mv ${p} ~/skills-set-aside/${shellPath(`~/${f.name}${paths.length > 1 ? `-${i + 1}` : ""}`).slice(2)}`));
+    return { label: "Copy the fix", text: lines.join("\n") };
+  }
+  if (f.kind === "DUPLICATE") {
+    // Which copy stays is a choice: compare them first.
+    const [first, ...rest] = paths;
+    return { label: "Copy a compare command", text: rest.map((p) => `diff -r ${first} ${p}`).join("\n") };
+  }
+  if (f.kind === "FORK") {
+    const lines = ["known_forks:"];
+    for (const p of f.paths) lines.push(`  - path: ${JSON.stringify(p)}`, "    reason: \"why this copy differs\"");
+    return { label: "Copy the known_forks lines", text: lines.join("\n") };
+  }
+  if (f.kind === "PARSE") return { label: "Copy an open command", text: `\${EDITOR:-vi} ${paths[0]}/SKILL.md` };
+  return null;
 }
 
 // The one next step, in words, with where it is: a loaded skill that makes answers worse comes first (the worst one),
