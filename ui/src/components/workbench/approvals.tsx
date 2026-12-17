@@ -76,7 +76,7 @@ export function Approvals({ asks, onDecide, onUndo, title = "Waiting on you", lo
                   </p>
                 </div>
               </div>
-              <div className="ml-auto flex flex-[1_0_auto] justify-end gap-2">
+              <div className="ml-auto flex max-w-full flex-[1_0_auto] flex-wrap justify-end gap-2">
                 <Button variant="outline" className="wb-press h-9 rounded-full" onClick={() => decide(a, false)}>
                   <X className="size-4" /> Decline
                 </Button>

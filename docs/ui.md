@@ -422,7 +422,9 @@ An export holds the text of every skill it lists. Publishing it publishes them.
   `make ui-check` (in CI) fails when they differ from a fresh build. `index.html` is written by
   hand and links only those two files. The page is built on the shared React kit: shadcn/ui
   primitives (Base UI) in `ui/src/components/ui/`, the kit's parts (app shell, page header, stat
-  card, data table, picker, confirm, action log) in `ui/src/components/workbench/` (pinned by
+  card, data table, picker, confirm, issue list for Needs attention, interval track for win rates,
+  state badge for verdicts, stacked chart and heatmap for Trends, action log) in
+  `ui/src/components/workbench/` (pinned by
   `KIT-SOURCE`, never edited here), and Skill Hall's theme in `ui/src/design/` (`theme.css`,
   `AI_RULES.md`, exported by the workbench's `tools/consume.py --format shadcn` and pinned by
   `DESIGN-SOURCE`). `ui/src/index.css` adds the verdict colours as aliases of the theme's status

@@ -1,10 +1,11 @@
-// @wb-kit name=wb-run-trace title="Run trace" deps=lucide-react ui=trace,collapsible kit=wb-log,wb-empty-state,wb-load-state kind=data states=loading,empty,error
+// @wb-kit name=wb-run-trace title="Run trace" deps=lucide-react ui=trace,collapsible,code-block,button kit=wb-log,wb-empty-state,wb-load-state,wb-code-block kind=data states=loading,empty,error
 import type { ReactNode } from "react";
 import { Bot, Brain, FileText, Link2, ListChecks, MessageSquare, PencilLine, Wrench } from "lucide-react";
 import {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
+import { Code } from "./code-block";
 import { EmptyState } from "./empty-state";
 import { ErrorState, LoadingRows } from "./load-state";
 import { logAction } from "./log";
@@ -40,13 +41,14 @@ function Row({ step, depth }: { step: Step; depth: number }) {
     // studio_check 2026-12-16); here both keep the muted text colour and a pending row says "waiting" in words.
     <TraceLine status={step.status} className="min-h-6 data-[status=pending]:opacity-100">
       <TraceIcon><Icon /></TraceIcon>
-      <TraceTitle>
+      {/* relative: the sr-only status words are absolutely placed and would otherwise widen the page from a long title */}
+      <TraceTitle className="relative">
         {step.title}
         {step.status && <span className="sr-only"> ({SAY[step.status]})</span>}
         {external && <span className="sr-only"> (opens in a new tab)</span>}
       </TraceTitle>
       {(step.meta || step.status === "pending") && (
-        <TraceDescription className="wb-num text-muted-foreground">{step.meta ?? "waiting"}</TraceDescription>
+        <TraceDescription className="wb-num min-w-0 max-w-[45%] shrink truncate text-muted-foreground">{step.meta ?? "waiting"}</TraceDescription>
       )}
     </TraceLine>
   );
@@ -139,9 +141,8 @@ export function stepsFromParts(parts: MessagePart[], detail?: (part: MessagePart
       const status = TOOL_STATUS[t.state ?? ""];
       out.push({ id, kind: "tool", title: status === "pending" ? `${name} needs approval` : status === "error" ? `${name} failed` : name, status,
         detail: detail?.(p) ?? (
-          <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">
-            {t.errorText ?? asText(t.output ?? t.input ?? "")}
-          </pre>
+          <Code code={t.errorText ?? asText(t.output ?? t.input ?? "")} size="sm" maxHeight={240} wrap
+            title={t.errorText ? "Error" : t.output !== undefined ? "Output" : "Input"} tone={t.errorText ? "error" : "default"} />
         ) });
     }
   });

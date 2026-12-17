@@ -1,4 +1,4 @@
-// @wb-kit name=wb-kit title="Workbench kit (everything)" deps= ui= kit=wb-log,wb-sparkline,wb-agent-avatar,wb-state-badge,wb-stat-card,wb-run-list,wb-empty-state,wb-load-state,wb-theme-toggle,wb-page-header,wb-app-shell,wb-chat-pane,wb-notify,wb-command-palette,wb-work-views,wb-approvals,wb-data-table,wb-settings-form,wb-picker,wb-confirm,wb-task-composer,wb-quick-chat,wb-settings-nav,wb-account-menu,wb-chart,wb-run-trace,wb-issue-list,wb-add-folder
+// @wb-kit name=wb-kit title="Workbench kit (everything)" deps= ui= kit=wb-log,wb-sparkline,wb-agent-avatar,wb-state-badge,wb-stat-card,wb-run-list,wb-empty-state,wb-load-state,wb-theme-toggle,wb-page-header,wb-app-shell,wb-chat-pane,wb-notify,wb-command-palette,wb-work-views,wb-approvals,wb-data-table,wb-settings-form,wb-picker,wb-confirm,wb-task-composer,wb-quick-chat,wb-settings-nav,wb-account-menu,wb-chart,wb-run-trace,wb-code-block,wb-usage-meter,wb-attachments,wb-attention,wb-copy,wb-interval,wb-heatmap,wb-issue-list,wb-add-folder
 export * from "./log";
 export * from "./sparkline";
 export * from "./agent-avatar";
@@ -25,5 +25,12 @@ export * from "./settings-nav";
 export * from "./account-menu";
 export * from "./chart";
 export * from "./run-trace";
+export * from "./code-block";
+export * from "./usage-meter";
+export * from "./attachments";
+export * from "./attention";
+export * from "./copy";
+export * from "./interval";
+export * from "./heatmap";
 export * from "./issue-list";
 export * from "./add-folder";

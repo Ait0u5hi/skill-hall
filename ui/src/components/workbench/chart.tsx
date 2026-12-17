@@ -14,8 +14,11 @@ import { logAction } from "./log";
  * point shape (bars: its own hatch), the legend repeats them, and every chart switches to a real table.
  */
 
-export type ChartKind = "line" | "area" | "bar";
-export type ChartSeries = { key: string; label: string };
+/** `stacked` stacks the series in each bar (parts of a whole per period); the readout adds the total. */
+export type ChartKind = "line" | "area" | "bar" | "stacked";
+/** `tone` gives a series a role instead of the next chart colour: `danger` (destructive: hurts, failed) or `muted`
+ *  (not tested, unknown), so a verdict reads the way the product speaks. The dash, shape and hatch still follow its place. */
+export type ChartSeries = { key: string; label: string; tone?: "danger" | "muted" };
 export type ChartRow = Record<string, string | number | null | undefined>;
 
 const DASH = ["", "7 4", "2 3", "10 3 2 3", "1 4"];
@@ -26,6 +29,8 @@ const plain = (n: number) => compact.format(n);
 
 /** The CSS colour of series i (0-based): the system's `--chart-1..5`, repeating after five. */
 export const seriesColour = (i: number) => `var(--chart-${(i % 5) + 1})`;
+const colourOf = (s: ChartSeries | undefined, i: number) =>
+  s?.tone === "danger" ? "var(--destructive)" : s?.tone === "muted" ? "var(--muted-foreground)" : seriesColour(i);
 
 /** Round numbers for an axis from zero (or the lowest value, when it is negative) to just past the highest. */
 export function niceTicks(min: number, max: number, count = 4): number[] {
@@ -70,8 +75,9 @@ export const contrastRatio = (a: number[], b: number[]) => { const [x, y] = [lum
 
 /** Which series fall under 3:1 against the surface behind the chart in the live theme; re-measured when the system
  *  or the colour scheme changes (any class, style or data- attribute on <html>). Those series get an ink outline. */
-function useWeakSeries(ref: React.RefObject<HTMLElement | null>, n: number) {
+function useWeakSeries(ref: React.RefObject<HTMLElement | null>, colours: string[]) {
   const [weak, setWeak] = useState<boolean[]>([]);
+  const key = colours.join("|");
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof MutationObserver === "undefined") return;
@@ -84,8 +90,8 @@ function useWeakSeries(ref: React.RefObject<HTMLElement | null>, n: number) {
       bg ??= [255, 255, 255, 1];
       const probe = document.createElement("span");
       el.appendChild(probe);
-      const next = Array.from({ length: n }, (_, i) => {
-        probe.style.color = seriesColour(i);
+      const next = key.split("|").map((colour) => {
+        probe.style.color = colour;
         const c = rgbOf(getComputedStyle(probe).color);
         return c ? contrastRatio(c, bg!) < 3 : false;
       });
@@ -96,7 +102,7 @@ function useWeakSeries(ref: React.RefObject<HTMLElement | null>, n: number) {
     const mo = new MutationObserver(measure);
     mo.observe(document.documentElement, { attributes: true });
     return () => mo.disconnect();
-  }, [ref, n]);
+  }, [ref, key]);
   return weak;
 }
 
@@ -112,11 +118,10 @@ function Marker({ shape, x, y, r = 3.5, className, style }: {
   return <path d={`M${x - r},${y - r}L${x + r},${y + r}M${x + r},${y - r}L${x - r},${y + r}`} {...p} strokeWidth={2} />;
 }
 
-function Swatch({ i, kind, weak }: { i: number; kind: ChartKind; weak?: boolean }) {
-  const colour = seriesColour(i);
+function Swatch({ i, kind, weak, colour = seriesColour(i) }: { i: number; kind: ChartKind; weak?: boolean; colour?: string }) {
   return (
     <svg width="26" height="12" viewBox="0 0 26 12" aria-hidden className="shrink-0 overflow-visible">
-      {kind === "bar" ? (
+      {kind === "bar" || kind === "stacked" ? (
         <>
           <rect x="6" y="1" width="14" height="10" rx="2" style={{ fill: colour }} className={cn(weak && "stroke-foreground")} />
           {HATCH[i % 5] !== null && <rect x="6" y="1" width="14" height="10" rx="2" fill={`url(#wb-hatch-key-${i % 5})`} />}
@@ -148,7 +153,7 @@ function Legend({ series, kind, weak }: { series: ChartSeries[]; kind: ChartKind
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground" aria-label="Series">
       {series.map((s, i) => (
-        <li key={s.key} className="flex items-center gap-1.5"><Swatch i={i} kind={kind} weak={weak[i]} />{s.label}</li>
+        <li key={s.key} className="flex items-center gap-1.5"><Swatch i={i} kind={kind} weak={weak[i]} colour={colourOf(s, i)} />{s.label}</li>
       ))}
     </ul>
   );
@@ -214,28 +219,34 @@ export function Chart({ kind = "line", data, x, xLabel, series, title, summary, 
 }) {
   const [view, setView] = useState<"chart" | "table">("chart");
   const [wrap, width] = useWidth<HTMLDivElement>();
-  const weak = useWeakSeries(wrap, series.length);
+  const weak = useWeakSeries(wrap, series.map((s, i) => colourOf(s, i)));
   const [active, setActive] = useState<number | null>(null);
   const uid = useId().replace(/:/g, "");
   const name = typeof title === "string" ? title : "Chart";
   const xName = xLabel ?? x.charAt(0).toUpperCase() + x.slice(1);
 
+  const isBar = kind === "bar" || kind === "stacked";
   const geo = useMemo(() => {
-    const vals = data.flatMap((r) => series.map((s) => r[s.key])).filter((v): v is number => typeof v === "number");
+    const num = (v: unknown) => (typeof v === "number" ? v : 0);
+    const vals = kind === "stacked"
+      ? data.map((r) => series.reduce((t, s) => t + Math.max(0, num(r[s.key])), 0))
+      : data.flatMap((r) => series.map((s) => r[s.key])).filter((v): v is number => typeof v === "number");
+    if (kind === "stacked") vals.push(0);
     const ticks = niceTicks(vals.length ? Math.min(...vals) : 0, vals.length ? Math.max(...vals) : 1);
     const lo = ticks[0], hi = ticks[ticks.length - 1];
     const left = Math.max(...ticks.map((t) => format(t).length)) * 7 + 14, right = 12, top = 10, bottom = 26;
     const pw = Math.max(40, width - left - right), ph = height - top - bottom, n = Math.max(1, data.length);
     const band = pw / n;
-    const xAt = (i: number) => kind === "bar" ? left + band * (i + 0.5) : left + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+    const xAt = (i: number) => isBar ? left + band * (i + 0.5) : left + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
     const yAt = (v: number) => top + ph - ((v - lo) / (hi - lo || 1)) * ph;
     const labels = data.map((r) => String(r[x] ?? ""));
-    const every = Math.max(1, Math.ceil((Math.max(...labels.map((l) => l.length), 1) * 7 + 14) / (kind === "bar" ? band : pw / Math.max(1, n - 1))));
+    const every = Math.max(1, Math.ceil((Math.max(...labels.map((l) => l.length), 1) * 7 + 14) / (isBar ? band : pw / Math.max(1, n - 1))));
     return { ticks, left, top, pw, ph, band, xAt, yAt, labels, every, zero: yAt(Math.max(lo, 0)) };
-  }, [data, series, width, height, kind, x, format]);
+  }, [data, series, width, height, kind, isBar, x, format]);
 
+  const total = (i: number) => series.reduce((t, s) => t + (typeof data[i]?.[s.key] === "number" ? Math.max(0, data[i][s.key] as number) : 0), 0);
   const readout = (i: number) =>
-    `${geo.labels[i]}: ${series.map((s) => `${s.label} ${typeof data[i]?.[s.key] === "number" ? format(data[i][s.key] as number) : "no value"}`).join(", ")}`;
+    `${geo.labels[i]}: ${series.map((s) => `${s.label} ${typeof data[i]?.[s.key] === "number" ? format(data[i][s.key] as number) : "no value"}`).join(", ")}${kind === "stacked" ? `, total ${format(total(i))}` : ""}`;
 
   const move = (i: number) => setActive(Math.max(0, Math.min(data.length - 1, i)));
   const onKey = (e: KeyboardEvent) => {
@@ -246,7 +257,7 @@ export function Chart({ kind = "line", data, x, xLabel, series, title, summary, 
   };
   const fromPointer = (clientX: number, el: Element) => {
     const px = clientX - el.getBoundingClientRect().left - geo.left;
-    const i = kind === "bar" ? Math.floor(px / geo.band) : Math.round((px / geo.pw) * (data.length - 1));
+    const i = isBar ? Math.floor(px / geo.band) : Math.round((px / geo.pw) * (data.length - 1));
     if (i >= 0 && i < data.length) setActive(i);
   };
 
@@ -275,15 +286,38 @@ export function Chart({ kind = "line", data, x, xLabel, series, title, summary, 
           {geo.labels.map((l, i) => i % geo.every === 0 && (
             <text key={i} x={geo.xAt(i)} y={geo.top + geo.ph + 18} textAnchor="middle" className="fill-muted-foreground">{l}</text>
           ))}
-          {active !== null && kind !== "bar" && (
+          {active !== null && !isBar && (
             <line x1={geo.xAt(active)} x2={geo.xAt(active)} y1={geo.top} y2={geo.top + geo.ph} className="stroke-foreground/30" />
           )}
-          {active !== null && kind === "bar" && (
+          {active !== null && isBar && (
             <rect x={geo.left + geo.band * active} y={geo.top} width={geo.band} height={geo.ph} className="fill-muted/60" />
           )}
           {series.map((s, si) => {
-            const colour = seriesColour(si);
+            const colour = colourOf(s, si);
             const pts = data.map((r, i) => (typeof r[s.key] === "number" ? [geo.xAt(i), geo.yAt(r[s.key] as number)] : null));
+            if (kind === "stacked") {
+              // Each series sits on the ones before it; a 1 px gap of card between parts keeps them apart even where
+              // two neighbouring colours are close, and the hatch (series 2 on) tells them apart without colour.
+              const w = geo.band * 0.6;
+              return (
+                <g key={s.key}>
+                  {data.map((r, i) => {
+                    const v = typeof r[s.key] === "number" ? Math.max(0, r[s.key] as number) : 0;
+                    if (!v) return null;
+                    const base = series.slice(0, si).reduce((t, p) => t + (typeof r[p.key] === "number" ? Math.max(0, r[p.key] as number) : 0), 0);
+                    const yTop = geo.yAt(base + v), yBot = geo.yAt(base);
+                    const bx = geo.xAt(i) - w / 2, h = Math.max(1, yBot - yTop - 1);
+                    return (
+                      <g key={i}>
+                        <rect x={bx} y={yTop} width={w} height={h} rx={1.5} style={{ fill: colour }}
+                          className={cn(weak[si] && "stroke-foreground")} strokeWidth={weak[si] ? 1 : 0} />
+                        {HATCH[si % 5] !== null && <rect x={bx} y={yTop} width={w} height={h} rx={1.5} fill={`url(#${uid}-h${si})`} />}
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            }
             if (kind === "bar") {
               const w = (geo.band * 0.72) / series.length;
               return (
@@ -333,10 +367,15 @@ export function Chart({ kind = "line", data, x, xLabel, series, title, summary, 
           <div className="mb-1 font-medium">{geo.labels[active]}</div>
           {series.map((s, si) => (
             <div key={s.key} className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-1.5 text-muted-foreground"><Swatch i={si} kind={kind} weak={weak[si]} />{s.label}</span>
+              <span className="flex items-center gap-1.5 text-muted-foreground"><Swatch i={si} kind={kind} weak={weak[si]} colour={colourOf(s, si)} />{s.label}</span>
               <span className="wb-num font-medium tabular-nums">{typeof data[active][s.key] === "number" ? format(data[active][s.key] as number) : "—"}</span>
             </div>
           ))}
+          {kind === "stacked" && (
+            <div className="mt-1 flex items-center justify-between gap-3 border-t pt-1">
+              <span className="text-muted-foreground">Total</span><span className="wb-num font-medium tabular-nums">{format(total(active))}</span>
+            </div>
+          )}
         </div>
       )}
     </div>

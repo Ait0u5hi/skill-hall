@@ -899,3 +899,16 @@ test("snags filter, count and group by skill, newest first", () => {
   const groups = m.groupSnags(snags);
   assert.deepEqual(groups.map((g) => [g.skill, g.snags.map((s) => s.id)]), [["alpha", ["1", "3"]], ["beta", ["4", "2"]]]);
 });
+
+test("each finding's fix is a command to copy, quoted for the shell, and none for a path that is only a label", () => {
+  assert.equal(m.shellPath("~/a b/it's"), "~/'a b/it'\\''s'");
+  assert.equal(m.shellPath("/opt/x"), "'/opt/x'");
+  assert.equal(m.shellPath("<external-1>/x"), null);
+  const hurts = m.fixCommand({ kind: "HURTS", name: "alpha", paths: ["~/team/alpha"] });
+  assert.equal(hurts.text, "mkdir -p ~/skills-set-aside\nmv ~/'team/alpha' ~/skills-set-aside/'alpha'");
+  assert.match(m.fixCommand({ kind: "DUPLICATE", paths: ["~/a/x", "~/b/x", "~/c/x"] }).text, /^diff -r ~\/'a\/x' ~\/'b\/x'\ndiff -r ~\/'a\/x' ~\/'c\/x'$/);
+  assert.match(m.fixCommand({ kind: "FORK", paths: ["~/forks/alpha"] }).text, /^known_forks:\n {2}- path: "~\/forks\/alpha"\n {4}reason: /);
+  assert.equal(m.fixCommand({ kind: "PARSE", paths: ["~/team/broken"] }).text, "${EDITOR:-vi} ~/'team/broken'/SKILL.md");
+  assert.equal(m.fixCommand({ kind: "UNREADABLE", paths: ["~/gone"] }), null);
+  assert.equal(m.fixCommand({ kind: "HURTS", name: "alpha", paths: ["<external-1>/alpha"] }), null);
+});

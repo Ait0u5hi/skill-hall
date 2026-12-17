@@ -1,5 +1,5 @@
 // @wb-kit name=wb-add-folder title="Add a folder (check, then add)" deps=lucide-react ui=dialog,button,input kit=wb-log,wb-picker
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, FolderPlus, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -47,10 +47,12 @@ export function AddFolder({ name = "folder", open, onOpenChange, title = "Add a 
 }) {
   const field = useId(), help = useId();
   const [path, setPath] = useState("");
+  // The path as typed right now: a check that comes back after the field changed is for a path no one wants any more.
+  const typed = useRef("");
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
   const [option, setOption] = useState<string | undefined>();
   const [error, setError] = useState<ReactNode>(null);
-  const close = () => { setPath(""); setPhase({ at: "idle" }); setError(null); setOption(undefined); onOpenChange(false); };
+  const close = () => { typed.current = ""; setPath(""); setPhase({ at: "idle" }); setError(null); setOption(undefined); onOpenChange(false); };
 
   const runCheck = async (p = path) => {
     const want = p.trim();
@@ -60,9 +62,11 @@ export function AddFolder({ name = "folder", open, onOpenChange, title = "Add a 
     setPhase({ at: "checking" });
     try {
       const result = await check(want);
+      if (typed.current.trim() !== want) return; // the field changed while this check ran; its onChange reset the phase
       setPhase({ at: "checked", path: want, result });
       setOption(result.suggested ?? result.options?.[0]?.value);
     } catch (e) {
+      if (typed.current.trim() !== want) return;
       setPhase({ at: "idle" });
       setError(e instanceof Error ? e.message : "The folder could not be checked.");
     }
@@ -96,7 +100,7 @@ export function AddFolder({ name = "folder", open, onOpenChange, title = "Add a 
           <div className="flex gap-2">
             <Input id={field} name={`${name}-path`} value={path} placeholder={placeholder} autoComplete="off" spellCheck={false}
               aria-describedby={help} className="min-w-0 flex-1 font-mono text-sm" disabled={phase.at === "adding"}
-              onChange={(e) => { setPath(e.target.value); if (phase.at === "checked") setPhase({ at: "idle" }); setError(null); }} />
+              onChange={(e) => { typed.current = e.target.value; setPath(e.target.value); if (phase.at === "checked" || phase.at === "checking") setPhase({ at: "idle" }); setError(null); }} />
             <Button type="button" variant="outline" className="wb-press shrink-0" disabled={busy || !path.trim()} onClick={() => void runCheck()}>
               {phase.at === "checking" ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}Check
             </Button>
@@ -106,7 +110,7 @@ export function AddFolder({ name = "folder", open, onOpenChange, title = "Add a 
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-muted-foreground">Found on this machine:</span>
               {suggestions.map((s) => (
-                <button key={s} type="button" onClick={() => { logAction(`${name}.suggestion`, {}); setPath(s); void runCheck(s); }}
+                <button key={s} type="button" onClick={() => { logAction(`${name}.suggestion`, {}); typed.current = s; setPath(s); void runCheck(s); }}
                   className="wb-press min-h-7 rounded-full bg-muted px-2.5 font-mono hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{s}</button>
               ))}
             </div>

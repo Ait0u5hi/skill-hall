@@ -32,9 +32,9 @@
   --wb-s-green-bg: #dcfce7;
   --wb-series-1: #2563eb;
   --wb-series-2: #ea580c;
-  --wb-series-3: #a3a3a3;
-  --wb-series-4: #d4d4d4;
-  --wb-series-5: #e5e5e5;
+  --wb-series-3: #6b6b6b;
+  --wb-series-4: #808080;
+  --wb-series-5: #939393;
   --wb-heat-1: #dbeafe;
   --wb-heat-2: #93c5fd;
   --wb-heat-3: #3b82f6;
@@ -90,8 +90,10 @@
   --wb-elev-2: 0 2px 4px rgba(17,17,19,.06), 0 24px 48px -20px rgba(17,17,19,.26);
   --wb-elev-accent: 0 8px 24px -10px rgba(14,116,144,.55);
   --wb-ease: cubic-bezier(.2,.8,.2,1);
+  --wb-dur-micro: 120ms;
   --wb-dur: 180ms;
-  --wb-dur-slow: 480ms;
+  --wb-dur-slow: 240ms;
+  --wb-dur-exit: 140ms;
 }
 
 .dark {
@@ -122,9 +124,9 @@
   --wb-s-green-bg: rgba(34,197,94,0.15);
   --wb-series-1: #3b82f6;
   --wb-series-2: #ea7a2c;
-  --wb-series-3: #737373;
-  --wb-series-4: #525252;
-  --wb-series-5: #333333;
+  --wb-series-3: #8a8a8a;
+  --wb-series-4: #747474;
+  --wb-series-5: #636363;
   --wb-heat-1: #172554;
   --wb-heat-2: #1e3a8a;
   --wb-heat-3: #1d4ed8;
@@ -169,8 +171,10 @@
   --wb-elev-2: 0 2px 4px rgba(11,11,13,.45), 0 24px 48px -20px rgba(11,11,13,.7);
   --wb-elev-accent: 0 8px 24px -10px rgba(34,211,238,.55);
   --wb-ease: cubic-bezier(.2,.8,.2,1);
+  --wb-dur-micro: 120ms;
   --wb-dur: 180ms;
-  --wb-dur-slow: 480ms;
+  --wb-dur-slow: 240ms;
+  --wb-dur-exit: 140ms;
 }
 
 @theme inline {
@@ -220,11 +224,17 @@
   --color-wb-highlight: var(--wb-highlight);
   --color-wb-tint: var(--wb-tint);
   --color-wb-s-amber: var(--wb-s-amber);
+  --color-wb-s-amber-bg: var(--wb-s-amber-bg);
   --color-wb-s-blue: var(--wb-s-blue);
+  --color-wb-s-blue-bg: var(--wb-s-blue-bg);
   --color-wb-s-green: var(--wb-s-green);
+  --color-wb-s-green-bg: var(--wb-s-green-bg);
   --color-wb-s-orange: var(--wb-s-orange);
+  --color-wb-s-orange-bg: var(--wb-s-orange-bg);
   --color-wb-s-purple: var(--wb-s-purple);
+  --color-wb-s-purple-bg: var(--wb-s-purple-bg);
   --color-wb-s-red: var(--wb-s-red);
+  --color-wb-s-red-bg: var(--wb-s-red-bg);
   --font-sans: var(--wb-font-ui), sans-serif;
   --font-display: var(--wb-font-display), serif;
   --font-mono: var(--wb-font-mono), monospace;
@@ -251,12 +261,14 @@
   .wb-shimmer { background-image: linear-gradient(90deg, var(--wb-accent), color-mix(in oklab, var(--wb-accent) 55%, transparent), var(--wb-accent));
     background-size: 200% 100%; animation: wb-shimmer 2.4s linear infinite; }
   .wb-enter { animation: wb-enter var(--wb-dur-slow) var(--wb-ease) both; }
+  .wb-press { transition: transform var(--wb-dur-micro) var(--wb-ease); }
+  .wb-press:active { transform: scale(.97); }
   .wb-num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 }
 @keyframes wb-ping { 75%, 100% { transform: scale(1.9); opacity: 0; } }
 @keyframes wb-shimmer { to { background-position: -200% 0; } }
-@keyframes wb-enter { from { opacity: 0; transform: translateY(6px); } }
+@keyframes wb-enter { from { opacity: 0; transform: translateY(4px) scale(.99); } }
 @media (prefers-reduced-motion: reduce) {
   .wb-live::after, .wb-shimmer, .wb-enter { animation: none; }
-  .wb-hover-lift:hover { transform: none; }
+  .wb-hover-lift:hover, .wb-press:active { transform: none; }
 }

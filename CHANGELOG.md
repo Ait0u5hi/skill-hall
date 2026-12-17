@@ -38,6 +38,13 @@ change commands or file formats.
   `"via": "mcp"`. See docs/serve.md.
 - Hub keys have a scope: `events` (the default, and every key made before) sends usage events, `skills` reads skills
   from `skill-hall serve`. `hub keys list` shows it.
+- The web view's Needs attention is one row per skill: a skill with three findings is one row,
+  led by its worst one, and opening it lists each finding, what to do, the paths and the command
+  that fixes it, with a Copy button (set a skill that makes answers worse aside, compare duplicate
+  copies, the `known_forks` lines for a fork, open a file whose front matter cannot be read). It
+  sits right under the numbers on the Overview. Verdict pills, win-rate tracks, the Trends charts
+  (runs per week by verdict, run time, failed tool calls) and the heatmap are the design kit's
+  parts now, and each chart can be shown as a table.
 - `skill-hall scan` lists and fails on findings of medium severity or higher by default, so routine
   Bandit LOW findings (an `assert`, `import subprocess`) no longer fail every library with helper
   scripts. `--min-severity low|medium|high`, or `scan: min_severity:` in the configuration, sets

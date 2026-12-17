@@ -4,7 +4,9 @@
 // it for anyone who cannot see the chart.
 
 import { useState, type ReactNode } from "react";
+import { Chart, type ChartSeries } from "@/components/workbench/chart";
 import { DataTable, type Column } from "@/components/workbench/data-table";
+import { Heatmap, type HeatBin } from "@/components/workbench/heatmap";
 import { Sparkline } from "@/components/workbench/sparkline";
 import { StatGrid } from "@/components/workbench/stat-card";
 import { cn } from "@/lib/utils";
@@ -56,15 +58,10 @@ export function ScorecardView() {
 
 // ---------- Trends ----------
 
-const KIND_FILL: Record<string, string> = { helps: "bg-helps", none: "bg-muted-foreground/45", hurts: "bg-hurts", noverdict: "bg-caution/70", untested: "bg-muted-foreground/15" };
-
-function Legend({ items }: { items: Array<[string, string]> }) {
-  return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {items.map(([cls, word]) => <li key={word} className="inline-flex items-center gap-1.5"><span aria-hidden className={cn("size-2.5 rounded-sm", cls)} />{word}</li>)}
-    </ul>
-  );
-}
+// Each verdict as a chart series: harm on the destructive role, "not tested" muted, the rest on the chart colours.
+const KIND_TONE: Record<string, ChartSeries["tone"]> = { hurts: "danger", untested: "muted" };
+const verdictSeries = (): ChartSeries[] => M.TREND_KINDS.map(([k, w]: [string, string]) => ({ key: k, label: w, tone: KIND_TONE[k] }));
+const HEAT_BINS = M.HEAT_STEPS.map(([from, label]: [number, string]) => ({ from, label })) as HeatBin[];
 
 function Numbers({ head, rows }: { head: string[]; rows: Array<Array<ReactNode>> }) {
   return (
@@ -77,23 +74,6 @@ function Numbers({ head, rows }: { head: string[]; rows: Array<Array<ReactNode>>
         </table>
       </div>
     </details>
-  );
-}
-
-// Stacked columns, one per week, scaled against the tallest week.
-function Columns({ label, weeks, partial, parts, short }: { label: string; weeks: Any[]; partial: string; parts: Array<[string, string]>; short?: boolean }) {
-  const max = Math.max(1, ...weeks.map((w) => parts.reduce((a, [k]) => a + (w[k] || 0), 0)));
-  return (
-    <div role="img" aria-label={label} className="flex h-44 items-end gap-1 sm:gap-1.5">
-      {weeks.map((w) => (
-        <div key={w.week} className="flex h-full min-w-0 flex-1 flex-col items-stretch justify-end">
-          <div className={cn("flex flex-1 flex-col justify-end overflow-hidden rounded-t-md", w.week === partial && "opacity-60")}>
-            {[...parts].reverse().map(([k, cls]) => (w[k] ? <span key={k} className={cls} style={{ height: `${(w[k] / max) * 100}%` }} /> : null))}
-          </div>
-          <span aria-hidden className="mt-1 truncate text-center font-mono text-[9px] text-muted-foreground">{M.weekLabel(w.week, short ? "" : partial).replace("W", "")}</span>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -117,16 +97,13 @@ function RunsCard({ t, names, n }: { t: Any; names: Set<string>; n: number }) {
         { label: "Runs of tested skills", value: M.pctText(totals.total ? tested / totals.total : null), detail: `${M.countOf(tested, "run")} of ${totals.total}` },
         { label: "Runs of a skill that hurts", value: <span className={cn(totals.hurts && "text-hurts")}>{totals.hurts}</span>, detail: totals.hurts ? "see the win rates below" : "none" },
       ]} />
-      <Card eyebrow="Runs per week, by what we know about the skill" title={headline} id="t-runs" tone={totals.hurts ? "hurts" : undefined}>
-        <Legend items={M.TREND_KINDS.map(([k, w]: [string, string]) => [KIND_FILL[k], w])} />
-        <div className="mt-4">
-          <Columns label={`Skill runs per week for ${M.countOf(n, "week")}: ${totals.helps} help, ${totals.none} no detectable effect, ${totals.hurts} hurt, ${totals.noverdict} no verdict, ${totals.untested} not tested`}
-            weeks={rows} partial={t.partial} parts={M.TREND_KINDS.map(([k]: [string]) => [k, KIND_FILL[k]])} />
-        </div>
+      <div id="t-runs" className="min-w-0">
+        <Chart kind="stacked" x="week" xLabel="Week" series={verdictSeries()} title={headline}
+          summary={`Runs per week, by what we know about the skill: ${totals.helps} help, ${totals.none} no detectable effect, ${totals.hurts} hurt, ${totals.noverdict} no verdict, ${totals.untested} not tested.`}
+          className={cn(totals.hurts && "ring-1 ring-hurts/40")}
+          data={rows.map((r: Any) => ({ week: M.weekLabel(r.week, t.partial), ...Object.fromEntries(M.TREND_KINDS.map(([k]: [string]) => [k, r[k] || 0])) }))} />
         <Note className="mt-3">Each skill is counted under its latest with/without verdict, for every week. {M.weekLabel(t.partial, t.partial)}: this week is still under way.</Note>
-        <Numbers head={["Week", ...M.TREND_KINDS.map(([, w]: [string, string]) => w), "All"]}
-          rows={rows.map((r: Any) => [M.weekLabel(r.week, t.partial), ...M.TREND_KINDS.map(([k]: [string]) => String(r[k])), String(r.total)])} />
-      </Card>
+      </div>
     </section>
   );
 }
@@ -161,31 +138,18 @@ function WinRates({ names }: { names: Set<string> }) {
   );
 }
 
-const HEAT = ["bg-muted", "bg-heat-1", "bg-heat-2", "bg-heat-3", "bg-heat-4", "bg-heat-5"];
-
 function Heat({ t, rows, n }: { t: Any; rows: Any[]; n: number }) {
   const top = rows.filter((r) => r.total > 0).slice(0, 12);
   const weeks = t.weeks.slice(-n);
+  const at = new Map(top.map((r) => [r.name, r.runs]));
   return (
-    <Card eyebrow="Runs per week, per skill: a stronger blue is more" title="Who keeps coming back" id="t-heat">
-      {top.length === 0 ? <Note>No catalogued skill ran in the last {M.countOf(n, "week")}.</Note> : (
-        <>
-          <div className="overflow-x-auto" data-chart="heat" role="region" tabIndex={0} aria-label="Runs per week, per skill (scrolls sideways)">
-            <div role="img" aria-label={`Runs per week for the ${M.countOf(top.length, "skill")} used most: ${top.map((r) => `${r.name} ${r.total}`).join(", ")}`}
-              className="grid min-w-[32rem] gap-1" style={{ gridTemplateColumns: `minmax(7rem,11rem) repeat(${weeks.length}, minmax(0,1fr))` }}>
-              <span />
-              {weeks.map((w: Any, i: number) => <span key={w.week} aria-hidden className="text-center font-mono text-[9px] text-muted-foreground">{n > 12 && i % 2 ? "" : M.weekLabel(w.week, "").replace("W", "")}</span>)}
-              {top.map((r) => [
-                <span key={`${r.name}-n`} className="truncate pr-2 text-xs">{r.name}</span>,
-                ...r.runs.map((count: number, i: number) => <span key={`${r.name}-${i}`} title={`${r.name}, ${M.weekLabel(weeks[i].week, t.partial)}: ${M.countOf(count, "run")}`} className={cn("h-5 rounded-sm", HEAT[M.heatLevel(count)])} />),
-              ])}
-            </div>
-          </div>
-          <Legend items={M.HEAT_STEPS.map(([, w]: [number, string], i: number) => [HEAT[i], w])} />
-          <Numbers head={["Skill", ...weeks.map((w: Any) => M.weekLabel(w.week, t.partial)), "All"]} rows={top.map((r) => [r.name, ...r.runs.map(String), String(r.total)])} />
-        </>
-      )}
-    </Card>
+    <div id="t-heat" data-chart="heat" className="min-w-0">
+      <Heatmap title="Who keeps coming back" summary={`Runs per week for the ${M.countOf(top.length, "skill")} used most.`} unit="runs" bins={HEAT_BINS}
+        rows={top.map((r) => ({ id: r.name, label: r.name }))}
+        columns={weeks.map((w: Any, i: number) => ({ id: String(i), label: n > 12 && i % 2 ? "" : M.weekLabel(w.week, "").replace("W", "") }))}
+        value={(row, col) => (at.get(row) || [])[Number(col)] ?? 0}
+        empty={<Note>No catalogued skill ran in the last {M.countOf(n, "week")}.</Note>} />
+    </div>
   );
 }
 
@@ -247,15 +211,17 @@ function Ends({ t, names, n, picked }: { t: Any; names: Set<string>; n: number; 
     <Card eyebrow={`How runs ended: wall time and failed tool calls${picked ? ". This card counts every model." : ""}`} id="t-ends"
       title={worst ? `${M.countOf(failedRuns, "run")} of ${ended} hit a failed tool call; ${worst.name} the most often` : `No run hit a failed tool call in ${M.countOf(n, "week")}`}>
       <div className="grid gap-6 lg:grid-cols-2" data-chart="ends">
-        <div>
+        <div className="min-w-0">
           <h3 className="sh-mono-label mb-2">Median run time per week</h3>
-          <Columns short label={`Median run time per week: ${weeks.map((w: Any) => `${M.weekLabel(w.week, t.partial)} ${M.durationText(w.median || null)}`).join(", ")}`} weeks={weeks} partial={t.partial} parts={[["median", "bg-info/70"]]} />
+          <Chart bare kind="bar" x="week" xLabel="Week" height={180} format={(ms) => (ms >= 120000 ? `${(ms / 60000).toFixed(1).replace(/\.0$/, "")} min` : `${Math.round(ms / 1000)} s`)} title="Median run time per week"
+            series={[{ key: "median", label: "Median run time" }]} data={weeks.map((w: Any) => ({ week: M.weekLabel(w.week, ""), median: w.median }))} />
           <Note className="mt-2 text-xs">Tallest: {M.durationText(Math.max(...weeks.map((w: Any) => w.median || 0)) || null)}.</Note>
         </div>
-        <div>
+        <div className="min-w-0">
           <h3 className="sh-mono-label mb-2">Ended runs, and those with a failed tool call</h3>
-          <Columns short label={`Ended runs per week, with a failed tool call: ${weeks.map((w: Any) => `${M.weekLabel(w.week, t.partial)} ${w.failed} of ${w.ended}`).join(", ")}`} weeks={weeks} partial={t.partial} parts={[["ok", "bg-muted-foreground/30"], ["failed", "bg-hurts"]]} />
-          <div className="mt-2"><Legend items={[["bg-muted-foreground/30", "no failed tool call"], ["bg-hurts", "a failed tool call"]]} /></div>
+          <Chart bare kind="stacked" x="week" xLabel="Week" height={180} title="Ended runs per week, with a failed tool call"
+            series={[{ key: "ok", label: "no failed tool call", tone: "muted" }, { key: "failed", label: "a failed tool call", tone: "danger" }]}
+            data={weeks.map((w: Any) => ({ week: M.weekLabel(w.week, ""), ok: w.ok, failed: w.failed }))} />
         </div>
       </div>
       {perSkill.length > 0 && (

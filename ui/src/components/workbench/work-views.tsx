@@ -31,8 +31,8 @@ export function WorkViews({ title = "Runs", runs, views = ["List", "Board", "Tim
     <section className="wb-enter wb-lift rounded-2xl bg-card" style={{ animationDelay: "200ms" }}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
         <h2 className="text-balance font-display text-2xl font-bold tracking-tight">{title}</h2>
-        <Tabs value={view} onValueChange={pick}>
-          <TabsList className="rounded-full">
+        <Tabs value={view} onValueChange={pick} className="min-w-0 max-w-full">
+          <TabsList className="max-w-full overflow-x-auto rounded-full">
             {views.map((v) => <TabsTrigger key={v} value={v} className="rounded-full">{v}</TabsTrigger>)}
           </TabsList>
         </Tabs>
