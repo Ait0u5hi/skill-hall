@@ -236,11 +236,17 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
         r.check("Next step" in step and "Claude Code reads 2 copies of beta" in step, f"{label}: the next-step card names the top item", step[:200])
         r.check(not stray_words(w), f"{label}: the overview prints no empty part", str(stray_words(w)))
         att = p.locator("section[aria-labelledby=attention]")
-        r.check((att.locator('[data-count="attention"]').text_content() or "").strip() == str(len(catalog["findings"])),
-                f"{label}: Needs attention counts every finding")
+        r.check(p.locator("[data-count-findings]").get_attribute("data-count-findings") == str(len(catalog["findings"])),
+                f"{label}: Needs attention takes every finding")
         if att.get_by_role("button", name="Show all").count():
             att.get_by_role("button", name="Show all").click()
-        r.check(att.locator("li[data-kind]").count() == len(catalog["findings"]), f"{label}: every finding is listed")
+        subjects = {f.get("name") or (f.get("paths") or [""])[0] for f in catalog["findings"]}
+        rows = att.locator("li[data-kind]")
+        r.check(rows.count() == len(subjects), f"{label}: one row per skill, its findings folded together", f"{rows.count()} rows, {len(subjects)} subjects")
+        att.locator("li[data-kind=DUPLICATE] > button").first.click()
+        fix = att.locator('li[data-kind=DUPLICATE] [data-fix="copy"]').first
+        r.check(fix.count() == 1 and (fix.get_attribute("title") or "").startswith("diff -r "),
+                f"{label}: a duplicate's row offers the command that compares its copies, to copy", fix.get_attribute("title") or "")
         r.check((p.locator('[data-trust="line"]').text_content() or "").strip() == "Local, read-only",
                 f"{label}: the shield shows in the sidebar")
         p.click("#trust")
@@ -868,7 +874,7 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
                 f"{label}: the Evals list has its filters, harm first, each with its count", str(chips))
         r.check(count(w, "evals-list") == "5 of 5 results shown", f"{label}: All shows every result", count(w, "evals-list"))
         r.check(p.locator("[data-record] [data-track]").count() == 5, f"{label}: each result has an interval track")
-        r.check(p.locator("[data-record] [data-half]").count() == 5, f"{label}: each track has its 50% line")
+        r.check(p.locator("[data-record] [data-track] .border-dashed").count() == 5, f"{label}: each track has its 50% line")
         show.locator('[data-filter="hurts"]').click()
         p.wait_for_function("() => location.hash === '#/evals?show=hurts'")
         r.check(count(w, "evals-list") == "1 of 5 results shown", f"{label}: Hurts keeps the result that hurts")
