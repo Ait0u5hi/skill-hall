@@ -1,4 +1,4 @@
-// @wb-kit name=wb-issue-list title="Issue list" deps=lucide-react ui=button kit=wb-log,wb-empty-state,wb-load-state kind=data states=loading,empty,error
+// @wb-kit name=wb-issue-list title="Issue list" deps=lucide-react ui=button kit=wb-log,wb-copy,wb-empty-state,wb-load-state kind=data states=loading,empty,error
 import { useId, useState, type ReactNode } from "react";
 import { AlertTriangle, Check, ChevronDown, CircleAlert, Copy, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { EmptyState } from "./empty-state";
 import { ErrorState, LoadingRows } from "./load-state";
 import { logAction } from "./log";
+import { copyText } from "./copy";
 
 /** How loud a kind of issue is. danger: something is wrong now; warn: something is broken and easy to fix;
  *  info: worth a look; note: housekeeping. The order of `kinds` is the order of the list. */
@@ -52,7 +53,8 @@ function PathRow({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     logAction("issue.copy-path", { path });
-    void navigator.clipboard?.writeText(path).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); });
+    // wb-copy falls back where the Clipboard API is missing (a tool served over plain http on a LAN address).
+    void copyText(path).then((ok) => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1400); } });
   };
   return (
     <li className="flex min-w-0 items-center gap-1">
@@ -99,7 +101,7 @@ function Row({ issue, kind }: { issue: Issue; kind: IssueKind }) {
 
 /** Findings as a short, ranked list instead of a wall of cards: a summary of counts that doubles as a filter, one line
  *  per issue (kind, a sentence, where), the why, the fix and the paths behind a disclosure, and only the first
- *  `limit` rows until Show all. Kinds are ranked by the order of `kinds`. */
+ *  `limit` rows until Show all. Kinds are ranked by the order of `kinds`. For an inbox of things to act on (one action per row, snooze, done, urgency groups), use wb-attention. */
 export function IssueList({ title = "Needs attention", id, issues, kinds, limit = 6, empty, loading, error, onRetry, className }: {
   title?: ReactNode;
   /** The heading's id, for links that scroll here. */

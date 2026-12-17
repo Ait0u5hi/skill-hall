@@ -103,6 +103,24 @@ VENDORED_FALSE_HITS = {
     ("run-trace.tsx", "a property set by a computed name"): {"const out: Step[] = [];"},
     ("run-trace.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
         {'<a href={step.href} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}'},
+    # Kit parts Skill Hall does not render (wb-attention, the chat pane, the code block, the heatmap's default bins):
+    # typed empty or literal arrays read as node[k] = v; an attention row links to the caller's own href and its
+    # action is a button object, never a URL; an approval's action is text. The shadcn code block spreads a style
+    # prop into its own counter style, as the sidebar does.
+    ("attention.tsx", "a property set by a computed name"): {'const ORDER: Urgency[] = ["blocking", "needs-you", "fyi"];', "const out: Entry[] = [];"},
+    ("attention.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {'<a href={lead.href} className="inline-flex min-h-6 min-w-0 items-center underline-offset-4 [overflow-wrap:anywhere] hover:underline" onClick={() => logAction("attention.open", { id: lead.id })}>{lead.title}</a>',
+         '{lead.action && <ActionButton action={lead.action} id={lead.id} primary={e.urgency === "blocking"} />}'},
+    ("chat-pane.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {'<div className="font-medium">{ask.action}{ask.target && <span className="font-mono text-xs text-muted-foreground"> · {ask.target}</span>}</div>'},
+    ("code-block.tsx", "a property set by a computed name"): {"const out: DiffLine[] = [];"},
+    ("code-block.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {"style={{ counterReset: `line ${startLine - 1}`, ...style }}"},
+    ("heatmap.tsx", "a property set by a computed name"): {"export const COUNT_BINS: HeatBin[] = ["},
+    # wb-copy, the copy fallback where the Clipboard API is missing (plain http on a LAN address): a hidden, read-only
+    # textarea holding the text, selected for execCommand("copy"), then removed. No markup is parsed.
+    ("copy.ts", "createElement"): {'const area = document.createElement("textarea");'},
+    ("copy.ts", "setAttribute"): {'area.setAttribute("readonly", "");', 'area.setAttribute("aria-hidden", "true");'},
 }
 VENDORED = ("components/ui/", "components/workbench/")
 COMPUTED = re.compile(r"[\w$)\]]\[[^\]]*\]\s*[-+*/%&|^?]{0,3}=(?![=>])")  # node[k] = v, node[k] += v
@@ -146,7 +164,7 @@ def find_sinks_in(paths: list[Path], allow=None) -> list[str]:
             for pattern, what in BANNED:
                 if re.search(pattern, line) and not (allow and allow(path, line, what)):
                     found.append(f"{path.name}:{i + 1}: {what}")
-            if re.search(r"\bsetAttribute(NS)?\s*\(", line):
+            if re.search(r"\bsetAttribute(NS)?\s*\(", line) and not (allow and allow(path, line, "setAttribute")):
                 found.append(f"{path.name}:{i + 1}: setAttribute")
             if COMPUTED.search(line) and not (allow and allow(path, line, "a property set by a computed name")):
                 found.append(f"{path.name}:{i + 1}: a property set by a computed name")

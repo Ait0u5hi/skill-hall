@@ -53,8 +53,8 @@ export function QuickChat({ threads, onSend, onNew, shortcut = "j" }: {
           {cur && <div className="border-t p-2"><Composer agent={cur.agent} onSend={(t) => onSend(cur.id, t)} /></div>}
         </section>
       )}
-      <Button className="wb-glow h-11 rounded-full px-4" onClick={() => toggle("button")} aria-expanded={open}>
-        {open ? <X className="size-4" /> : <MessageCircle className="size-4" />} Chat
+      <Button className="wb-glow h-11 max-w-[calc(100vw-2rem)] rounded-full px-4" onClick={() => toggle("button")} aria-expanded={open}>
+        {open ? <X className="size-4" /> : <MessageCircle className="size-4" />} <span className="min-w-0 truncate">Chat</span>
         <kbd className="hidden rounded px-1 ring-1 ring-primary-foreground/40 font-mono text-[10px] sm:inline">⌘J</kbd>
       </Button>
     </div>
