@@ -43,6 +43,8 @@ from .paths import HomeScrubber, default_cache_dir, default_config_path, default
 from .scorecard import scorecard_from_state, terminal_lines as scorecard_lines, ui_measures, write_scorecard
 from .server import LOOPBACK, UiServer, password_file, password_problem, read_password, start_run_folder, \
     write_password
+from .vendor import CLAUDE_KEY_ENV, MAX_DAYS as VENDOR_MAX_DAYS, VendorError, \
+    VendorUsageError, pull as vendor_pull, vendor_dir
 from .usage import TOOLS, claude_code_settings, cost_dir, hook_command, hook_program, run_hook, state_dir, usage_dir
 
 TRUST_LINE = "Runs on this machine; nothing is uploaded."
@@ -167,6 +169,19 @@ def _parser() -> argparse.ArgumentParser:
                     "$XDG_STATE_HOME/skill-hall/cost/. " + TRUST_LINE,
     )
     collect.add_argument("--port", type=int, default=4319, help="the port (default 4319; 0 picks a free one)")
+    pull_p = usage_sub.add_parser(
+        "pull",
+        help="fetch per-skill organization totals from Claude (Analytics API) or GitHub Copilot (usage metrics)",
+        description="Fetch the organization's per-skill totals for each of the last DAYS whole UTC days and keep one "
+                    "file per day in $XDG_STATE_HOME/skill-hall/vendor/SOURCE/, replaced when a day is pulled again. "
+                    "claude: Claude Enterprise Analytics API, key with the read:analytics scope in "
+                    f"{CLAUDE_KEY_ENV}. copilot: GitHub Copilot usage metrics, organization report, token in "
+                    "GITHUB_TOKEN or GH_TOKEN. Organization totals only, never per person; the key is never written. "
+                    "The scorecard shows them beside the hooks' counts. " + TRUST_LINE,
+    )
+    pull_p.add_argument("source", help="claude or copilot")
+    pull_p.add_argument("--org", metavar="ORG", help="copilot: the GitHub organization's login")
+    pull_p.add_argument("--days", type=int, default=7, help=f"how many days back (1 to {VENDOR_MAX_DAYS}; default 7)")
 
     card = sub.add_parser(
         "scorecard",
@@ -1098,7 +1113,7 @@ def _usage(args: argparse.Namespace) -> int:
             sys.stdout.write(reply)
         return 0
     if args.usage_command is None:
-        print("skill-hall usage: choose hook, install or collect (see skill-hall usage --help)", file=sys.stderr)
+        print("skill-hall usage: choose hook, install, collect or pull (see skill-hall usage --help)", file=sys.stderr)
         return 2
     if args.usage_command == "install":
         if args.tool not in TOOLS:
@@ -1120,7 +1135,24 @@ def _usage(args: argparse.Namespace) -> int:
               f"{HomeScrubber(home).path(usage_dir(state_dir(os.environ, home)))}/. Never prompt text, arguments, "
               "error text, file contents or paths.")
         return 0
+    if args.usage_command == "pull":
+        return _pull(args, home)
     return _collect(args, home)
+
+
+def _pull(args: argparse.Namespace, home: Path) -> int:
+    state = state_dir(os.environ, home)
+    try:
+        result = vendor_pull(args.source, state, os.environ, args.days, org=args.org)
+    except VendorError as exc:
+        print(f"skill-hall usage pull: {exc}", file=sys.stderr)
+        return 2 if isinstance(exc, VendorUsageError) else 1
+    folder = HomeScrubber(home).path(vendor_dir(state) / args.source)
+    print(f"skill-hall usage pull {args.source}: {len(result.written)} days written to {folder}/")
+    if result.missing:
+        print(f"  no report yet for {len(result.missing)} days ({result.missing[0]} to {result.missing[-1]}); "
+              "pull again later")
+    return 0
 
 
 def _collect(args: argparse.Namespace, home: Path) -> int:

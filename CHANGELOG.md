@@ -5,6 +5,13 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall usage pull claude|copilot`: fetch per-skill organization totals from the Claude
+  Analytics API (`/v1/organizations/analytics/skills`, key in `ANTHROPIC_ANALYTICS_KEY`) or the
+  GitHub Copilot usage metrics organization report (`totals_by_skill`, `--org ORG`, token in
+  `GITHUB_TOKEN` or `GH_TOKEN`), one file per day under `vendor/` in the state folder. Organization
+  totals only, never per person; the key is never written. The scorecard shows them per skill in a
+  "Use counted by the vendors" section and a `vendor` cell, beside the hooks' runs, not added to
+  them.
 - `skill-hall scan` lists and fails on findings of medium severity or higher by default, so routine
   Bandit LOW findings (an `assert`, `import subprocess`) no longer fail every library with helper
   scripts. `--min-severity low|medium|high`, or `scan: min_severity:` in the configuration, sets

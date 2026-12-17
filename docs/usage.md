@@ -44,3 +44,40 @@ skill-hall usage install claude-code   # prints the hooks block for ~/.claude/se
 skill-hall usage collect               # optional: prints the four variables to start Claude Code with
 skill-hall scorecard --days 30         # writes scorecard.json and SCORECARD.md
 ```
+
+## Use counted by the vendors
+
+The hooks see the machines they are installed on. A company's people also run skills where no hook
+runs: claude.ai, Claude Code on machines nobody set up, Copilot CLI. Both vendors count those per
+skill, for the whole organization, and `skill-hall usage pull` fetches the counts:
+
+```
+export ANTHROPIC_ANALYTICS_KEY=...     # a Claude Enterprise API key with the read:analytics scope
+skill-hall usage pull claude --days 30
+
+export GITHUB_TOKEN=...                # can read the organization's Copilot metrics
+skill-hall usage pull copilot --org ORG --days 30
+```
+
+- **claude** reads the Analytics API's skills endpoint (`/v1/organizations/analytics/skills`), one
+  call per day: invocations, distinct users, and the Claude Code, Cowork and chat sessions the skill
+  was used in. The figures run a day behind.
+- **copilot** reads the organization's daily usage metrics report
+  (`/orgs/ORG/copilot/metrics/reports/organization-1-day`) and keeps its `totals_by_skill`. GitHub
+  lists only the 25 busiest skills a day, folds the rest into `other`, and has names only for days
+  processed since 2026-10-22, from Copilot CLI, the Copilot app, ACP clients and the Copilot SDK (not
+  an IDE's built-in chat). The token needs `read:org` (classic) or Organization Copilot metrics: read
+  (fine-grained), and the Copilot usage metrics policy must be on.
+
+Only organization totals are asked for, never one person's numbers. Each day is one file,
+`vendor/SOURCE/DAY.json` in the state folder (mode 0600), with skill names and counts only, replaced
+when the day is pulled again; a name that looks like a path is counted under other, never kept. The
+key or token is read from the environment for that run, sent only to the vendor's API, and never
+written; Copilot's report files are signed links and are fetched without it.
+
+The scorecard then has a section, "Use counted by the vendors", and `scorecard.json` a `vendor`
+cell per skill: Claude invocations, sessions and conversations summed over the whole UTC days in
+the window, the busiest day's distinct users (users cannot be added up across days), and Copilot
+interactions. They are not added to Runs: the same run can be counted by a hook and by the vendor.
+Claude lists every skill used that day, so a catalogued skill it does not list counts as 0; Copilot
+lists only its top 25, so a skill it does not list shows as -.
