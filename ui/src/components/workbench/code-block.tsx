@@ -78,13 +78,25 @@ export function Code({ code, title, footer, lineNumbers, wrap, highlight, startL
 
 export type DiffLine = { kind: "added" | "removed" | "context" | "hunk"; text: string };
 
-/** Lines of a unified diff (`git diff` output) with their kind; file headers are dropped, hunk headers kept. */
+/** Lines of a unified diff (`git diff` output) with their kind; file headers are dropped, hunk headers kept. Inside a
+ *  hunk its own line counts decide where it ends, so a removed `-- note` (read `--- note`) is a change, not a header. */
 export function parseDiff(diff: string): DiffLine[] {
   const out: DiffLine[] = [];
+  let old = 0, now = 0;
   for (const raw of diff.replace(/\n$/, "").split("\n")) {
-    if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename )/.test(raw)) continue;
-    if (raw.startsWith("@@")) out.push({ kind: "hunk", text: raw });
-    else if (raw.startsWith("+")) out.push({ kind: "added", text: raw.slice(1) });
+    if (old > 0 || now > 0) {
+      if (raw.startsWith("+")) { out.push({ kind: "added", text: raw.slice(1) }); now--; continue; }
+      if (raw.startsWith("-")) { out.push({ kind: "removed", text: raw.slice(1) }); old--; continue; }
+      if (raw.startsWith("\\")) continue; // "\ No newline at end of file"
+      out.push({ kind: "context", text: raw.startsWith(" ") ? raw.slice(1) : raw }); old--; now--;
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(raw);
+    if (hunk) { old = hunk[1] === undefined ? 1 : +hunk[1]; now = hunk[2] === undefined ? 1 : +hunk[2]; out.push({ kind: "hunk", text: raw }); continue; }
+    if (raw.startsWith("@@")) { out.push({ kind: "hunk", text: raw }); continue; }
+    if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(raw)) continue;
+    // A diff without counts (hand-written, or cut short): read it line by line as before.
+    if (raw.startsWith("+")) out.push({ kind: "added", text: raw.slice(1) });
     else if (raw.startsWith("-")) out.push({ kind: "removed", text: raw.slice(1) });
     else out.push({ kind: "context", text: raw.startsWith(" ") ? raw.slice(1) : raw });
   }

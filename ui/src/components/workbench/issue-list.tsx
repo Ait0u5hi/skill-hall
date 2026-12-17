@@ -123,14 +123,17 @@ export function IssueList({ title = "Needs attention", id, issues, kinds, limit 
   const rank = (k: string) => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
   const sorted = issues.map((x, i) => [x, i] as const).sort((a, b) => rank(a[0].kind) - rank(b[0].kind) || a[1] - b[1]).map(([x]) => x);
   const byKind = order.map((k) => [k, sorted.filter((x) => x.kind === k).length] as const).filter(([, n]) => n > 0);
-  const shownAll = only ? sorted.filter((x) => x.kind === only) : sorted;
+  // A kind filter whose kind has gone from the list (a rescan cleared it) falls back to All: the chip row that holds All
+  // hides when one kind is left, so a kept filter would show an empty list with no way out.
+  const active = only !== null && byKind.some(([k]) => k === only) ? only : null;
+  const shownAll = active ? sorted.filter((x) => x.kind === active) : sorted;
   const shown = all ? shownAll : shownAll.slice(0, limit);
   const fallback: IssueKind = { label: "Issue", tone: "note" };
   const chip = (key: string | null, label: ReactNode, n: number) => (
-    <button key={key ?? "all"} type="button" aria-pressed={only === key}
+    <button key={key ?? "all"} type="button" aria-pressed={active === key}
       onClick={() => { logAction("issues.filter", { kind: key }); setOnly(key); setAll(false); }}
       className={cn("wb-press inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-[background-color,color] duration-[var(--wb-dur,180ms)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        only === key ? "border-foreground bg-foreground text-background" : "bg-card text-foreground hover:bg-muted")}>
+        active === key ? "border-foreground bg-foreground text-background" : "bg-card text-foreground hover:bg-muted")}>
       {key && <span aria-hidden className={cn("size-1.5 rounded-full", TONE[(kinds[key] ?? fallback).tone].bar)} />}
       {label} <span className="wb-num tabular-nums opacity-70">{n}</span>
     </button>
