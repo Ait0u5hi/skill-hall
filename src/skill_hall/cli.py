@@ -34,6 +34,7 @@ from .judge_check import MIN_PAIRS, build_check, canary_check as label_canary_ch
     write_check
 from .improve import BUILTIN as PROPOSERS, ImproveError, apply as apply_candidate, apply_proposal, apply_targets, \
     improve_view, load_proposers, propose, proposers_file, resolve_proposer, skill_name
+from .publish import PublishError, PublishUsageError, publish as publish_library
 from .library import LibraryError, find_skills_ref, init_library, run_check, skills_ref_version
 from .lint import lint_catalog
 from .sources import SourceRefused, add_source, check_source
@@ -376,6 +377,25 @@ def _parser() -> argparse.ArgumentParser:
                                 "on PATH)")
     lib_check.add_argument("--no-frozen", action="store_true",
                            help="skip the frozen-evaluator rule (for a folder that is not a git repository yet)")
+    pub = sub.add_parser(
+        "publish",
+        help="write a skill library as a plugin marketplace that Claude and GitHub Copilot both read",
+        description="Write the library at PATH into OUT as a plugin marketplace: one plugin per tier, each skill's "
+                    "files without its evals/ folder, .claude-plugin/marketplace.json and .github/plugin/"
+                    "marketplace.json, managed-settings snippets for Claude Code and Copilot, and PUBLISHED.md saying "
+                    "which availability to give each tier. OUT is usually a clone of the marketplace repo; only those "
+                    "files and plugins/ are rewritten. The library must pass the layout and policy checks of "
+                    "`skill-hall check` first. Deprecated skills are left out unless --include-deprecated.",
+    )
+    pub.add_argument("path", nargs="?", default=".", help="the library folder (default: this folder)")
+    pub.add_argument("--out", required=True, metavar="DIR", help="the marketplace folder to write")
+    pub.add_argument("--name", required=True, metavar="NAME",
+                     help="the marketplace name, written after the @ when people install a plugin: "
+                          "lowercase letters, digits, hyphens")
+    pub.add_argument("--owner", required=True, metavar="WHO", help="the team or company that maintains it")
+    pub.add_argument("--repo", metavar="OWNER/NAME",
+                     help="the GitHub repo OUT is pushed to; fills in the settings snippets (else OWNER/REPO)")
+    pub.add_argument("--include-deprecated", action="store_true", help="publish deprecated skills too")
     hub = sub.add_parser(
         "hub",
         help="the team view: give machines keys to send their usage to this one, or send this machine's",
@@ -487,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     return {"catalog": _catalog, "ui": _ui, "config": _config, "site": _site, "usage": _usage,
             "scorecard": _scorecard, "lint": _lint, "scan": _scan, "eval": _eval, "judge-check": _judge_check,
-            "init": _init, "check": _check,
+            "init": _init, "check": _check, "publish": _publish,
             "improve": _improve, "hub": _hub, "harvest": _harvest, "snag": _snag, "source": _source}[args.command](args)
 
 
@@ -1412,6 +1432,28 @@ def _check(args: argparse.Namespace) -> int:
     failed = sum(1 for f in findings if f.level == "FAIL")
     print(f"{'FAIL' if failed else 'PASS'} skill-hall check: {failed} finding(s)")
     return 1 if failed else 0
+
+
+def _publish(args: argparse.Namespace) -> int:
+    home = _home()
+    scrub = HomeScrubber(home)
+    library = _user_path(args.path, home)
+    out = _user_path(args.out, home)
+    if not library.is_dir():
+        print(f"skill-hall publish: {scrub.path(library)} is not a folder", file=sys.stderr)
+        return 2
+    try:
+        result = publish_library(library, out, args.name, args.owner, repo=args.repo,
+                                 include_deprecated=args.include_deprecated)
+    except PublishError as exc:
+        print(f"skill-hall publish: {scrub.text(str(exc).replace(str(library) + os.sep, ''))}", file=sys.stderr)
+        return 2 if isinstance(exc, PublishUsageError) else 1
+    for plugin, skills in result.plugins.items():
+        print(f"  {plugin}@{args.name}: {len(skills)} skill(s)")
+    for skill, reason in result.skipped:
+        print(f"  left out: {skill} ({reason})")
+    print(f"skill-hall publish: wrote {scrub.path(out)}; see PUBLISHED.md there for what to set in Claude and Copilot")
+    return 0
 
 
 def _improve(args: argparse.Namespace) -> int:

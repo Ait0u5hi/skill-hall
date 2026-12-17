@@ -5,6 +5,13 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall publish LIBRARY --out DIR --name NAME --owner WHO [--repo OWNER/NAME]` writes a
+  skill library as one plugin marketplace that Claude Code and GitHub Copilot both read: one
+  plugin per tier (always-on and core on by default), each skill without its evals,
+  `.claude-plugin/marketplace.json` and `.github/plugin/marketplace.json`, managed-settings
+  snippets, and `PUBLISHED.md` saying which availability to give each tier. Only its own files in
+  the output folder are rewritten. Checked with `claude plugin validate`, `claude plugin install`
+  and `copilot plugin install`.
 - `skill-hall usage pull claude|copilot`: fetch per-skill organization totals from the Claude
   Analytics API (`/v1/organizations/analytics/skills`, key in `ANTHROPIC_ANALYTICS_KEY`) or the
   GitHub Copilot usage metrics organization report (`totals_by_skill`, `--org ORG`, token in
