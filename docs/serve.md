@@ -72,4 +72,9 @@ Code 2.1.346, the same second as the server's read; a load typed as `/<server>:<
 When both records reach one scorecard, a hook event named `<x>:<name>` within 10 seconds of a served load of `<name>`
 counts as that load, once, and adds what only the hook knows: who invoked it, the agent tool and the session.
 
+A key can read one `SKILL.md` over and over. So each key's loads of a skill are counted at most once every 5 seconds,
+and at most 120 an hour in all; past that the skill is still served, the load is not counted, and the server's output
+names the key once an hour. The events carry the machine, so a key that pads the counts shows on its own and can be
+revoked.
+
 Nothing else of a request is kept: no prompt, no client address, no request log.
