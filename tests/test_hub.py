@@ -3,11 +3,15 @@ written again from their schema's fields with the key's machine name, and `hub p
 
 from __future__ import annotations
 
+import fcntl
 import http.server
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -57,6 +61,37 @@ class KeysTest(Temp):
         self.assertTrue(keys.revoke("laptop"))
         self.assertIsNone(keys.machine_of(f"Bearer {new}"))
         self.assertFalse(keys.revoke("laptop"))
+
+    def test_a_change_waits_for_another_process_changing_the_keys(self):
+        # `hub keys revoke` runs as its own process while the hub notes pushes. Each read-change-write must wait for
+        # the other's, or a push noted at the same moment writes back the keys it read, revoked key included.
+        keys = Keys(self.root / "hub-keys.json")
+        keys.add("laptop")
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; from pathlib import Path; from skill_hall.hub import Keys; "
+             "print(Keys(Path(sys.argv[1])).revoke('laptop'))", str(keys.path)],
+            stdout=subprocess.PIPE, text=True)
+        try:
+            fd = os.open(keys.path.with_name(f".{keys.path.name}.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        except BaseException:
+            child.kill()
+            raise
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)  # taken before the child gets there, as the hub would hold it
+            started = time.monotonic()
+            done = threading.Thread(target=keys.note_push, args=("laptop", 1))
+            done.start()
+            time.sleep(2.0)
+            self.assertIsNone(child.poll(), "the revoke waited for the lock")
+            self.assertTrue(done.is_alive(), "the hub's own change waited too")
+        finally:
+            os.close(fd)
+        done.join(10)
+        out, _ = child.communicate(timeout=30)
+        self.assertGreaterEqual(time.monotonic() - started, 2.0)
+        self.assertFalse(done.is_alive())
+        self.assertEqual(keys.read(), {}, "revoked, and not written back")
+        self.assertEqual(out.strip(), "True")
 
     def test_bad_machine_names_are_refused(self):
         keys = Keys(self.root / "hub-keys.json")
