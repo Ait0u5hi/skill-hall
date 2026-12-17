@@ -295,7 +295,8 @@ export function TrendsView() {
       ) : (
         <>
           <RunsCard t={t} names={names} n={n} />
-          <div className="grid gap-6 xl:grid-cols-2"><WinRates names={names} /><Rising rows={rows} /></div>
+          <WinRates names={names} />
+          <Rising rows={rows} />
           <Heat t={t} rows={rows} n={n} />
           <Ends t={all} names={names} n={n} picked={picked} />
         </>
