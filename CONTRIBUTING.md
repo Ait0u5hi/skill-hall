@@ -14,6 +14,11 @@ logic (tested with Node 22).
 against a static export, with axe-core for accessibility; both tools are test-time only and pinned
 by hash ([docs/ui.md](docs/ui.md#tests)).
 
+`make audit`, also kept apart because it needs the network, runs pip-audit over both requirement
+files and npm audit over `ui/package-lock.json`. The Audit workflow runs it every Monday and on any
+pull request that changes a dependency file. Dependencies move by hand, after review: Dependabot
+only proposes GitHub Actions updates (`.github/dependabot.yml`).
+
 This repository is public from its first commit, so every push is checked first. To run the same
 checks on your pushes, opt in to the versioned pre-push hook, which runs the public-text check and a
 leak gate over the commits being pushed:

@@ -8,7 +8,7 @@ PYTHON ?= $(firstword $(foreach p,python3.13 python3.12 python3.11,$(shell comma
 VENV := .venv
 VPY := $(VENV)/bin/python
 
-.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff readme-shots ui ui-check clean
+.PHONY: ci public venv test selftest test-js smoke dist dist-check e2e shots shots-diff readme-shots ui ui-check audit clean
 
 ci: public test test-js smoke
 	@echo "ci: every check passed"
@@ -144,6 +144,17 @@ $(AXE_JS):
 	mv $(AXE_TGZ).part $(AXE_TGZ)
 	rm -rf $(E2E_CACHE)/axe-core-$(AXE_VERSION) && mkdir -p $(E2E_CACHE)/axe-core-$(AXE_VERSION)
 	tar -xzf $(AXE_TGZ) -C $(E2E_CACHE)/axe-core-$(AXE_VERSION) --strip-components=1 package/axe.min.js package/LICENSE
+
+# Known vulnerabilities in the pinned dependencies: pip-audit over both requirement files (each pin is
+# looked up by name and version; nothing is installed), then npm audit over ui/package-lock.json.
+# Needs the network, so it is not part of make ci; the Audit workflow runs it weekly and on dependency
+# changes. PIP_AUDIT is any command that runs pip-audit (default: uvx, from uv).
+PIP_AUDIT ?= uvx pip-audit==2.10.1
+
+audit:
+	$(PIP_AUDIT) --disable-pip --require-hashes -r requirements-ci.txt
+	$(PIP_AUDIT) --disable-pip --require-hashes -r requirements-e2e.txt
+	cd ui && npm audit --audit-level=low
 
 clean:
 	rm -rf $(VENV) $(E2E_VENV) $(E2E_CACHE) build dist ui/node_modules
