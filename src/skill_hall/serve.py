@@ -5,7 +5,9 @@ lists them (skills/list) and reads a skill's files as skill:// resources (resour
 server answers those methods and nothing that changes anything: it has no tools and no prompts.
 
 What it serves is a snapshot made when it starts. For each skill name in the configured sources (agent tools' own
-folders, plugin caches and other copies are left out), the copy in the earliest source, as the catalog picks it. A
+folders, plugin caches and other copies are left out), the copy in the earliest source, as the catalog picks it, and
+only when `skill-hall lint` passed that exact version and `skill-hall scan` ran Gitleaks on it and found nothing at the
+configured severity or above (unchecked_reason; `--unchecked` serves without that check). A
 skill's files are the plain files in its folder: no link is followed (a link is left out, also one that stays inside),
 no hidden file or folder, nothing in __pycache__, node_modules or .venv, and only text that is UTF-8. Each file's text
 is published as `skill-hall site` publishes it: the home folder as ~ and each folder outside it that the catalog
@@ -44,6 +46,8 @@ from . import __version__
 from .bundle import ExportScrubber, _external_paths
 from .catalog import Catalog
 from .hub import Keys
+from .lint import _safe as _lint_name, lint_dir
+from .skillscan import DEFAULT_MIN_SEVERITY, SEVERITIES, _safe as _scan_name, scan_dir
 from .paths import HomeScrubber
 from .usage import SCHEMA, append_event, usage_dir
 
@@ -121,8 +125,51 @@ def _published(value: Any, scrub: ExportScrubber) -> Any:
     return value
 
 
-def snapshot(catalog: Catalog, home: Path) -> Snapshot:
-    """The skills to serve: for each name held in a configured source, the copy in the earliest source."""
+def _record(path: Path) -> dict | None:
+    try:
+        rec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+def unchecked_reason(skill: dict, state: Path, min_severity: str = DEFAULT_MIN_SEVERITY) -> str | None:
+    """Why this skill's reference version may not be served yet; None when `skill-hall lint` passed it and
+    `skill-hall scan` ran Gitleaks on it and found nothing at or above min_severity, both on this exact version
+    (the variant hash: the files as they are now, so a change after the check needs a new check)."""
+    name, variant = skill["name"], skill.get("reference_variant")
+    lint = _record(lint_dir(state) / f"{_lint_name(name)}.json")
+    if lint is None or lint.get("skill") != name:
+        return "not linted: run `skill-hall lint`"
+    if lint.get("variant") != variant:
+        return "changed since it was linted: run `skill-hall lint` again"
+    if lint.get("passed") is not True:
+        return "lint found problems"
+    scan = _record(scan_dir(state) / f"{_scan_name(name)}.json")
+    if scan is None or scan.get("skill") != name:
+        return "not scanned: run `skill-hall scan`"
+    if scan.get("variant") != variant:
+        return "changed since it was scanned: run `skill-hall scan` again"
+    tools = scan.get("tools") if isinstance(scan.get("tools"), dict) else {}
+    if not (isinstance(tools.get("gitleaks"), dict) and tools["gitleaks"].get("ran") is True):
+        return "Gitleaks did not run on it: install Gitleaks and run `skill-hall scan` again"
+    counts = scan.get("by_severity") if isinstance(scan.get("by_severity"), dict) else None
+    floor = SEVERITIES.index(min_severity if min_severity in SEVERITIES else DEFAULT_MIN_SEVERITY)
+    if counts is None:
+        failing = scan.get("findings_total") if isinstance(scan.get("findings_total"), int) else 1
+    else:
+        failing = sum(n for s, n in counts.items() if s in SEVERITIES and SEVERITIES.index(s) >= floor
+                      and isinstance(n, int))
+    if failing:
+        return f"the scan found {failing} finding{'' if failing == 1 else 's'} at {min_severity} or above"
+    return None
+
+
+def snapshot(catalog: Catalog, home: Path, state: Path | None = None,
+             min_severity: str = DEFAULT_MIN_SEVERITY) -> Snapshot:
+    """The skills to serve: for each name held in a configured source, the copy in the earliest source. With state,
+    only skills whose current version passed `skill-hall lint` and `skill-hall scan` (unchecked_reason); without it,
+    every such skill (`skill-hall serve --unchecked`)."""
     scrub = ExportScrubber(home, _external_paths(catalog, HomeScrubber(home)), withhold_links=True)
     instances = {i["id"]: i for i in catalog["instances"]}
     out = Snapshot()
@@ -136,6 +183,12 @@ def snapshot(catalog: Catalog, home: Path) -> Snapshot:
             continue
         iid = min(held)[1]
         inst = instances[iid]
+        if inst["variant"] != skill["reference_variant"]:
+            out.notes.append(f"{name}: left out; the earliest source's copy is not the catalog's reference")
+            continue
+        if state is not None and (why := unchecked_reason(skill, state, min_severity)):
+            out.notes.append(f"{name}: left out; {why}")
+            continue
         if inst.get("parse_error"):
             out.notes.append(f"{name}: left out; its SKILL.md does not parse ({inst['parse_error']})")
             continue

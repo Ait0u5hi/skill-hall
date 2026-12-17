@@ -9,6 +9,9 @@ change commands or file formats.
   to add a skills folder, instead of "try another agent tool" and "every skill has a with/without
   test"; Skills, Scorecard and the Unused filter show runs as -, not 0, when no usage event was
   read at all (as a skill's page already did); Trends names `skill-hall usage collect` correctly.
+- `skill-hall serve` serves a skill only when `skill-hall lint` passed it and `skill-hall scan` ran Gitleaks on it
+  and found nothing at the configured severity or above, both at its current version; the start says why each other
+  skill is left out. `--unchecked` serves without the check.
 - A source can be marked `private: true` in the configuration. `skill-hall site` and `ui --as-published` then leave
   out every skill it holds, and every other copy of those names, with their text, files, diffs and findings, and say
   how many they left out. The catalog marks the source `private`; the local view still shows everything.

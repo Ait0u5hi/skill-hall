@@ -12,6 +12,7 @@ no prompts.
 
 ```
 skill-hall hub keys add laptop --scope skills     # on the serving machine; prints the key once
+skill-hall lint && skill-hall scan                # only skills these passed, at their current version, are served
 skill-hall serve                                  # http://127.0.0.1:8790/mcp
 ```
 
@@ -35,6 +36,10 @@ servers in `claude -p`, GitHub Actions or the Agent SDK; there, install skills a
   A skill over 512 files or 16 MiB is left out whole. The start lists each skill or file left out, and why.
 - Each file's text as `skill-hall site` publishes it: the home folder as `~`, and each folder outside it that the
   catalog names as `<external-N>`.
+- Only skills checked at their current version: `skill-hall lint` passed it, and `skill-hall scan` ran Gitleaks on it
+  and found nothing at the configured severity (`scan: min_severity`, medium unless set) or above. The version is the
+  catalog's hash of the skill's files, so an edit after the check keeps the skill out until it is checked again.
+  `--unchecked` serves without this, to try the server out.
 - A snapshot taken at the start. Restart the server to serve a change.
 - A skill's name must follow the Agent Skills rule (lowercase letters, digits and hyphens).
 
