@@ -27,6 +27,31 @@ On the agent's machine, add the server with its key read from an environment var
 Claude Code lists served skills as `team-skills:<name>` in interactive sessions. It does not load skills from MCP
 servers in `claude -p`, GitHub Actions or the Agent SDK; there, install skills as files.
 
+### Agents that load skills from an MCP server
+
+Measured on 2026-12-17. Agents add this support often, so check yours.
+
+| Agent | Loads served skills | How |
+| --- | --- | --- |
+| Claude Code 2.1.346 | Yes, in interactive sessions | as above |
+| GitHub Copilot CLI 1.0.128 | Yes, in interactive sessions, behind a feature flag | below |
+| VS Code with GitHub Copilot | Insiders only, experimental, in agent-host sessions: the setting `chat.agentHost.mcpSkills.enabled` (not tested here) | the same `mcp.json` entry with `headers` |
+| Claude on the web and Claude Desktop | No: the [MCP client matrix](https://modelcontextprotocol.io/extensions/client-matrix) lists no Skills support, and a connector added by URL is reached from Anthropic's servers, so it needs a public HTTPS address | install skills as files |
+
+GitHub Copilot CLI, in `~/.copilot/mcp-config.json` or a file passed with `--additional-mcp-config @FILE`:
+
+```json
+{"mcpServers": {"team-skills": {"type": "http", "url": "https://skills.example.internal/mcp",
+  "headers": {"Authorization": "Bearer ${SKILL_HALL_SKILLS_KEY}"}, "tools": ["*"]}}}
+```
+
+Start it with `COPILOT_CLI_ENABLED_FEATURE_FLAGS=MCP_SKILLS copilot`. It lists served skills as
+`mcp:team-skills:<name>` and asks before each load and before each read of a skill's other files ("Allow this MCP
+skill load operation?"). In `copilot -p` and over `copilot --acp` there is no one to ask, so the load fails ("no
+user-input responder is available"); there, install skills as files. While a served skill is active Copilot also asks
+before each hook runs, and it cannot ask for the `sessionEnd` hook, so `skill-hall usage` records no end for that
+session.
+
 ## What is served
 
 - The skills in the configured sources, one per name: the copy in the earliest source, as the catalog picks its
@@ -64,11 +89,13 @@ server on 127.0.0.1.
 Each read of a skill's `SKILL.md` is written as a skill-use event in this machine's usage folder, named by the key's
 machine, with `"via": "mcp"` and the SHA-256 of `SKILL.md` as it is on disk. Reading a skill's other files is not a
 load. Measured with Claude Code 2.1.346: every load read `SKILL.md` again, also within the 5 minutes the server lets
-a client cache it (11 loads in 5 sessions, 11 reads). A client that caches longer would count fewer loads, never
-more.
+a client cache it (11 loads in 5 sessions, 11 reads). Measured with Copilot CLI 1.0.128: each load called
+`skills/get` and then read `SKILL.md` once (3 loads, 3 reads); reading `references/forms.md` was not counted. A client
+that caches longer would count fewer loads, never more.
 
 A machine that also records usage with hooks records a load the agent chose as `<server>:<name>` (measured with Claude
 Code 2.1.346, the same second as the server's read; a load typed as `/<server>:<name>` was not recorded by the hook).
+Copilot CLI's hook records it as `<server>:<name>` too, whichever way its skill tool named it.
 When both records reach one scorecard, a hook event named `<x>:<name>` within 10 seconds of a served load of `<name>`
 counts as that load, once, and adds what only the hook knows: who invoked it, the agent tool and the session.
 
