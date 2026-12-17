@@ -22,6 +22,8 @@ sends every event written since the last push, and remembers how far it got in t
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import hmac
 import json
@@ -100,6 +102,20 @@ class Keys:
         self.path = path
         self.lock = threading.Lock()
 
+    @contextlib.contextmanager
+    def _changing(self) -> Iterator[None]:
+        """Held through each read-change-write of the file: by this process's threads, and by other processes too
+        (`skill-hall hub keys add` or `revoke` while the hub runs). Without the file lock, a push noted by the hub
+        could write back the keys it read just before, bringing back a key just revoked or dropping one just added."""
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self.path.with_name(f".{self.path.name}.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                yield
+            finally:
+                os.close(fd)  # closing the file lets go of the lock
+
     def read(self) -> dict[str, dict]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -122,7 +138,7 @@ class Keys:
             raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
                            "with a letter or digit")
         key = KEY_PREFIX + secrets.token_hex(32)
-        with self.lock:
+        with self._changing():
             machines = self.read()
             machines[name] = {"sha256": _digest(key), "created": _now(), "last_push": None, "events": 0,
                               "scopes": [scope]}
@@ -130,7 +146,7 @@ class Keys:
         return key
 
     def revoke(self, name: str) -> bool:
-        with self.lock:
+        with self._changing():
             machines = self.read()
             if name not in machines:
                 return False
@@ -153,7 +169,7 @@ class Keys:
         return found
 
     def note_push(self, name: str, count: int) -> None:
-        with self.lock:
+        with self._changing():
             machines = self.read()
             if name in machines:
                 entry = machines[name]
