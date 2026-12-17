@@ -164,6 +164,7 @@ with/without tests run on Claude Code only. See [CHANGELOG.md](CHANGELOG.md).
 - [docs/snags.md](docs/snags.md): agents logging the skills that let them down, and turning those into eval tasks
 - [docs/ui.md](docs/ui.md): the web view, opening it from another device, the team hub, and what keeps it safe
 - [docs/library.md](docs/library.md): a skill library with tiers, and its check
+- [docs/publish.md](docs/publish.md): publishing a library as one plugin marketplace for Claude and Copilot
 - [docs/improve.md](docs/improve.md): proposing and accepting a new version of a skill
 - [docs/config.example.yaml](docs/config.example.yaml): a configuration to start from
 
