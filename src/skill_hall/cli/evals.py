@@ -9,8 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..evaluate import MIN_PROMPTS, Container, EvalError, candidate_lines, claude_judge, isolated_env, load_answers, \
-    load_spec, rejudge, run_candidate, run_eval, terminal_lines as eval_lines, write_record
+from ..eval_records import candidate_lines, terminal_lines as eval_lines
+from ..evaluate import MIN_PROMPTS, Container, EvalError, claude_judge, isolated_env, load_answers, load_spec, \
+    rejudge, run_candidate, run_eval, write_record
 from ..judge_check import build_check, canary_check as label_canary_check, judge_outcomes, load_pairs, picks_of, \
     terminal_lines as judge_check_lines, write_check
 from ..improve import ImproveError, apply as apply_candidate, load_proposers, propose, proposers_file, \

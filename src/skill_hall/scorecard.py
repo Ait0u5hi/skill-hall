@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__
-from .evaluate import all_records, cell_text, latest_records, records_for, ui_record, version_cell
+from .eval_records import all_records, cell_text, latest_records, records_for, ui_record, version_cell
 from .files import write_text_atomic
 from .judge_check import all_checks, matching_check
 from .lint import lint_cells
