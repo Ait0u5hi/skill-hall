@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from catalog_fixtures import Home, clean_env
-from skill_hall import cli
+from skill_hall.cli import ui as cli_ui
 from skill_hall import server as srv
 from skill_hall.config import ConfigError, load_config
 from skill_hall.server import (UiServer, check_password, hash_password, password_problem, peer_kind, same_user_peer, socket_owner,
@@ -448,7 +448,7 @@ class Settings(unittest.TestCase):
             for name in ("SKILL_HALL_HOST", "SKILL_HALL_PORT"):
                 if name not in env:
                     os.environ.pop(name, None)
-            return cli._ui_place(args, cfg)
+            return cli_ui._ui_place(args, cfg)
 
     def test_a_flag_wins_over_a_variable_and_a_variable_over_the_file(self):
         file = {"host": "0.0.0.0", "port": 9000}

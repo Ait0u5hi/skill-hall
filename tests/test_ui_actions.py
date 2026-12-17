@@ -307,12 +307,12 @@ class Served(_Served):
 
 
 class QuickChanges(Home):
-    """The quick changes skill-hall ui wires up (cli._ui_jobs): revoke a hub machine, apply a proposal."""
+    """The quick changes skill-hall ui wires up (cli/ui.py: _ui_jobs): revoke a hub machine, apply a proposal."""
 
     def jobs(self, hub):
         from types import SimpleNamespace
 
-        from skill_hall.cli import _ui_jobs
+        from skill_hall.cli.ui import _ui_jobs
         cfg = SimpleNamespace(path=self.home / ".config" / "skill-hall" / "config.yaml")
         server = SimpleNamespace(hub=hub)
         return _ui_jobs(cfg, self.home, self.home / "run", server, "127.0.0.1", {"skills": [], "instances": []})

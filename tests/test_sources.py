@@ -122,7 +122,7 @@ class Add(Folders):
 
 class FromThePage(Folders):
     def jobs(self):
-        from skill_hall.cli import _ui_jobs
+        from skill_hall.cli.ui import _ui_jobs
         return _ui_jobs(SimpleNamespace(path=self.config), self.home, self.home / "run", SimpleNamespace(hub=None),
                         "127.0.0.1", {"skills": [], "instances": []})
 
