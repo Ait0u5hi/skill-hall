@@ -62,6 +62,7 @@ class Source:
 
     path: Path
     layout: str = "flat"
+    private: bool = False  # its skills are left out of everything published (`site`, `ui --as-published`)
 
 
 @dataclass(frozen=True)
@@ -129,12 +130,15 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
             cfg.sources.append(Source(_path(item, home, where)))
             continue
         if not isinstance(item, dict):
-            raise ConfigError(f"{where}: a path, or a mapping with 'path' and an optional 'layout'")
-        _no_extra(item, ("path", "layout"), where)
+            raise ConfigError(f"{where}: a path, or a mapping with 'path' and optional 'layout' and 'private'")
+        _no_extra(item, ("path", "layout", "private"), where)
         layout = item.get("layout", "flat")
         if layout not in LAYOUTS:
             raise ConfigError(f"{where}.layout: {layout!r} is not one of {', '.join(LAYOUTS)}")
-        cfg.sources.append(Source(_path(item.get("path"), home, where + ".path"), layout))
+        private = item.get("private", False)
+        if not isinstance(private, bool):
+            raise ConfigError(f"{where}.private: true or false")
+        cfg.sources.append(Source(_path(item.get("path"), home, where + ".path"), layout, private))
     seen_sources: set[Path] = set()
     for i, src in enumerate(cfg.sources):
         if src.path in seen_sources:

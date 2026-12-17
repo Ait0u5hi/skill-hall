@@ -9,6 +9,9 @@ change commands or file formats.
   to add a skills folder, instead of "try another agent tool" and "every skill has a with/without
   test"; Skills, Scorecard and the Unused filter show runs as -, not 0, when no usage event was
   read at all (as a skill's page already did); Trends names `skill-hall usage collect` correctly.
+- A source can be marked `private: true` in the configuration. `skill-hall site` and `ui --as-published` then leave
+  out every skill it holds, and every other copy of those names, with their text, files, diffs and findings, and say
+  how many they left out. The catalog marks the source `private`; the local view still shows everything.
 - `skill-hall publish LIBRARY --out DIR --name NAME --owner WHO [--repo OWNER/NAME]` writes a
   skill library as one plugin marketplace that Claude Code and GitHub Copilot both read: one
   plugin per tier (always-on and core on by default), each skill without its evals,

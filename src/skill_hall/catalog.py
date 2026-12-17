@@ -116,7 +116,8 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
         if info is not None and info["root"] not in git_roots:
             git_roots.append(info["root"])
         sources_out.append({
-            "index": n, "path": src.path, "kind": "folder", "layout": src.layout, "exists": w.exists,
+            "index": n, "path": src.path, "kind": "folder", "layout": src.layout, "private": src.private,
+            "exists": w.exists,
             "git": None if info is None else {"root": info["root"], "head": info["head"], "dirty": info["dirty"]},
             "skills": count,
         })

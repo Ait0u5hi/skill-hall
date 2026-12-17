@@ -338,6 +338,9 @@ skill as text, never as markup or code.
 
 What goes into the files `site` writes (and `ui --as-published` serves):
 
+- Nothing of a skill that a source marked `private: true` holds: not its text, files, diffs or findings, and not any
+  other copy of the same name (an agent tool's copy of a private skill is the same text). The source itself stays
+  listed, marked private. `site` says how many skills it left out.
 - `catalog.json`, as the catalog writes it, with every path home-relative (`~/...`) or labelled
   when it lies outside the home folder (see below).
 - Each distinct SKILL.md text once, named by its hash, cut at 256 KB.
