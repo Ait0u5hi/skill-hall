@@ -5,6 +5,9 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall serve` counts one key's loads of a skill at most once every 5 seconds, and at most 120 an hour per key,
+  so a key holder cannot pad a skill's use by reading it over and over; the skill is still served, and the server
+  names a key that passes the hourly cap.
 - Fixes from a review of `usage pull`, `publish` and `serve`: `publish` no longer ships a skill's
   hidden files or folders (`.env`, `.git`), `__pycache__`, `node_modules`, `.venv` or `.pyc` files,
   and refuses an output folder where `.claude-plugin/`, `.github/`, `settings/` or `plugins/` is a

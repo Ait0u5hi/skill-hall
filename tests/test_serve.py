@@ -213,6 +213,26 @@ class Http(unittest.TestCase):
         self.assertEqual((events[0]["skill"], events[0]["machine"], events[0]["via"]), ("alpha", "laptop", "mcp"))
         self.assertRegex(events[0]["skill_sha256"], r"^[0-9a-f]{64}$")
 
+    def test_one_key_cannot_inflate_a_skills_loads(self):
+        from skill_hall import serve as servemod
+        server = self.start()
+        now = [1000.0]
+        server.clock = lambda: now[0]
+        read = rpc("resources/read", {"uri": "skill://alpha/SKILL.md"})
+        for _ in range(5):  # a burst: every read is served, one load is counted
+            self.assertEqual(self.post(server, read, self.reader)[0], 200)
+        self.assertEqual(len(list(read_events(usage_dir(self.state), SCHEMA))), 1)
+        now[0] += servemod.LOAD_GAP_SECONDS
+        self.post(server, read, self.reader)
+        self.assertEqual(len(list(read_events(usage_dir(self.state), SCHEMA))), 2)
+        for _ in range(servemod.LOADS_PER_HOUR + 10):  # spaced out, but past the hourly cap
+            now[0] += servemod.LOAD_GAP_SECONDS
+            self.post(server, read, self.reader)
+        self.assertEqual(len(list(read_events(usage_dir(self.state), SCHEMA))), servemod.LOADS_PER_HOUR)
+        now[0] += 3600
+        self.post(server, read, self.reader)
+        self.assertEqual(len(list(read_events(usage_dir(self.state), SCHEMA))), servemod.LOADS_PER_HOUR + 1)
+
     def test_off_this_machine_only_with_https(self):
         with self.assertRaises(ServeError):
             SkillServer(self.snap, self.keys, self.state, "0.0.0.0", 0)

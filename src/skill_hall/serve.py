@@ -37,6 +37,7 @@ import re
 import ssl
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,6 +63,13 @@ BATCH_LIMIT = 100  # messages in one JSON-RPC batch
 MAX_FILES = 512  # per skill, the extension's own limit
 MAX_SKILL_BYTES = 16 * 1024 * 1024  # per skill, the extension's own limit
 MAX_FILE_BYTES = 1024 * 1024
+# A key could read one SKILL.md over and over to make a skill look used. Each key's loads are counted at most once per
+# skill every LOAD_GAP_SECONDS, and at most LOADS_PER_HOUR in all; past that the skill is still served but the load is
+# not recorded, and the start's output says so once an hour per key. Measured with Claude Code 2.1.346: two real loads
+# of one skill came 8 seconds apart at the closest, so the gap does not drop a real load there.
+# ceiling: a key can still add LOADS_PER_HOUR loads an hour; the scorecard's events carry the machine, so revoke it.
+LOAD_GAP_SECONDS = 5
+LOADS_PER_HOUR = 120
 CACHE = {"ttlMs": 300_000, "cacheScope": "private"}  # what a client may keep, and for how long: 5 minutes, per key
 SKIPPED_FOLDERS = {"__pycache__", "node_modules", ".venv"}
 SKILL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")  # the Agent Skills name rule
@@ -346,6 +354,10 @@ class SkillServer(ThreadingHTTPServer):
         self.state = state
         self.tls = tls is not None
         self.lock = threading.Lock()
+        self.clock: Callable[[], float] = time.monotonic
+        self._last: dict[tuple[str, str], float] = {}  # (machine, skill) -> when its last load was counted
+        self._hour: dict[str, list[float]] = {}  # machine -> when its loads in the last hour were counted
+        self._warned: dict[str, float] = {}  # machine -> when it was last named for passing the cap
 
     def handle_error(self, request, client_address) -> None:
         """A request that fails (a TLS handshake never finished, a client that hung up) is dropped quietly: the base
@@ -359,13 +371,34 @@ class SkillServer(ThreadingHTTPServer):
         host, port = self.server_address[:2]
         return f"{'https' if self.tls else 'http'}://{host}:{port}{PATH}"
 
+    def counts(self, machine: str, skill: str) -> bool:
+        """Whether this load is recorded: not within LOAD_GAP_SECONDS of the key's last load of the skill, and under the
+        key's LOADS_PER_HOUR. Call with the lock held."""
+        at = self.clock()
+        last = self._last.get((machine, skill))
+        if last is not None and at - last < LOAD_GAP_SECONDS:
+            return False
+        hour = [t for t in self._hour.get(machine, []) if at - t < 3600]
+        self._hour[machine] = hour
+        if len(hour) >= LOADS_PER_HOUR:
+            if at - self._warned.get(machine, -3600.0) >= 3600:
+                self._warned[machine] = at
+                print(f"skill-hall serve: {machine} passed {LOADS_PER_HOUR} loads in an hour; its further loads are "
+                      "served but not counted for now (revoke its key if that is not real use)", file=sys.stderr,
+                      flush=True)
+            return False
+        hour.append(at)
+        self._last[(machine, skill)] = at
+        return True
+
     def loaded(self, skill: Served, machine: str, meta: dict) -> None:
         now = datetime.now(timezone.utc)
         event = {"schema": SCHEMA, "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "skill": skill.name,
                  "skill_sha256": skill.skill_md_sha256, "invoked_by": None, "tool": None, "session": None,
                  "machine": machine, "via": "mcp"}
         with self.lock:
-            append_event(usage_dir(self.state), event, now)
+            if self.counts(machine, skill.name):
+                append_event(usage_dir(self.state), event, now)
 
 
 class Handler(BaseHTTPRequestHandler):
