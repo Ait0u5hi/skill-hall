@@ -443,7 +443,8 @@ window.__copies = []; window.__refuseCopy = false;
 const realExec = Document.prototype.execCommand;
 Document.prototype.execCommand = function (cmd, ...rest) {
   const ok = realExec.call(this, cmd, ...rest);
-  window.__copies.push([cmd, String(window.getSelection())]);
+  const area = [...document.querySelectorAll("textarea")].find((t) => t.selectionEnd > t.selectionStart);
+  window.__copies.push([cmd, area ? area.value.slice(area.selectionStart, area.selectionEnd) : String(window.getSelection())]);
   return window.__refuseCopy ? false : ok; };"""
 
 
@@ -492,7 +493,7 @@ def copy_without_clipboard(r: Report, browser, base: str, label: str) -> None:
         button.click()
         p.wait_for_function("() => window.__copies.length === 1")
         copies = p.evaluate("() => window.__copies")
-        r.check(copies == [["copy", snippet]], f"{label}: Copy selects the text and copies it the legacy way", str(copies))
+        r.check(copies == [["copy", snippet]], f"{label}: Copy copies the text the legacy way (the kit's copyText)", str(copies))
         r.check((button.text_content() or "").strip() == "Copied", f"{label}: a copy shows Copied on the button", str(button.text_content()))
         p.wait_for_function("() => document.querySelector('main [data-copy=\"button\"]').textContent.trim() === 'Copy'", timeout=5000)
         r.check(True, f"{label}: the button reads Copy again after 2 s")
@@ -873,8 +874,8 @@ def evals_and_setup(r: Report, browser, base: str, label: str, skills: list[str]
         r.check(chips == ["All 5", "Hurts 1", "Helps 1", "No verdict 1", "New versions 1"],
                 f"{label}: the Evals list has its filters, harm first, each with its count", str(chips))
         r.check(count(w, "evals-list") == "5 of 5 results shown", f"{label}: All shows every result", count(w, "evals-list"))
-        r.check(p.locator("[data-record] [data-track]").count() == 5, f"{label}: each result has an interval track")
-        r.check(p.locator("[data-record] [data-track] .border-dashed").count() == 5, f"{label}: each track has its 50% line")
+        r.check(p.locator('[aria-label="Eval records"] [data-row] [data-track]').count() == 5, f"{label}: each result has an interval track")
+        r.check(p.locator('[aria-label="Eval records"] [data-row] [data-track] .border-dashed').count() == 5, f"{label}: each track has its 50% line")
         show.locator('[data-filter="hurts"]').click()
         p.wait_for_function("() => location.hash === '#/evals?show=hurts'")
         r.check(count(w, "evals-list") == "1 of 5 results shown", f"{label}: Hurts keeps the result that hurts")
