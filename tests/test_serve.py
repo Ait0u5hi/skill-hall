@@ -98,6 +98,14 @@ class Library(unittest.TestCase):
                lambda s, m: loads.append(s.name))
         self.assertEqual(loads, ["alpha"])
 
+    def test_a_modern_result_says_it_is_complete(self):
+        modern = answer(rpc("skills/list"), self.snap.skills, lambda s, m: None)["result"]
+        self.assertEqual(modern["resultType"], "complete")
+        self.assertEqual(answer({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}, {}, lambda s, m: None)
+                         ["result"]["resultType"], "complete")
+        old = answer({"jsonrpc": "2.0", "id": 2, "method": "skills/list"}, self.snap.skills, lambda s, m: None)
+        self.assertNotIn("resultType", old["result"])
+
     def test_unknown_and_escaping_uris_are_refused(self):
         for uri in ("skill://alpha/../beta/SKILL.md", "skill://alpha/leak.md", "skill://nope/SKILL.md",
                     "file:///etc/passwd", "skill://alpha/.hidden", 7):
