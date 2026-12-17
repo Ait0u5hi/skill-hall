@@ -336,6 +336,27 @@ class Receiver(unittest.TestCase):
         self.assertIsNone(hostile["cost_usd"])
         self.assertNotIn(self.canary, json.dumps(out))
 
+    def test_numbers_and_times_json_or_the_calendar_cannot_hold_are_dropped(self):
+        now = datetime(2026, 12, 7, tzinfo=timezone.utc)
+        payload = otlp([
+            {"_body": "x", "event.name": "api_request", "skill.name": "alpha", "cost_usd": "NaN", "input_tokens": float("inf"),
+             "output_tokens": 10 ** 20, "duration_ms": float("nan")},
+            {"_body": "x", "event.name": "api_request", "skill.name": "alpha", "cost_usd": "Infinity"},
+            {"_body": "x", "event.name": "api_request", "skill.name": "alpha", "cost_usd_micros": 10 ** 18},
+            {"_body": "x", "event.name": "api_request", "skill.name": "alpha", "cost_usd": 0.5,
+             "event.timestamp": "0001-01-01T00:00:00+14:00"},
+        ])
+        out = [e for _, e in cost_events(payload, b"k" * 32, now)]
+        self.assertEqual(len(out), 4)
+        self.assertEqual([e["cost_usd"] for e in out], [None, None, None, 0.5])
+        self.assertEqual((out[0]["input_tokens"], out[0]["output_tokens"], out[0]["duration_ms"]), (None, None, None))
+        self.assertEqual(out[3]["ts"], "2026-11-30T00:53:20Z", "a time before year 1 in UTC: the record's own time")
+
+        def refuse(name: str):
+            raise ValueError(f"{name} is not JSON")
+
+        json.loads(json.dumps(out), parse_constant=refuse)
+
     def test_over_http_on_loopback(self):
         h = Home(self)
         state = h.home / "state"
@@ -363,6 +384,9 @@ class Receiver(unittest.TestCase):
         self.assertEqual(post("/v1/logs", body, "text/plain;json"), 415, "a type a web page may send unasked")
         bomb = gzip.compress(b" " * (4 * 8 * 1024 * 1024 + 1))
         self.assertEqual(post("/v1/logs", bomb, **{"Content-Encoding": "gzip"}), 400, "unpacks past the limit")
+        self.assertEqual(post("/v1/logs", b"\x1f\x8b\x08\x00broken", **{"Content-Encoding": "gzip"}), 400,
+                         "a broken gzip stream")
+        self.assertEqual(post("/v1/logs", b"[" * 100_000), 400, "nested deeper than the parser goes")
         self.assertEqual(post("/v1/metrics", b"{}"), 200)
         self.assertEqual(post("/elsewhere", b"{}"), 404)
         self.assertEqual(post("/v1/logs", body, Host="attacker.example"), 400)

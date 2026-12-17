@@ -12,6 +12,7 @@ Standard library only.
 from __future__ import annotations
 
 import json
+import math
 import threading
 import zlib
 from datetime import datetime, timezone
@@ -24,6 +25,7 @@ from .usage import COST_SCHEMA, append_event, cost_dir, iso, keyed_hash, load_ke
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 4319  # next to the OTLP/HTTP default 4318, so a collector already running there is left alone
 MAX_BODY = 8 * 1024 * 1024
+COST_MAX = 10 ** 6  # dollars in one request: more is not a real cost, and the hub drops it too
 PLACEHOLDERS = {"third-party", "custom", "custom_skill"}  # names Claude Code redacts; kept as one bucket
 _MODEL_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:@/[]")
 
@@ -75,9 +77,13 @@ def _records(payload: Any) -> Iterator[tuple[dict, dict, Any]]:
 
 
 def _count(value: Any) -> int | None:
+    """A count of tokens or milliseconds: a whole number from 0 below 10**15, the bound the hub takes. A double such as
+    Infinity or NaN (OTLP/JSON writes them as strings) is no count."""
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)) and value >= 0:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (int, float)) and 0 <= value < 10 ** 15:
         return int(value)
     return None
 
@@ -87,7 +93,7 @@ def _when(attrs: dict, rec: dict, now: datetime) -> datetime:
     if isinstance(ts, str):
         try:
             return datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(timezone.utc).replace(microsecond=0)
-        except ValueError:
+        except (ValueError, OverflowError):  # OverflowError: year 1 with an offset east of UTC
             pass
     nanos = rec.get("timeUnixNano")
     try:
@@ -117,8 +123,8 @@ def cost_events(payload: Any, key: bytes, now: datetime) -> list[tuple[datetime,
                 cost = float(cost)
             except ValueError:
                 cost = None
-        if not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost < 0:
-            cost = None
+        if not isinstance(cost, (int, float)) or isinstance(cost, bool) or not 0 <= cost < COST_MAX:
+            cost = None  # NaN fails the range too: JSON has no NaN or Infinity, and the page could not read the file
         skill = attrs.get("skill.name")
         plugin = attrs.get("plugin.name")
         session = attrs.get("session.id") or resource.get("session.id")
@@ -211,7 +217,8 @@ class _Handler(BaseHTTPRequestHandler):
             if (self.headers.get("Content-Encoding") or "").lower() == "gzip":
                 body = gunzip(body, 4 * MAX_BODY)
             payload = json.loads(body)
-        except (ValueError, OSError, EOFError):
+        except (ValueError, OSError, EOFError, zlib.error, RecursionError):  # zlib.error: a broken gzip stream;
+            # RecursionError: JSON nested deeper than the parser goes
             self._answer(400, {"error": "not OTLP JSON"})
             return
         self.server.accept(payload)
