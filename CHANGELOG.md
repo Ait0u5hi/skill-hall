@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view on a fresh install: Skills and Scorecard with no skill catalogued say so and offer
+  to add a skills folder, instead of "try another agent tool" and "every skill has a with/without
+  test"; Skills, Scorecard and the Unused filter show runs as -, not 0, when no usage event was
+  read at all (as a skill's page already did); Trends names `skill-hall usage collect` correctly.
 - `skill-hall publish LIBRARY --out DIR --name NAME --owner WHO [--repo OWNER/NAME]` writes a
   skill library as one plugin marketplace that Claude Code and GitHub Copilot both read: one
   plugin per tier (always-on and core on by default), each skill without its evals,

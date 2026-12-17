@@ -9,6 +9,7 @@ import { Picker } from "@/components/workbench/picker";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
+import { AddSource } from "../app/add-source";
 import { type Any, Chip, Finding, Link, M, Segments, Verdict, tokensText, useApp } from "../app/core";
 
 type Row = {
@@ -22,6 +23,8 @@ const RANK: Record<string, number> = { hurts: 0, noverdict: 1, none: 2, helps: 3
 export function SkillsView() {
   const ctx = useApp();
   const m = ctx.bundle.measures;
+  // Runs are "-", never 0, when no usage event was read at all (as on a skill's page): nothing says the skill is unused.
+  const usageRead = !!m && !(m.sources && m.sources.usage_events === 0);
   const query = { ...M.emptyQuery(), ...(ctx.route.query || {}) };
   const [quick, setQuick] = useState("all");
   const base = M.skillRows(ctx.idx, ctx.tool);
@@ -39,7 +42,7 @@ export function SkillsView() {
   const counts: Record<string, number> = {
     all: rows.length, hurts: rows.filter((r) => r.help.kind === "hurts").length,
     untested: rows.filter((r) => r.help.kind === "untested").length, problems: rows.filter((r) => r.raw.findings.length).length,
-    unused: m ? rows.filter((r) => r.runs === 0).length : 0,
+    unused: usageRead ? rows.filter((r) => r.runs === 0).length : 0,
   };
   const shown = rows.filter((r) => quick === "hurts" ? r.help.kind === "hurts" : quick === "untested" ? r.help.kind === "untested"
     : quick === "problems" ? r.raw.findings.length > 0 : quick === "unused" ? r.runs === 0 : true)
@@ -67,17 +70,18 @@ export function SkillsView() {
       </div>
     ) },
     { key: "rank", label: "Does it help", sort: true, render: (r) => <Verdict kind={r.help.kind} word={r.help.word} /> },
-    { key: "runs", label: m ? `Runs, ${m.days} d` : "Runs", sort: true, align: "right", mono: true, wide: true, render: (r) => (m ? String(r.runs) : "-") },
+    { key: "runs", label: m ? `Runs, ${m.days} d` : "Runs", sort: true, align: "right", mono: true, wide: true, render: (r) => (usageRead ? String(r.runs) : "-") },
     { key: "tools", label: "Agent tools", wide: true, render: tools },
     { key: "bodySize", label: "Body", sort: true, align: "right", mono: true, wide: true, render: (r) => `~${tokensText(r.bodySize)}` },
   ];
   const sources = ctx.idx.catalog.sources;
   const tiers = M.tiersOf(base);
+  const none = ctx.idx.skills.size === 0; // nothing catalogued at all: no filter or agent tool can help
   return (
     <Page title="Skills" crumbs={["skill-hall", "skills"]} actions={<ToolPicker />}
       lede={ctx.tool ? `Skills ${M.toolName(ctx.idx, ctx.tool)} loads, the ones that hurt first.`
         : "Every skill on this machine, the ones that hurt first. Pick an agent tool to see only what it loads."}>
-      {m && !Object.values(m.skills || {}).some((r: Any) => r && (r.runs > 0 || r.with_without)) && (
+      {m && !none && !Object.values(m.skills || {}).some((r: Any) => r && (r.runs > 0 || r.with_without)) && (
         <p data-state="unmeasured" className="rounded-xl bg-info-bg px-4 py-3 text-sm text-info">
           <strong>No skill has a recorded run or a test yet.</strong> Runs appear once the usage hook is on
           (<code className="sh-code">skill-hall usage install claude-code</code>); which skills help shows after a with/without
@@ -86,7 +90,7 @@ export function SkillsView() {
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Segments name="skills.view" label="Show" value={quick} onChange={setQuick}
-          options={QUICK.filter(([k]) => k !== "unused" || m).map(([k, w]) => [k, <>{w} <span className={cn("font-mono text-[11px]", k === "hurts" && counts.hurts > 0 && "text-hurts")}>{counts[k]}</span></>])} />
+          options={QUICK.filter(([k]) => k !== "unused" || usageRead).map(([k, w]) => [k, <>{w} <span className={cn("font-mono text-[11px]", k === "hurts" && counts.hurts > 0 && "text-hurts")}>{counts[k]}</span></>])} />
         <div className="flex flex-wrap gap-2" role="search" aria-label="Filter the skills">
           {sources.length > 1 && <Picker name="skills.source" label={<span>{"Source "}</span>} variant="chip" value={String(query.source || "")} onChange={(v) => set({ source: v })}
             options={[{ value: "", label: "All sources" }, ...sources.map((s: Any) => ({ value: String(s.index), label: `${s.index}. ${s.path}` }))]} />}
@@ -103,6 +107,13 @@ export function SkillsView() {
           <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
           <p className="mt-2 font-display font-bold">No skill matches</p>
           <p className="mt-1 text-sm"><button type="button" className="sh-link" onClick={() => { logAction("skills.clear"); setQuick("all"); ctx.go({ view: "skills" }); }}>Clear search and filters</button></p>
+        </div>
+      ) : none ? (
+        <div className="sh-card p-10 text-center" data-state="no-skills">
+          <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
+          <p className="mt-2 font-display font-bold">No skills found yet</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">skill-hall found no SKILL.md in the agent tools' folders. Add the folder where your skills live; the scan then runs again.</p>
+          <div className="mt-4 flex justify-center"><AddSource label="Add your skills folder" /></div>
         </div>
       ) : base.length === 0 ? (
         <div className="sh-card p-10 text-center" data-state="no-match">

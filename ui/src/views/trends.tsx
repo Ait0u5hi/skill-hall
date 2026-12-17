@@ -26,6 +26,7 @@ export function ScorecardView() {
   const [filter, setFilter] = useState("all");
   if (!m) return <Page title="Scorecard" crumbs={["skill-hall", "scorecard"]}><ScoreTabs current="scorecard" /><Note>{NO_MEASURES}</Note></Page>;
   const all = [...ctx.idx.skills.values()].map((s: Any) => ({ ...(M.own(m.skills, s.name) || {}), name: s.name }));
+  const usageRead = !(m.sources && m.sources.usage_events === 0); // no usage event read at all: runs are "-", not 0
   const hurting = M.scorecardRows(all, "hurts").length;
   const rows: Array<ScoreRow> = M.scorecardRows(all, filter).map((r: Any, i: number) => ({
     id: r.name, name: r.name, rank: i, runs: r.runs || 0, cost: typeof r.cost_usd === "number" ? r.cost_usd : -1, version: versionText(r.new_version), r,
@@ -36,7 +37,7 @@ export function ScorecardView() {
       <span className="flex flex-wrap items-center gap-2"><Verdict kind={x.r.help.kind} word={x.r.help.word} />
         {x.r.with_without && <span className="hidden font-mono text-[11px] text-muted-foreground lg:inline">{M.helpNumbers(x.r.with_without)}</span>}</span>
     ) },
-    { key: "runs", label: "Runs", sort: true, align: "right", mono: true, wide: true },
+    { key: "runs", label: "Runs", sort: true, align: "right", mono: true, wide: true, render: (x) => (usageRead ? String(x.runs) : "-") },
     { key: "cost", label: "Cost", sort: true, align: "right", mono: true, wide: true, render: (x) => M.moneyText(x.r.cost_usd) },
     { key: "version", label: "Latest new version", wide: true, render: (x) => <span className="text-xs">{x.version}</span> },
   ];
@@ -46,7 +47,8 @@ export function ScorecardView() {
       <ScoreTabs current="scorecard" />
       <Segments name="scorecard.filter" label="Show" value={filter} onChange={setFilter}
         options={M.SCORE_FILTERS.map(([k, w]: [string, string]) => [k, k === "hurts" ? <>{w} <span className={cn("font-mono text-[11px]", hurting && "text-hurts")}>{hurting}</span></> : w])} />
-      {rows.length === 0 ? <Note><span data-state="filtered-empty">{filter === "hurts" ? "No skill hurts in its latest with/without test." : "Every skill has a with/without test."}</span></Note>
+      {all.length === 0 ? <Note><span data-state="no-skills">No skills in the catalog yet, so nothing to score. <Link to={{ view: "sources" }}>Add your skills folder</Link>.</span></Note>
+        : rows.length === 0 ? <Note><span data-state="filtered-empty">{filter === "hurts" ? "No skill hurts in its latest with/without test." : "Every skill has a with/without test."}</span></Note>
         : <DataTable name="scorecard" rows={rows} columns={columns} filterOn={["name"]} onOpen={(x) => ctx.go({ view: "skill", name: x.name })} />}
     </Page>
   );
@@ -289,8 +291,8 @@ export function TrendsView() {
   const by = (all.models || {}).by_model || {};
   const gaps = M.modelGaps(all);
   const anyRuns = Object.values(t.runs || {}).some((runs: Any) => runs.some((v: number) => v > 0));
-  const modelNote = gaps.known === 0 ? "No run has a model yet: only Claude Code reports the model, in the cost events skill-hall collect receives."
-    : gaps.unknown > 0 ? `${M.countOf(gaps.unknown, "run")} of ${gaps.known + gaps.unknown} have no model and count only under All models: ${gaps.tools.map(([id, k]: [string, number]) => `${id === "claude-code" ? "Claude Code without skill-hall collect" : M.toolName(ctx.idx, id)} ${k}`).join(", ")}. Only Claude Code reports the model, in the cost events skill-hall collect receives.`
+  const modelNote = gaps.known === 0 ? "No run has a model yet: only Claude Code reports the model, in the cost events skill-hall usage collect receives."
+    : gaps.unknown > 0 ? `${M.countOf(gaps.unknown, "run")} of ${gaps.known + gaps.unknown} have no model and count only under All models: ${gaps.tools.map(([id, k]: [string, number]) => `${id === "claude-code" ? "Claude Code without skill-hall usage collect" : M.toolName(ctx.idx, id)} ${k}`).join(", ")}. Only Claude Code reports the model, in the cost events skill-hall usage collect receives.`
       : "Every run has a model, taken from the API request in its session nearest its start.";
   return (
     <Page title="Trends" crumbs={["skill-hall", "trends"]} actions={<ToolPicker />}

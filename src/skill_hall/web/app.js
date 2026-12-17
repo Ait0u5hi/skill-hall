@@ -23901,13 +23901,13 @@ var P4 = [
 	untested: 4
 };
 function I4() {
-	let e = W(), t = e.bundle.measures, n = {
+	let e = W(), t = e.bundle.measures, n = !!t && !(t.sources && t.sources.usage_events === 0), r = {
 		...U.emptyQuery(),
 		...e.route.query || {}
-	}, [r, i] = (0, v.useState)("all"), a = U.skillRows(e.idx, e.tool), o = U.filterRows(a, {
-		...n,
+	}, [i, a] = (0, v.useState)("all"), o = U.skillRows(e.idx, e.tool), s = U.filterRows(o, {
+		...r,
 		q: ""
-	}), s = (0, v.useMemo)(() => o.map((n) => {
+	}), c = (0, v.useMemo)(() => s.map((n) => {
 		let r = t && U.own(t.skills, n.name) || null, i = U.helpState(r ? r.with_without : null);
 		return {
 			id: n.name,
@@ -23924,23 +23924,23 @@ function I4() {
 			help: i
 		};
 	}), [
-		o,
+		s,
 		t,
 		e.idx
-	]), c = {
-		all: s.length,
-		hurts: s.filter((e) => e.help.kind === "hurts").length,
-		untested: s.filter((e) => e.help.kind === "untested").length,
-		problems: s.filter((e) => e.raw.findings.length).length,
-		unused: t ? s.filter((e) => e.runs === 0).length : 0
-	}, l = s.filter((e) => r === "hurts" ? e.help.kind === "hurts" : r === "untested" ? e.help.kind === "untested" : r === "problems" ? e.raw.findings.length > 0 : r !== "unused" || e.runs === 0).sort((e, t) => e.rank - t.rank || e.name.localeCompare(t.name)), u = (t) => e.go({
+	]), l = {
+		all: c.length,
+		hurts: c.filter((e) => e.help.kind === "hurts").length,
+		untested: c.filter((e) => e.help.kind === "untested").length,
+		problems: c.filter((e) => e.raw.findings.length).length,
+		unused: n ? c.filter((e) => e.runs === 0).length : 0
+	}, u = c.filter((e) => i === "hurts" ? e.help.kind === "hurts" : i === "untested" ? e.help.kind === "untested" : i === "problems" ? e.raw.findings.length > 0 : i !== "unused" || e.runs === 0).sort((e, t) => e.rank - t.rank || e.name.localeCompare(t.name)), d = (t) => e.go({
 		view: "skills",
 		query: {
-			...n,
+			...r,
 			...t,
 			page: 1
 		}
-	}, "replace"), d = [
+	}, "replace"), f = [
 		{
 			key: "name",
 			label: "Skill",
@@ -23984,7 +23984,7 @@ function I4() {
 			align: "right",
 			mono: !0,
 			wide: !0,
-			render: (e) => t ? String(e.runs) : "-"
+			render: (e) => n ? String(e.runs) : "-"
 		},
 		{
 			key: "tools",
@@ -24009,14 +24009,14 @@ function I4() {
 			wide: !0,
 			render: (e) => `~${yo(e.bodySize)}`
 		}
-	], f = e.idx.catalog.sources, p = U.tiersOf(a);
+	], p = e.idx.catalog.sources, m = U.tiersOf(o), h = e.idx.skills.size === 0;
 	return (0, x.jsxs)(P6, {
 		title: "Skills",
 		crumbs: ["skill-hall", "skills"],
 		actions: (0, x.jsx)(z6, {}),
 		lede: e.tool ? `Skills ${U.toolName(e.idx, e.tool)} loads, the ones that hurt first.` : "Every skill on this machine, the ones that hurt first. Pick an agent tool to see only what it loads.",
 		children: [
-			t && !Object.values(t.skills || {}).some((e) => e && (e.runs > 0 || e.with_without)) && (0, x.jsxs)("p", {
+			t && !h && !Object.values(t.skills || {}).some((e) => e && (e.runs > 0 || e.with_without)) && (0, x.jsxs)("p", {
 				"data-state": "unmeasured",
 				className: "rounded-xl bg-info-bg px-4 py-3 text-sm text-info",
 				children: [
@@ -24039,14 +24039,14 @@ function I4() {
 				children: [(0, x.jsx)(Oo, {
 					name: "skills.view",
 					label: "Show",
-					value: r,
-					onChange: i,
-					options: P4.filter(([e]) => e !== "unused" || t).map(([e, t]) => [e, (0, x.jsxs)(x.Fragment, { children: [
+					value: i,
+					onChange: a,
+					options: P4.filter(([e]) => e !== "unused" || n).map(([e, t]) => [e, (0, x.jsxs)(x.Fragment, { children: [
 						t,
 						" ",
 						(0, x.jsx)("span", {
-							className: H("font-mono text-[11px]", e === "hurts" && c.hurts > 0 && "text-hurts"),
-							children: c[e]
+							className: H("font-mono text-[11px]", e === "hurts" && l.hurts > 0 && "text-hurts"),
+							children: l[e]
 						})
 					] })])
 				}), (0, x.jsxs)("div", {
@@ -24054,30 +24054,30 @@ function I4() {
 					role: "search",
 					"aria-label": "Filter the skills",
 					children: [
-						f.length > 1 && (0, x.jsx)(Y2, {
+						p.length > 1 && (0, x.jsx)(Y2, {
 							name: "skills.source",
 							label: (0, x.jsx)("span", { children: "Source " }),
 							variant: "chip",
-							value: String(n.source || ""),
-							onChange: (e) => u({ source: e }),
+							value: String(r.source || ""),
+							onChange: (e) => d({ source: e }),
 							options: [{
 								value: "",
 								label: "All sources"
-							}, ...f.map((e) => ({
+							}, ...p.map((e) => ({
 								value: String(e.index),
 								label: `${e.index}. ${e.path}`
 							}))]
 						}),
-						p.length > 0 && (0, x.jsx)(Y2, {
+						m.length > 0 && (0, x.jsx)(Y2, {
 							name: "skills.tier",
 							label: (0, x.jsx)("span", { children: "Tier " }),
 							variant: "chip",
-							value: n.tier || "",
-							onChange: (e) => u({ tier: e }),
+							value: r.tier || "",
+							onChange: (e) => d({ tier: e }),
 							options: [{
 								value: "",
 								label: "All tiers"
-							}, ...p.map((e) => ({
+							}, ...m.map((e) => ({
 								value: e,
 								label: e
 							}))]
@@ -24086,8 +24086,8 @@ function I4() {
 							name: "skills.problem",
 							label: (0, x.jsx)("span", { children: "Problem " }),
 							variant: "chip",
-							value: n.finding || "",
-							onChange: (e) => u({ finding: e }),
+							value: r.finding || "",
+							onChange: (e) => d({ finding: e }),
 							options: [
 								{
 									value: "",
@@ -24120,13 +24120,13 @@ function I4() {
 				"data-count": "skills-list",
 				className: "sr-only",
 				children: [
-					l.length,
+					u.length,
 					" of ",
-					U.countOf(a.length, "skill"),
+					U.countOf(o.length, "skill"),
 					" shown"
 				]
 			}),
-			a.length > 0 && l.length === 0 ? (0, x.jsxs)("div", {
+			o.length > 0 && u.length === 0 ? (0, x.jsxs)("div", {
 				className: "sh-card p-10 text-center",
 				"data-state": "no-match",
 				children: [
@@ -24144,13 +24144,34 @@ function I4() {
 							type: "button",
 							className: "sh-link",
 							onClick: () => {
-								z("skills.clear"), i("all"), e.go({ view: "skills" });
+								z("skills.clear"), a("all"), e.go({ view: "skills" });
 							},
 							children: "Clear search and filters"
 						})
 					})
 				]
-			}) : a.length === 0 ? (0, x.jsxs)("div", {
+			}) : h ? (0, x.jsxs)("div", {
+				className: "sh-card p-10 text-center",
+				"data-state": "no-skills",
+				children: [
+					(0, x.jsx)(Ne, {
+						className: "mx-auto size-6 text-muted-foreground",
+						"aria-hidden": !0
+					}),
+					(0, x.jsx)("p", {
+						className: "mt-2 font-display font-bold",
+						children: "No skills found yet"
+					}),
+					(0, x.jsx)("p", {
+						className: "mx-auto mt-1 max-w-md text-sm text-muted-foreground",
+						children: "skill-hall found no SKILL.md in the agent tools' folders. Add the folder where your skills live; the scan then runs again."
+					}),
+					(0, x.jsx)("div", {
+						className: "mt-4 flex justify-center",
+						children: (0, x.jsx)(m4, { label: "Add your skills folder" })
+					})
+				]
+			}) : o.length === 0 ? (0, x.jsxs)("div", {
 				className: "sh-card p-10 text-center",
 				"data-state": "no-match",
 				children: [
@@ -24169,9 +24190,9 @@ function I4() {
 				]
 			}) : (0, x.jsx)(N4, {
 				name: "skills",
-				title: `${l.length} ${l.length === 1 ? "skill" : "skills"}`,
-				rows: l,
-				columns: d,
+				title: `${u.length} ${u.length === 1 ? "skill" : "skills"}`,
+				rows: u,
+				columns: f,
 				filterOn: [
 					"name",
 					"description",
@@ -26396,7 +26417,7 @@ function z3() {
 	let i = [...e.idx.skills.values()].map((e) => ({
 		...U.own(t.skills, e.name) || {},
 		name: e.name
-	})), a = U.scorecardRows(i, "hurts").length, o = U.scorecardRows(i, n).map((e, t) => ({
+	})), a = !(t.sources && t.sources.usage_events === 0), o = U.scorecardRows(i, "hurts").length, s = U.scorecardRows(i, n).map((e, t) => ({
 		id: e.name,
 		name: e.name,
 		rank: t,
@@ -26429,17 +26450,27 @@ function z3() {
 					t,
 					" ",
 					(0, x.jsx)("span", {
-						className: H("font-mono text-[11px]", a && "text-hurts"),
-						children: a
+						className: H("font-mono text-[11px]", o && "text-hurts"),
+						children: o
 					})
 				] }) : t])
 			}),
-			o.length === 0 ? (0, x.jsx)(K, { children: (0, x.jsx)("span", {
+			i.length === 0 ? (0, x.jsx)(K, { children: (0, x.jsxs)("span", {
+				"data-state": "no-skills",
+				children: [
+					"No skills in the catalog yet, so nothing to score. ",
+					(0, x.jsx)(G, {
+						to: { view: "sources" },
+						children: "Add your skills folder"
+					}),
+					"."
+				]
+			}) }) : s.length === 0 ? (0, x.jsx)(K, { children: (0, x.jsx)("span", {
 				"data-state": "filtered-empty",
 				children: n === "hurts" ? "No skill hurts in its latest with/without test." : "Every skill has a with/without test."
 			}) }) : (0, x.jsx)(N4, {
 				name: "scorecard",
-				rows: o,
+				rows: s,
 				columns: [
 					{
 						key: "name",
@@ -26478,7 +26509,8 @@ function z3() {
 						sort: !0,
 						align: "right",
 						mono: !0,
-						wide: !0
+						wide: !0,
+						render: (e) => a ? String(e.runs) : "-"
 					},
 					{
 						key: "cost",
@@ -26951,7 +26983,7 @@ function X3() {
 		crumbs: ["skill-hall", "trends"],
 		children: [(0, x.jsx)(R3, { current: "trends" }), (0, x.jsx)(K, { children: Do })]
 	});
-	let n = t.trends, r = Math.min(e.route.weeks || U.TREND_DEFAULT, n.weeks.length), i = e.route.model && U.trendsForModel(n, e.route.model) ? e.route.model : null, a = i ? U.trendsForModel(n, i) : n, o = U.trendNames(e.idx, e.tool), s = U.skillTrendRows(a, o, r), c = (n.models || {}).by_model || {}, l = U.modelGaps(n), u = Object.values(a.runs || {}).some((e) => e.some((e) => e > 0)), d = l.known === 0 ? "No run has a model yet: only Claude Code reports the model, in the cost events skill-hall collect receives." : l.unknown > 0 ? `${U.countOf(l.unknown, "run")} of ${l.known + l.unknown} have no model and count only under All models: ${l.tools.map(([t, n]) => `${t === "claude-code" ? "Claude Code without skill-hall collect" : U.toolName(e.idx, t)} ${n}`).join(", ")}. Only Claude Code reports the model, in the cost events skill-hall collect receives.` : "Every run has a model, taken from the API request in its session nearest its start.";
+	let n = t.trends, r = Math.min(e.route.weeks || U.TREND_DEFAULT, n.weeks.length), i = e.route.model && U.trendsForModel(n, e.route.model) ? e.route.model : null, a = i ? U.trendsForModel(n, i) : n, o = U.trendNames(e.idx, e.tool), s = U.skillTrendRows(a, o, r), c = (n.models || {}).by_model || {}, l = U.modelGaps(n), u = Object.values(a.runs || {}).some((e) => e.some((e) => e > 0)), d = l.known === 0 ? "No run has a model yet: only Claude Code reports the model, in the cost events skill-hall usage collect receives." : l.unknown > 0 ? `${U.countOf(l.unknown, "run")} of ${l.known + l.unknown} have no model and count only under All models: ${l.tools.map(([t, n]) => `${t === "claude-code" ? "Claude Code without skill-hall usage collect" : U.toolName(e.idx, t)} ${n}`).join(", ")}. Only Claude Code reports the model, in the cost events skill-hall usage collect receives.` : "Every run has a model, taken from the API request in its session nearest its start.";
 	return (0, x.jsxs)(P6, {
 		title: "Trends",
 		crumbs: ["skill-hall", "trends"],
