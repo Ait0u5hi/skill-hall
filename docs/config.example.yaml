@@ -9,6 +9,8 @@ sources:
   - ~/src/team-skills/skills          # flat (the default): <name>/SKILL.md
   - path: ~/src/skill-library/skills
     layout: tiers                     # tiers: <tier>/<name>/SKILL.md, and the tier is recorded
+  - path: ~/src/internal-skills/skills
+    private: true                     # its skills (and every copy of them) stay out of `skill-hall site`
 
 # Copies that are meant to differ from the reference, registered by location: the copy stays registered when its
 # content changes again, and the difference still shows in the catalog.

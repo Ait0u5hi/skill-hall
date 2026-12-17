@@ -12,6 +12,7 @@ no prompts.
 
 ```
 skill-hall hub keys add laptop --scope skills     # on the serving machine; prints the key once
+skill-hall lint && skill-hall scan                # only skills these passed, at their current version, are served
 skill-hall serve                                  # http://127.0.0.1:8790/mcp
 ```
 
@@ -35,6 +36,10 @@ servers in `claude -p`, GitHub Actions or the Agent SDK; there, install skills a
   A skill over 512 files or 16 MiB is left out whole. The start lists each skill or file left out, and why.
 - Each file's text as `skill-hall site` publishes it: the home folder as `~`, and each folder outside it that the
   catalog names as `<external-N>`.
+- Only skills checked at their current version: `skill-hall lint` passed it, and `skill-hall scan` ran Gitleaks on it
+  and found nothing at the configured severity (`scan: min_severity`, medium unless set) or above. The version is the
+  catalog's hash of the skill's files, so an edit after the check keeps the skill out until it is checked again.
+  `--unchecked` serves without this, to try the server out.
 - A snapshot taken at the start. Restart the server to serve a change.
 - A skill's name must follow the Agent Skills rule (lowercase letters, digits and hyphens).
 
@@ -60,6 +65,11 @@ Each read of a skill's `SKILL.md` is written as a skill-use event in this machin
 machine, with `"via": "mcp"` and the SHA-256 of `SKILL.md` as it is on disk. Reading a skill's other files is not a
 load. Measured with Claude Code 2.1.346: every load read `SKILL.md` again, also within the 5 minutes the server lets
 a client cache it (11 loads in 5 sessions, 11 reads). A client that caches longer would count fewer loads, never
-more. A machine that also records usage with hooks may record the same load under the served name (`<server>:<name>` in Claude Code), on a row of its own; that is not checked yet.
+more.
+
+A machine that also records usage with hooks records a load the agent chose as `<server>:<name>` (measured with Claude
+Code 2.1.346, the same second as the server's read; a load typed as `/<server>:<name>` was not recorded by the hook).
+When both records reach one scorecard, a hook event named `<x>:<name>` within 10 seconds of a served load of `<name>`
+counts as that load, once, and adds what only the hook knows: who invoked it, the agent tool and the session.
 
 Nothing else of a request is kept: no prompt, no client address, no request log.

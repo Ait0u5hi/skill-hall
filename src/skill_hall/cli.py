@@ -407,13 +407,17 @@ def _parser() -> argparse.ArgumentParser:
                     "skills`. Text is published as `skill-hall site` publishes it (home folder as ~, other folders "
                     "labelled); links, hidden files and non-UTF-8 files are not served. Listens on 127.0.0.1 unless "
                     "--host is given, and on any other address only with --tls-cert and --tls-key. Each read of a "
-                    "skill's SKILL.md is recorded as a skill-use event under the key's machine name. The skills are "
-                    "read once, at the start: restart to serve a change.",
+                    "skill's SKILL.md is recorded as a skill-use event under the key's machine name. Only skills "
+                    "whose current version passed `skill-hall lint` and a `skill-hall scan` with Gitleaks are served, "
+                    "unless --unchecked. The skills are read once, at the start: restart to serve a change.",
     )
     srv.add_argument("--host", default=LOOPBACK, help="the address to listen on (default 127.0.0.1)")
     srv.add_argument("--port", type=int, default=SERVE_PORT, help=f"the port (default {SERVE_PORT})")
     srv.add_argument("--tls-cert", metavar="PATH", help="the HTTPS certificate chain (PEM); needed off 127.0.0.1")
     srv.add_argument("--tls-key", metavar="PATH", help="the HTTPS private key (PEM)")
+    srv.add_argument("--unchecked", action="store_true",
+                     help="also serve skills that `skill-hall lint` and `skill-hall scan` have not passed at their "
+                          "current version (to try serve out; not for a team)")
     srv.add_argument("--config", metavar="PATH", help=config_help)
     hub = sub.add_parser(
         "hub",
@@ -696,12 +700,16 @@ def _serve(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 2
     tls = (_user_path(args.tls_cert, home), _user_path(args.tls_key, home)) if args.tls_cert else None
-    snap = snapshot(build_catalog(cfg, home), home)
+    state = state_dir(os.environ, home)
+    snap = snapshot(build_catalog(cfg, home), home, None if args.unchecked else state,
+                    cfg.scan_min_severity or DEFAULT_MIN_SEVERITY)
+    if args.unchecked:
+        print("skill-hall serve: --unchecked: serving skills whether or not lint and scan passed them", file=sys.stderr)
     for note in snap.notes:
         print(f"skill-hall serve: {scrub.text(note)}", file=sys.stderr)
     keys = Keys(keys_file(cfg.path))
     try:
-        server = SkillServer(snap, keys, state_dir(os.environ, home), args.host, args.port, tls)
+        server = SkillServer(snap, keys, state, args.host, args.port, tls)
     except (ServeError, OSError, ssl.SSLError) as exc:
         print(f"skill-hall serve: {scrub.text(str(exc))}", file=sys.stderr)
         return 2

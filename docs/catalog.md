@@ -277,6 +277,7 @@ names an entry of `instances` and holds only within one catalog.
 | `sources[].path` | The skills folder. |
 | `sources[].kind` | `folder` in this version. |
 | `sources[].layout` | `flat` (`<name>/SKILL.md`) or `tiers` (`<tier>/<name>/SKILL.md`). |
+| `sources[].private` | True when the configuration marks the source `private: true`: its skills stay out of what `site` publishes. |
 | `sources[].exists` | False when the folder does not exist (also an UNREADABLE finding). |
 | `sources[].skills` | How many distinct folders sit where the layout puts skills. |
 | `sources[].git` | Null outside a git work tree; otherwise the repository holding the folder. |

@@ -21,7 +21,9 @@ from catalog_fixtures import Home
 from skill_hall.catalog import build_catalog
 from skill_hall.config import load_config
 from skill_hall.hub import Keys
-from skill_hall.serve import EXTENSION, ServeError, SkillServer, answer, snapshot
+from skill_hall.lint import lint_dir
+from skill_hall.serve import EXTENSION, ServeError, SkillServer, answer, snapshot, unchecked_reason
+from skill_hall.skillscan import scan_dir
 from skill_hall.usage import SCHEMA, read_events, usage_dir
 
 MODERN = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
@@ -230,6 +232,52 @@ class Http(unittest.TestCase):
         stalled = socket.create_connection(server.server_address[:2], timeout=5)
         self.addCleanup(stalled.close)
         self.assertEqual(self.post(server, rpc("skills/list"), self.reader, context=context)[0], 200)
+
+
+class Checked(unittest.TestCase):
+    """A skill is served only when lint passed and a Gitleaks scan found nothing on its current version."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name)
+        self.skill = {"name": "alpha", "reference_variant": "v2"}
+
+    def records(self, lint=None, scan=None) -> None:
+        for folder, rec in ((lint_dir(self.state), lint), (scan_dir(self.state), scan)):
+            folder.mkdir(parents=True, exist_ok=True)
+            if rec is not None:
+                (folder / "alpha.json").write_text(json.dumps({"skill": "alpha", **rec}))
+
+    def reason(self) -> str | None:
+        return unchecked_reason(self.skill, self.state)
+
+    def test_each_missing_or_failed_check_keeps_it_out(self):
+        clean_scan = {"variant": "v2", "tools": {"gitleaks": {"ran": True}}, "by_severity": {"low": 3, "medium": 0,
+                                                                                              "high": 0}}
+        self.assertIn("not linted", self.reason())
+        self.records(lint={"variant": "v1", "passed": True})
+        self.assertIn("changed since it was linted", self.reason())
+        self.records(lint={"variant": "v2", "passed": False})
+        self.assertIn("lint found problems", self.reason())
+        self.records(lint={"variant": "v2", "passed": True})
+        self.assertIn("not scanned", self.reason())
+        self.records(scan={**clean_scan, "variant": "v1"})
+        self.assertIn("changed since it was scanned", self.reason())
+        self.records(scan={**clean_scan, "tools": {"gitleaks": {"ran": False}}})
+        self.assertIn("Gitleaks did not run", self.reason())
+        self.records(scan={**clean_scan, "by_severity": {"low": 0, "medium": 1, "high": 0}})
+        self.assertIn("1 finding at medium", self.reason())
+        self.records(scan=clean_scan)
+        self.assertIsNone(self.reason())  # low findings are under the default floor
+
+    def test_the_snapshot_applies_it(self):
+        h = Home(self)
+        h.skill("team/skills", "alpha")
+        cfg = load_config(h.config({"sources": [str(h.home / "team/skills")]}), h.home, explicit=True)
+        snap = snapshot(build_catalog(cfg, h.home), h.home, self.state)
+        self.assertEqual(snap.skills, {})
+        self.assertIn("alpha: left out; not linted", "\n".join(snap.notes))
 
 
 class _Cleanups:

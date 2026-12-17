@@ -280,6 +280,10 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     bundle served behind the page password (`ui --host`), so the page offers a sign-out. settings (the local view
     only) is settings_view(): what the configuration file says, for the Settings page. improve (the local view only)
     is improve.improve_view(): the proposers and the kept proposals, for the Improve page."""
+    if publish:
+        catalog, left_out = without_private(catalog)
+        if notes is not None and left_out:
+            notes.append(f"{left_out} skill{'' if left_out == 1 else 's'} from private sources left out")
     external = _external_paths(catalog, HomeScrubber(home)) if publish else []
     scrub = ExportScrubber(home, external, withhold_links=publish)
     out.mkdir(exist_ok=True)
@@ -397,6 +401,39 @@ def _check_out(out: Path) -> tuple[str, list[Path]]:
         elif entry.name != MANIFEST and entry.name not in listed:
             raise refuse
     return "export", leftovers
+
+
+def without_private(catalog: Catalog) -> tuple[Catalog, int]:
+    """The catalog with every skill a private source holds left out, and how many: each copy of such a name wherever it
+    was found (an agent tool's copy of a private skill is the same text), every copy found in a private source, and
+    every finding that names one of them or a path inside a private source. The sources stay listed, marked private,
+    with their counts; the summary is counted again from what is left."""
+    private = {s["index"] for s in catalog["sources"] if s.get("private")}
+    if not private:
+        return catalog, 0
+    by_id = {i["id"]: i for i in catalog["instances"]}
+    names = {s["name"] for s in catalog["skills"]
+             if any(src["source"] in private for iid in s["instances"] for src in by_id[iid]["sources"])}
+    drop = {i["id"] for i in catalog["instances"]
+            if i["name"] in names or any(src["source"] in private for src in i["sources"])}
+
+    def keep(data: dict) -> dict:
+        roots = [str(s["path"]).rstrip("/") for s in data["sources"] if s["index"] in private]
+        under = lambda p: isinstance(p, str) and any(p == r or p.startswith(r + "/") for r in roots)  # noqa: E731
+        out = dict(data)
+        out["instances"] = [i for i in data["instances"] if i["id"] not in drop]
+        out["skills"] = [s for s in data["skills"] if s["name"] not in names]
+        out["findings"] = [f for f in data["findings"] if f.get("name") not in names
+                           and not set(f.get("instances") or ()) & drop and not any(under(p) for p in f.get("paths") or ())]
+        counts = {k: sum(1 for f in out["findings"] if f["kind"] == k) for k in data["summary"]["findings"]}
+        out["summary"] = {**data["summary"], "skills": len(out["skills"]), "instances": len(out["instances"]),
+                          "variants": sum(len(s["variants"]) for s in out["skills"]), "findings": counts,
+                          "forks_registered": sum(len(v["registered_forks"]) for s in out["skills"] for v in s["variants"]),
+                          "check": "fail" if counts.get("DUPLICATE", 0) + counts.get("FORK", 0) else "pass"}
+        return out
+
+    return (Catalog(keep(catalog), keep(catalog.as_found), {i: f for i, f in catalog.folders.items() if i not in drop},
+                    catalog.git_roots), len(names))
 
 
 def _withhold(catalog: dict, outside: set[str]) -> dict:
