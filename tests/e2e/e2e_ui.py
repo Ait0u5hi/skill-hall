@@ -459,6 +459,16 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
         r.check(any(t.endswith(" empty") for t in items) and any(t.endswith("not on this machine") for t in items)
                 and any(t.endswith("no configuration file yet") for t in items), f"{label}: each folder says what it held", str(items))
         r.check(not stray_words(w), f"{label}: the first-run state prints no empty part", str(stray_words(w)))
+        w.go(base + "#/skills")
+        text = p.locator("main").text_content() or ""
+        r.check(p.locator('[data-state="no-skills"]').count() == 1 and "Try another agent tool" not in text
+                and "No skill has a recorded run" not in text,
+                f"{label}: the skills page says no skills found, not to try another agent tool", text[:300])
+        r.check(p.locator('[data-state="no-skills"] button').count() == 1, f"{label}: the skills page offers to add a folder")
+        w.go(base + "#/scorecard")
+        text = p.locator("main").text_content() or ""
+        r.check(p.locator('[data-state="no-skills"]').count() == 1 and "Every skill has" not in text,
+                f"{label}: the scorecard does not say every skill is tested when there is none", text[:300])
         r.check(w.errors == [] and w.violations() == [], f"{label}: no error or policy violation", str(w.errors + w.violations()))
     finally:
         w.close()
@@ -995,7 +1005,7 @@ def eval_home(h) -> str:
     usage = h.home / ".local" / "state" / "skill-hall" / "usage"
     usage.mkdir(parents=True)
     (usage / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
-    # Cost events (skill-hall collect) name the model for three of the seven runs; the rest have none.
+    # Cost events (skill-hall usage collect) name the model for three of the seven runs; the rest have none.
     costs = [{"schema": "skill-cost/0", "ts": e["ts"], "skill": RESULT_SKILL, "tool": "claude-code",
               "model": "agent-model", "outcome": "ok", "session": e["session"]}
              for e in events if e["schema"] == "skill-use/0" and e["session"] in ("s1", "s3", "s9")]
@@ -1075,7 +1085,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]
         r.check(names == ["All models", "agent-model (3)"], f"{label}: Trends offers each recorded model", str(names))
         note = (p.locator('[data-note="model"]').text_content() or "").strip()
-        r.check(note.startswith("4 runs of 7 have no model") and "Claude Code without skill-hall collect 4" in note,
+        r.check(note.startswith("4 runs of 7 have no model") and "Claude Code without skill-hall usage collect 4" in note,
                 f"{label}: Trends says how many runs have no model, and from where", note)
         picker.nth(1).click()
         p.wait_for_function("() => location.hash === '#/trends?model=agent-model'")
