@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall listing` adds one row per source (your own skills, synced claude.ai copies, each plugin): skills listed,
+  skills run in the window, skills never run and the characters they take, with the fix for that kind of source
+  (`skillOverrides` for your own, `/plugin` for a plugin's, which cannot be turned off one skill at a time). "Never
+  run" stays empty until the usage hooks have recorded for the whole window (docs/listing.md, By source).
 - `skill-hall listing` estimates the listing Claude Code gives the model (each skill's name, description and
   `when_to_use`) against its budget: 1% of the context window (`--context-tokens`, `skillListingBudgetFraction`) or
   `SLASH_COMMAND_TOOL_CHAR_BUDGET`. It honours `skillOverrides` and `disable-model-invocation`, predicts which

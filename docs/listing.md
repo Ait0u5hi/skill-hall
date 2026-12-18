@@ -59,10 +59,30 @@ Then the skills whose "when to use" text starts late, and the skills that run pa
 fraction and window), `description_cap`, `usage` (the window, the first recorded event, days recorded), `summary`,
 and one row per skill under `skills` with `listed_as`, `source` (user, synced or plugin), `plugin`, `override`,
 `state` (`full`, `dropped`, `name-only` or `hidden`), `why`, `runs`, `chars_full`, `chars_listed`,
-`description_chars`, `capped`, `trigger_at`, `trigger_late` and `warnings`.
+`description_chars`, `capped`, `trigger_at`, `trigger_late` and `warnings`. `usage.complete` says whether the
+hooks have recorded for the whole window.
 
-The local web view (`skill-hall ui`) carries the same summary under `measures.listing`, with only the skills that
-lose something and without their descriptions. A page made with `--as-published` does not.
+The local web view (`skill-hall ui`) carries the same summary under `measures.listing`, with the by-source rows and
+only the skills that lose something, without their descriptions. A page made with `--as-published` does not.
+
+## By source: what to turn off
+
+Below the summary, one row per place the skills come from: your own folder (`user`), the synced copies of a claude.ai
+account's skills (`synced`), and each enabled plugin. Each row gives the skills listed, the skills run in the window,
+how many were never run, and the characters they take in the listing; `--json` has the same under `by_source`, with the
+never-run names, the characters of the never-run ones, and the fix for that kind of source:
+
+| Source | How to turn skills off |
+| --- | --- |
+| Your own skills | `skillOverrides` with `name-only` or `off` in `~/.claude/settings.json`, or the `/skills` menu |
+| Synced claude.ai skills | Turn them off in the claude.ai account; whether `skillOverrides` reaches the synced copies has not been checked |
+| A plugin's skills | Disable the plugin in `/plugin` (`enabledPlugins`); one plugin skill cannot be turned off alone |
+| MCP-served skills | Turn the server off in `/mcp`, which removes its tools too (not files here, so no row has this kind) |
+
+"Never run" is counted only when the usage hooks have recorded for the whole window: until the first recorded Claude
+Code run is at least as old as the window, it shows as `-` (null in JSON), never as zero. The hooks see this machine
+only, so a skill run on another machine or in claude.ai counts as not run here; `skill-hall usage pull` brings the
+vendors' organization totals into the scorecard.
 
 ## What to do with it
 

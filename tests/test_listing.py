@@ -164,6 +164,47 @@ class Listing(unittest.TestCase):
         self.assertTrue(all(x["state"] == "dropped" or x["warnings"] for x in page["skills"]))
 
 
+class BySource(unittest.TestCase):
+    def cat(self) -> dict:
+        return catalog(plain("mine"), plain("idle"), plain("off"), plain("tool", role="plugin"),
+                       plain("other", role="plugin"), plain("doc", role="synced"))
+
+    def test_one_row_per_source_with_never_used_once_the_window_is_recorded(self):
+        out = run(self.cat(), {"skillOverrides": {"off": "off"}}, uses=[use("mine", 1), use("p:tool", 2), use("x", 31)])
+        self.assertTrue(out["usage"]["complete"])
+        rows = {r["source"]: r for r in out["by_source"]}
+        self.assertEqual(set(rows), {"user", "p", "synced"})
+        user = rows["user"]
+        self.assertEqual((user["skills"], user["listed"], user["used"], user["never_used"]), (3, 2, 1, 1))
+        self.assertEqual(user["never_used_names"], ["idle"])  # "off" is hidden, so it is not counted as listed
+        self.assertEqual(user["chars"], entry(out, "mine")["chars_full"] + entry(out, "idle")["chars_full"])
+        self.assertEqual(user["chars_unused"], entry(out, "idle")["chars_full"])
+        self.assertIn("skillOverrides", user["fix"])
+        plugin = rows["p"]
+        self.assertEqual((plugin["kind"], plugin["plugin"], plugin["used"], plugin["never_used"]),
+                         ("plugin", f"p{AT}market", 1, 1))
+        self.assertIn("/plugin", plugin["fix"])
+        self.assertIn("cannot be turned off alone", plugin["fix"])
+        self.assertEqual(rows["synced"]["never_used"], 1)
+
+    def test_never_used_is_null_until_the_hooks_have_recorded_the_whole_window(self):
+        out = run(self.cat(), uses=[use("mine", 3)])
+        self.assertFalse(out["usage"]["complete"])
+        for r in out["by_source"]:
+            self.assertIsNone(r["never_used"])
+            self.assertIsNone(r["never_used_names"])
+        self.assertTrue(all(r["never_used"] is None for r in run(self.cat())["by_source"]))  # nothing recorded
+
+    def test_rows_with_the_most_unused_characters_come_first_and_reach_the_page(self):
+        out = run(catalog(plain("a"), plain("big", "w" * 900, role="plugin")), uses=[use("a", 40)])
+        self.assertEqual(out["by_source"][0]["source"], "p")
+        self.assertEqual(listing_summary(out)["by_source"], out["by_source"])
+
+    def test_every_kind_has_a_fix(self):
+        from skill_hall.listing import FIXES
+        self.assertEqual(set(FIXES), {"user", "synced", "plugin", "mcp"})
+
+
 class Command(unittest.TestCase):
     def test_listing_as_a_program(self):
         h = Home(self)
@@ -190,6 +231,8 @@ class Command(unittest.TestCase):
         self.assertEqual(text.returncode, 0, text.stderr)
         self.assertIn("(estimate)", text.stdout)
         self.assertIn("least-invoked first", text.stdout)
+        self.assertIn("by source", text.stdout)
+        self.assertEqual([r["source"] for r in out["by_source"]], ["user"])
         self.assertNotIn(str(h.home), text.stdout + done.stdout)
         wide = json.loads(h.run("listing", "--json", "--context-tokens", "1000000").stdout)
         self.assertTrue(wide["summary"]["fits"])
