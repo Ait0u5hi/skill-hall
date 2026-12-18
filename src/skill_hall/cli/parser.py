@@ -99,6 +99,17 @@ def build_parser() -> argparse.ArgumentParser:
                         help="how the folder is laid out (default auto: the one with more skills)")
     source.add_argument("--config", metavar="PATH", help=config_help)
 
+    link = sub.add_parser(
+        "link",
+        help="make each source's skills reach the agent tools its reach: names, by linking them in",
+        description="For every source with reach: in the configuration, find the agent tools on this machine that do "
+                    "not load one of its skills yet and link the skill's reference copy into the personal folder they "
+                    "read; one link serves every tool that reads that folder. Prints the plan and writes nothing "
+                    "without --apply. A path that already exists is never replaced.",
+    )
+    link.add_argument("--apply", action="store_true", help="make the links (default: print what would be linked)")
+    link.add_argument("--config", metavar="PATH", help=config_help)
+
     skill = sub.add_parser(
         "skill",
         help="check a skill from GitHub, a SKILL.md or a .zip, or add it to one of your skills folders",

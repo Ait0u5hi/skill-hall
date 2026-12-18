@@ -135,6 +135,7 @@ see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 | `skill-hall catalog` | Lists every skill from every source, with forks and duplicate names; `--check` fails on them |
 | `skill-hall ui`, `site` | The catalog as a local web page, or as static files |
 | `skill-hall config` | Show or change the web view's host and port, the usage window and whether snags go to the hub |
+| `skill-hall link` | Link each source's skills into the agent tools its `reach:` names, so a new skill loads everywhere on the machine |
 | `skill-hall source` | Check a skills folder, or add it to the configuration as a source (the page's Add a source does the same) |
 | `skill-hall skill` | Check a skill from a GitHub link, a SKILL.md or a .zip, or add it to one of your skills folders (the page's Add a skill does the same) |
 | `skill-hall usage` | Records which skill ran and how its turn went, for six agent tools; never prompt text. `usage pull` fetches the vendors' per-skill organization totals |

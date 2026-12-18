@@ -9,6 +9,9 @@ sources:
   - ~/src/team-skills/skills          # flat (the default): <name>/SKILL.md
   - path: ~/src/skill-library/skills
     layout: tiers                     # tiers: <tier>/<name>/SKILL.md, and the tier is recorded
+    reach:                            # optional: `skill-hall link` links these skills into the agent tools named
+      shared: all
+      claude-code: [claude-code]
   - path: ~/src/internal-skills/skills
     private: true                     # its skills (and every copy of them) stay out of `skill-hall site`
 
