@@ -104,6 +104,15 @@ export function tokensText(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 }
 
+// A measured win rate as the kit interval list's figures: the rate and its 95% interval, each null when not recorded.
+export function intervalFields(cell: { win_rate?: unknown; interval?: unknown }): { value: number | null; low: number | null; high: number | null } {
+  const iv = Array.isArray(cell.interval) && cell.interval.length === 2 ? cell.interval : null;
+  return { value: typeof cell.win_rate === "number" ? cell.win_rate : null, low: iv ? iv[0] : null, high: iv ? iv[1] : null };
+}
+
+// Whether any usage event was read: when none was, runs show as "-", never 0, since nothing says a skill is unused.
+export const usageWasRead = (m: Any): boolean => !!m && !(m.sources && m.sources.usage_events === 0);
+
 // ---------- A win rate on a 0 to 100% track: the kit's interval track, 50% dashed; the figures sit beside it ----------
 
 export function Track({ interval, rate, kind, noise, className }: {

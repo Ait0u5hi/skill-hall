@@ -136,6 +136,15 @@ export const applyProposal = (proposal: string) =>
 
 export const finished = (job: Job) => job.state === "done" || job.state === "failed";
 
+/** Waits for a job the server started to end, reading it every half second for at most two minutes. */
+export async function waitForJob(job: Job | null) {
+  for (let i = 0; job && Number.isInteger(job.id) && i < 240; i += 1) {
+    const now = await getJob(job.id).catch(() => null);
+    if (!now || finished(now)) break;
+    await new Promise((done) => { setTimeout(() => done(null), 500); });
+  }
+}
+
 // Add a source (sources.py): a check reads the folder and writes nothing; an add writes it into the configuration and
 // starts a rescan, whose job the answer names.
 export interface SourceCheck {

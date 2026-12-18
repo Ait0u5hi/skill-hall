@@ -7,7 +7,9 @@ import { EmptyState } from "@/components/workbench/empty-state";
 import { IntervalList, type IntervalRow } from "@/components/workbench/interval";
 import { cn } from "@/lib/utils";
 import { Page } from "../app/frame";
-import { type Any, Card, Chip, Link, LinkSegments, M, Note, Track, Verdict, When, intervalVerdict, useApp, verdictTone } from "../app/core";
+import {
+  type Any, Card, Chip, Link, LinkSegments, M, Note, Track, Verdict, When, intervalFields, intervalVerdict, useApp, verdictTone,
+} from "../app/core";
 
 const NO_RECORDS = "This page was made without the local evaluation records (a published site leaves them out). Run skill-hall ui on this machine to see them.";
 
@@ -33,11 +35,10 @@ function kindWord(r: Any) {
 // "no effect"; the kind, the prompts and the time sit after it.
 function evalRow(r: Any): IntervalRow {
   const st = M.recordState(r);
-  const iv = Array.isArray(r.result.interval) && r.result.interval.length === 2 ? r.result.interval : null;
   return {
     id: `${r.skill}/${r.id}`,
     label: <Link to={{ view: "result", name: r.skill, id: r.id }} className="font-semibold hover:underline">{r.skill}</Link>,
-    value: typeof r.result.win_rate === "number" ? r.result.win_rate : null, low: iv ? iv[0] : null, high: iv ? iv[1] : null,
+    ...intervalFields(r.result),
     verdict: intervalVerdict(st.kind), tone: verdictTone(st.kind), badge: <Verdict kind={st.kind} word={st.word} />,
     meta: (
       <span data-record={`${r.skill}/${r.id}`} className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">

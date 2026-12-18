@@ -7,11 +7,12 @@ import { AlertTriangle, ArrowLeft, FlaskConical, Wand2 } from "lucide-react";
 import { StatCard } from "@/components/workbench/stat-card";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
-import { getText, getJSON } from "../app/files";
+import { useBundleFile } from "../app/files";
 import { Page, ToolPicker } from "../app/frame";
 import {
   type Any, Card, Chip, CopyBlock, Facts, Finding, Link, LinkSegments, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
 } from "../app/core";
+import { helpsText, versionText } from "../app/words";
 import { LOG_SNAG, SnagItem } from "./snags";
 
 const MEASURES: Array<[string, string]> = [
@@ -23,33 +24,6 @@ const MEASURES: Array<[string, string]> = [
   ["Lint", "skill-hall lint: the Agent Skills reference validator, on the skill's reference copy"],
   ["Scan", "skill-hall scan: Gitleaks, Bandit and Semgrep over the skill's folder"],
 ];
-const ROLE_WORDS: Record<string, string> = {
-  user: "user skills", synced: "synced from claude.ai", plugin: "plugin", shared: "shared skills folder",
-  global: "global skills", builtin: "built in",
-};
-
-function helpsText(cell: Any): string {
-  if (!cell) return "not evaluated";
-  let text = `${cell.verdict}: ${M.helpNumbers(cell)}`;
-  if (!cell.reportable) text += " (below the minimum)";
-  if (cell.vs_placebo) text += `; against the placebo: ${cell.vs_placebo}`;
-  return text;
-}
-
-export function versionText(cell: Any): string {
-  if (!cell) return "none tested";
-  const parts = [cell.decision];
-  if (cell.try) parts.push(`try ${cell.try}`);
-  if (cell.held_out) parts.push(`held-out ${cell.held_out.passed ? "passed" : "failed"} (use ${cell.held_out.use} of ${cell.held_out.budget})`);
-  if (cell.judge_check === false) parts.push("judge check failed");
-  if (typeof cell.pass_rate_change === "number") {
-    const pts = Math.round(cell.pass_rate_change * 100);
-    parts.push(`pass rate ${pts >= 0 ? "+" : ""}${pts} points`);
-  }
-  if (cell.cost_flag) parts.push("costs more than double");
-  return parts.join("; ");
-}
-
 function measureValue(name: string, row: Any, days: number, skill: string, idx: Any) {
   if (!row) return "not measured yet";
   switch (name) {
@@ -299,16 +273,7 @@ function CopyPicker({ insts, value, onChange }: { insts: Any[]; value: Any; onCh
 function TextTab({ inst }: { inst: Any }) {
   const ctx = useApp();
   const text = M.own(ctx.bundle.texts, inst.id);
-  const [body, setBody] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    setBody(null);
-    setError("");
-    if (!text || !text.file) return;
-    let live = true;
-    getText(text.file).then((b) => live && setBody(b), (e: Error) => live && setError(e.message));
-    return () => { live = false; };
-  }, [text]);
+  const { value: body, error } = useBundleFile<string>(text ? text.file : null, "text");
   const front = Object.entries(inst.frontmatter || {});
   const lines = body === null ? [] : M.splitLines(body);
   const fm = body === null ? { end: -1 } : M.splitFrontmatter(lines);
@@ -478,14 +443,7 @@ export function DiffView() {
   const skill = ctx.idx.skills.get(ctx.route.name);
   const variant = skill && skill.variants.find((v: Any) => v.variant === ctx.route.variant);
   const entry = variant && M.own(M.own(ctx.bundle.diffs, skill.name), variant.variant);
-  const [d, setD] = useState<Any>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!entry) return;
-    let live = true;
-    getJSON(entry.file).then((x) => live && setD(x), (e: Error) => live && setError(e.message));
-    return () => { live = false; };
-  }, [entry]);
+  const { value: d, error } = useBundleFile<Any>(entry ? entry.file : null, "json");
   if (!entry) {
     return (
       <Page title="No differences recorded" crumbs={["skills", ctx.route.name || ""]}>
@@ -526,5 +484,3 @@ export function DiffView() {
     </Page>
   );
 }
-
-export { ROLE_WORDS };
