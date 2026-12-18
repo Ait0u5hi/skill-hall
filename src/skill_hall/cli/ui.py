@@ -13,13 +13,14 @@ import sys
 import threading
 from pathlib import Path
 
-from .. import service
+from .. import addskill, service
 from ..bundle import BundleError, remove_marked_folder, settings_view, write_bundle
 from ..catalog import build_catalog
 from ..config import Config, ConfigError, load_config
 from ..hub import MACHINE, Hub, Keys, keys_file
 from ..jobs import JobRefused, Jobs
 from ..improve import ImproveError, apply_proposal, apply_targets, improve_view
+from ..library import LibraryError, find_skills_ref
 from ..sources import SourceRefused, add_source, check_source
 from ..output import check_word
 from ..paths import HomeScrubber, default_cache_dir
@@ -207,9 +208,39 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             s = fresh["summary"]
             return f"{s['skills']} skills, check {check_word(s)}"
 
+    def _skill_act(path: str, given: dict) -> dict:
+        """Check a skill from a link or an upload (staged, nothing added), or add a checked one (addskill.py). A skill
+        that cannot be added is an answer to a check, not a failure; the fetch runs outside the lock."""
+        scrub = HomeScrubber(home)
+        state_root = state_dir(os.environ, home)
+        if path == "/api/skills/check":
+            try:
+                try:
+                    validator = find_skills_ref(None)
+                except LibraryError:
+                    validator = None
+                bundle = addskill.read_given(given)
+                found = addskill.check(bundle, load_config(cfg.path, home), home, state_root,
+                                       catalogued=set(state["skills"]), validator=validator)
+            except addskill.SkillRefused as no:
+                return {"problem": scrub.text(str(no))}
+            except (OSError, ConfigError) as exc:
+                return {"problem": "It could not be checked: " + scrub.text(str(exc))}
+            return {"check": found}
+        if set(given) - {"id", "to"}:
+            raise JobRefused(400, "send only the check's id and the folder to add it to")
+        with acting:
+            try:
+                added = addskill.add(given.get("id"), given.get("to"), load_config(cfg.path, home), home, state_root)
+            except addskill.SkillRefused as no:
+                raise JobRefused(422, scrub.text(str(no))) from None
+            except (OSError, ConfigError) as exc:
+                raise JobRefused(409, "nothing was added: " + scrub.text(str(exc))) from None
+        return {"added": added, "rescan": True}
+
     def act(path: str, given: dict) -> dict:
-        """Revoke a hub machine's key, apply an accepted proposal, or check or add a source (sources.py); one at a
-        time."""
+        """Revoke a hub machine's key, apply an accepted proposal, check or add a source (sources.py), or check or add
+        a skill (addskill.py); one at a time."""
         if path == "/api/machines/revoke":
             if set(given) - {"name"}:
                 raise JobRefused(400, "send only the machine's name")
@@ -238,6 +269,8 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
                 except (OSError, ConfigError) as exc:
                     raise JobRefused(409, "the configuration is unchanged: " + HomeScrubber(home).text(str(exc))) from None
             return {"added": added, "rescan": True}
+        if path in ("/api/skills/check", "/api/skills/add"):
+            return _skill_act(path, given)
         if set(given) - {"proposal"}:
             raise JobRefused(400, "send only the proposal's id")
         with acting:
