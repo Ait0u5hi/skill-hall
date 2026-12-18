@@ -61,8 +61,6 @@ export function Link({ to, className, children, label, log, current }: {
 
 // ---------- Verdicts: the one thing every page leads with ----------
 
-export type VerdictKind = "helps" | "hurts" | "none" | "noverdict" | "untested" | "ok";
-
 // A verdict is the kit's StateBadge in a tone: the word carries it, the icon repeats it, the colour follows.
 const VERDICT_TONE: Record<string, BadgeTone> = {
   hurts: "negative", helps: "positive", none: "neutral", noverdict: "caution", untested: "pending", ok: "positive",

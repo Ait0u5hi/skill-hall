@@ -16,7 +16,7 @@ const LAYOUTS = [
   { value: "flat", label: "Flat", description: "<name>/SKILL.md" },
   { value: "tiers", label: "Tiers", description: "<tier>/<name>/SKILL.md" },
 ];
-export const ADD_SOURCE_COMMAND = "skill-hall source add ~/your/skills";
+const ADD_SOURCE_COMMAND = "skill-hall source add ~/your/skills";
 
 function plain(e: unknown): Error {
   if (e instanceof Refused && [404, 405, 503].includes(e.status))

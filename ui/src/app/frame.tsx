@@ -2,7 +2,7 @@
 // the check, where the page runs and the theme), a bottom tab bar on a phone, and the view the route names. Moving
 // to another view closes the phone's sheet, starts at the top and puts focus on the view's heading.
 
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Boxes, Cog, FlaskConical, FolderTree, Gauge, LineChart, Menu, MessageSquareWarning, Plus, ShieldCheck, ShieldAlert,
   Sparkles, Terminal,
@@ -16,7 +16,7 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { signinState, signOut } from "../api";
-import { CopyBlock, Facts, hashHref, Link, M, type Route, useApp } from "./core";
+import { CopyBlock, Facts, hashHref, Link, M, useApp } from "./core";
 import { Overview } from "../views/overview";
 import { SkillsView } from "../views/skills";
 import { SkillView, DiffView } from "../views/skill";
@@ -27,7 +27,6 @@ import { ImproveView } from "../views/improve";
 import { SnagsView } from "../views/snags";
 import { SettingsView } from "../views/settings";
 import { SourcesView, ToolsView } from "../views/catalog";
-import { useState } from "react";
 
 // Which sidebar entry a view belongs to.
 const SECTION: Record<string, string> = {
@@ -37,9 +36,7 @@ const SECTION: Record<string, string> = {
 const TABS: Array<[string, string, typeof Gauge]> = [["overview", "Overview", Gauge], ["skills", "Skills", Boxes],
   ["evals", "Evals", FlaskConical], ["trends", "Trends", LineChart]];
 
-export type ViewProps = { route: Route };
-
-const VIEWS: Record<string, (p: ViewProps) => ReactNode> = {
+const VIEWS: Record<string, () => ReactNode> = {
   overview: () => <Overview />, skills: () => <SkillsView />, skill: () => <SkillView />, diff: () => <DiffView />,
   evals: () => <EvalsView />, result: () => <ResultView />, setup: () => <SetupView />, scorecard: () => <ScorecardView />,
   trends: () => <TrendsView />, improve: () => <ImproveView />, snags: () => <SnagsView />, tools: () => <ToolsView />, sources: () => <SourcesView />,
@@ -212,7 +209,7 @@ function ViewArea({ section }: { section: string }) {
   }, [key, route.at]);
   return (
     <div className="space-y-6 pb-20 md:pb-0" data-view={route.view} data-section={section}>
-      <View route={route} />
+      <View />
       <PhoneNav section={section} />
     </div>
   );

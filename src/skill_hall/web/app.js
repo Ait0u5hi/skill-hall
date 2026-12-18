@@ -24819,7 +24819,6 @@ function _I() {
 				className: "sh-card group p-5",
 				children: [C.jsxs("summary", {
 					className: "flex cursor-pointer items-center gap-2 font-display font-bold",
-					onClick: () => void 0,
 					children: [C.jsx(xn, {
 						className: "size-4 text-muted-foreground",
 						"aria-hidden": !0
@@ -31171,7 +31170,7 @@ function dW({ section: e }) {
 		className: "space-y-6 pb-20 md:pb-0",
 		"data-view": t.view,
 		"data-section": e,
-		children: [C.jsx(r, { route: t }), C.jsx(uW, { section: e })]
+		children: [C.jsx(r, {}), C.jsx(uW, { section: e })]
 	});
 }
 function fW() {
