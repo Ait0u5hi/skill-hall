@@ -435,7 +435,11 @@ An export holds the text of every skill it lists. Publishing it publishes them.
   elements are turned off (`CSPProvider disableStyleElements`), since `style-src 'self'` refuses
   them, and the views import kit parts one file at a time, so sonner (which writes a style element
   when loaded) is not in the build. `ui/src/api.ts` is the typed client for the bundle files and
-  the server's `api/` routes; the views read their numbers through `model.js`, which the node
+  the server's `api/` routes. `ui/src/app/` holds what every view shares: the data and route
+  context and the small parts (`core.tsx`), the page header and agent-tool switch (`page.tsx`), the
+  frame (`frame.tsx`), shared wording (`words.ts`) and bundle-file loading (`files.ts`);
+  `ui/src/views/` holds one file per view, with a skill's tabs, its diff page and Needs attention
+  in files of their own. The views read their numbers through `model.js`, which the node
   tests cover.
 - `make e2e` drives Chromium with Playwright against `skill-hall ui`, and against the export served
   with no headers. Its fixture home holds every kind of finding, a skill whose name, description

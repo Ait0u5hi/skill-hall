@@ -13,7 +13,7 @@ import { Sparkline } from "@/components/workbench/sparkline";
 import { StatGrid } from "@/components/workbench/stat-card";
 import { Tracker, type BeatState } from "@/components/workbench/tracker";
 import { cn } from "@/lib/utils";
-import { Page, ToolPicker } from "../app/frame";
+import { Page, ToolPicker } from "../app/page";
 import {
   type Any, Card, CopyBlock, Link, LinkSegments, M, NO_MEASURES, Note, Segments, Verdict, When, intervalFields, intervalVerdict,
   usageWasRead, useApp, verdictTone,

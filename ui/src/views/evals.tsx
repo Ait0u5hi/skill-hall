@@ -6,7 +6,7 @@ import { ArrowLeft, Check, CircleHelp, Info, Plus, X } from "lucide-react";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { IntervalList, type IntervalRow } from "@/components/workbench/interval";
 import { cn } from "@/lib/utils";
-import { Page } from "../app/frame";
+import { Page } from "../app/page";
 import {
   type Any, Card, Chip, Link, LinkSegments, M, Note, Track, Verdict, When, intervalFields, intervalVerdict, useApp, verdictTone,
 } from "../app/core";

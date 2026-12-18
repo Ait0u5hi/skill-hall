@@ -8,7 +8,7 @@ import { DataTable, type Column } from "@/components/workbench/data-table";
 import { Picker } from "@/components/workbench/picker";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
-import { Page, ToolPicker } from "../app/frame";
+import { Page, ToolPicker } from "../app/page";
 import { AddSource } from "../app/add-source";
 import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
 

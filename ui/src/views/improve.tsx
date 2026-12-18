@@ -8,7 +8,7 @@ import { useConfirm } from "@/components/workbench/confirm";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { logAction } from "@/components/workbench/log";
 import { applyProposal, waitForJob } from "../api";
-import { Page } from "../app/frame";
+import { Page } from "../app/page";
 import { type Any, Card, Chip, CopyBlock, Link, M, Note, Verdict, When, useApp } from "../app/core";
 import { EvalTabs, NewEvalButton } from "./evals";
 

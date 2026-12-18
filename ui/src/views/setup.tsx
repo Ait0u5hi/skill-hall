@@ -10,7 +10,7 @@ import { StateBadge } from "@/components/workbench/state-badge";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { finished, getJob, type Job, Refused, startEval } from "../api";
-import { Page } from "../app/frame";
+import { Page } from "../app/page";
 import { type Any, BackLink, Card, CopyBlock, M, Note, useApp } from "../app/core";
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
