@@ -92,6 +92,40 @@ the commit checked out, and whether the repository has uncommitted changes anywh
 This version reads folders only. ADR 0001's other source kinds, a git repository at a pinned
 revision and an installer lockfile, come with the installer.
 
+### Adding a skill
+
+`skill-hall skill check FROM` reads one skill and says what it is, writing nothing in a source;
+`skill-hall skill add FROM [--to FOLDER]` then copies it into one of your skills folders as
+`<folder>/<name>/`. The page's **Add a skill** button (Overview and Skills) does the same in two
+steps: Check shows the skill, its files and where it can go; Add copies what was checked.
+
+FROM is one of:
+
+- a github.com link to a repository, a folder in one (`/tree/REF/PATH`) or a SKILL.md in one
+  (`/blob/REF/PATH/SKILL.md`). It is read at one commit, which is recorded; only api.github.com and
+  raw.githubusercontent.com are asked. A private repository needs `GITHUB_TOKEN` or `GH_TOKEN` where
+  skill-hall runs, sent to those hosts only. Without a token GitHub allows 60 requests an hour, and
+  one skill takes about five plus one per file read from the raw host, which is not counted.
+- a SKILL.md: a one-file skill.
+- a .zip of one skill folder: a SKILL.md at its top, or in one folder at its top, with any subfolders
+  (references/, scripts/, assets/).
+- on the command line, also a skill folder on this machine.
+
+It must hold one skill: a folder or archive with several is refused with their names, so you can
+give the link to one. The front matter's `name` must be lowercase letters, digits and single
+hyphens, and the new folder takes that name. An archive entry that is absolute, climbs out with
+`..`, or is a link or a device refuses the whole archive; `__MACOSX/`, `.git/` and other hidden
+files are left out and counted. Files are written as plain files (0644, folders 0755): no link and
+no executable bit. Limits: an 8 MB upload, 300 files, 10 MB a file and 32 MB in all.
+
+The folders it can go to are each flat source, and each tier folder of a source laid out by tiers.
+A folder that already holds a skill of that name is left out, and an add never writes over a
+folder. The check also runs the Agent Skills reference validator when it is installed and says
+what it found, and warns when a skill of that name is already catalogued (another copy makes a
+DUPLICATE or FORK). Each add is recorded as a line of `$XDG_STATE_HOME/skill-hall/added.jsonl`:
+when, the name, the folder (from `~`) and where it came from. A source in a git repository is not
+committed for you.
+
 ### Agent tools
 
 Each adapter follows the tool's own documentation, cited below with the date it was last read. A
