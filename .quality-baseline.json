@@ -1,0 +1,2196 @@
+{
+ "findings": {
+  "001218b9453020d3323c": {
+   "count": 2,
+   "message": "Remove quotes from type annotation",
+   "path": "src/skill_hall/hub.py",
+   "probe": "lint",
+   "rule": "UP037"
+  },
+  "01cc878b079f35aef99b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "029a2ea50522ad318adf": {
+   "count": 2,
+   "message": "... without explicit ... argument",
+   "path": "src/skill_hall/library.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "033786d1e160bcf9c89b": {
+   "count": 3,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "src/skill_hall/output.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "037767c7ccf3ac7c087a": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/settings.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "037f0e5c3116dfe0b425": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_addskill.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "04b513525108790ec1a8": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_listing.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "05b179eb048564a4b18a": {
+   "count": 1,
+   "message": "Do not catch blind exception: ...",
+   "path": "src/skill_hall/scan.py",
+   "probe": "lint",
+   "rule": "BLE001"
+  },
+  "0655fcc4082fd11a2095": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "078e45ed6d491f5f1f86": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "0914900c1ab2a46885c5": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ..., ...",
+   "path": "src/skill_hall/snags.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "09c5af64f6519f588919": {
+   "count": 1,
+   "message": "Use of regular expression alias ...",
+   "path": "src/skill_hall/listing.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "0a89886a645114aecca3": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "0afcb2671fdf0d18d608": {
+   "count": 1,
+   "message": "Use a single ... statement with multiple contexts instead of nested ... statements",
+   "path": "tests/test_files.py",
+   "probe": "lint",
+   "rule": "SIM117"
+  },
+  "0b3ec7aafd626f237418": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "tests/test_hub.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "0cfc27ceb64e64f2f55d": {
+   "count": 4,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "0d9c35788e6c8851c1e6": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_addskill.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "0fd6be14953aa744979b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "0fd71226635e4a84df17": {
+   "count": 2,
+   "message": "Unnecessary timezone replacement with zero offset",
+   "path": "src/skill_hall/scorecard.py",
+   "probe": "lint",
+   "rule": "FURB162"
+  },
+  "102927918d44fae545f3": {
+   "count": 2,
+   "message": "unused method ...",
+   "path": "tests/test_hub.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "10b6fce9be6113791e6c": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/adapters.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "114375676f06784f9b91": {
+   "count": 2,
+   "message": "similar lines in skill_hall.lint, skill_hall.skillscan",
+   "path": "skill_hall.lint,skill_hall.skillscan",
+   "probe": "duplicates",
+   "rule": "R0801"
+  },
+  "1182e427ff4e368737e1": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_usage.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "11ff2fb4bdce47b05175": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_lint.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "1287f160cd5c2dfb04d0": {
+   "count": 3,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_adapters.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "12b0bb14333e41acd6bb": {
+   "count": 1,
+   "message": "Shebang is present but file is not executable",
+   "path": "tests/e2e/shots_diff.py",
+   "probe": "lint",
+   "rule": "EXE001"
+  },
+  "13f1979faba0e51acc22": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_sources.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "14e44e9835cb18cc5b1e": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "14ed5e1cba949229dde4": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/listing.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "15224ee83839998a28b7": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/collect.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "152501939ad4b1fb553d": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_ui_server.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "15c84309877b30bd80e9": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/config.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "1640474446690fb38623": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/collect.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "190e8e9a320f42777e0e": {
+   "count": 4,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "src/skill_hall/publish.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "1a37462df6dbf753955a": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "1a7fdef6ed4eddf183a6": {
+   "count": 1,
+   "message": "unused attribute ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused attribute"
+  },
+  "1be05f9e2be153b2876c": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "1c2b00b47210e9f5ca8e": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_ui_network.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "1c7d99c85d6758ac23d8": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ..., ..., ...",
+   "path": "src/skill_hall/vendor.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "1cb494347d1fea9c1791": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_listing.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "1d7d429b5a3ce2ea7e12": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/bundle.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "1d7eed3fdf4ae5964450": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/lint.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "1db2c6010e1a0c9dcd16": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/parser.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "20212bc22753dd19749b": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "tests/test_improve.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "211b9368f19f73ac5e4f": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "21df22904cfeeba4dce4": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_serve.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "22534f7af9c959c9e631": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_snags.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "22ca6135671442c106d8": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "245b35f975c7a16e5366": {
+   "count": 1,
+   "message": "Use a single ... statement with multiple contexts instead of nested ... statements",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "lint",
+   "rule": "SIM117"
+  },
+  "2703807c1c3a28d9a137": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "28476dce8634802a2d4b": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "tests/test_eval.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "285b75c41069e6fc51fb": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "2860390381cfc085db14": {
+   "count": 1,
+   "message": "Call ... once with a ...",
+   "path": "src/skill_hall/agents.py",
+   "probe": "lint",
+   "rule": "PIE810"
+  },
+  "28b8df3d0906141551c8": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/judge_check.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "297d0b4bb6f5a1973c87": {
+   "count": 2,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "tests/test_addskill.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "29c96c8de9faf8f9eb91": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "2a0c43f47691108e1e2c": {
+   "count": 2,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_check_adrs.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "2b2b4467d652504c222e": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "2bc58ada5fe3bb69f35a": {
+   "count": 1,
+   "message": "Use of regular expression alias ...",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "2c1ded7100c53a2c5c0c": {
+   "count": 2,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "src/skill_hall/listing.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "2cdf395891efff0b0c49": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "src/skill_hall/scan.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "2d8d5c096b825ee1662f": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "2f3da89a1e18c89bfc2e": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/publish.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "3175f37597fe70402744": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_hub.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "322062d18a42ef3a99b2": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/scorecard.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "34768080edbccf5a9052": {
+   "count": 3,
+   "message": "Use ... alias",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "35db51fac3709f21d1cd": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_judge_check.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "36dab837c7b1a1b1c842": {
+   "count": 1,
+   "message": "Use a single ... statement instead of nested ... statements",
+   "path": "src/skill_hall/bundle.py",
+   "probe": "lint",
+   "rule": "SIM102"
+  },
+  "383b524a7db0bcd1c04b": {
+   "count": 1,
+   "message": "similar lines in skill_hall.cli.ui, skill_hall.cli.usage",
+   "path": "skill_hall.cli.ui,skill_hall.cli.usage",
+   "probe": "duplicates",
+   "rule": "R0801"
+  },
+  "3986dd6546909f7106ce": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_contrast.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "3a317b25be75379d00b1": {
+   "count": 1,
+   "message": "Mutable default value for class attribute",
+   "path": "tests/test_ui_actions.py",
+   "probe": "lint",
+   "rule": "RUF012"
+  },
+  "3a8efcf7e820708a43b9": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "3ae4748a3bb28bbad2a2": {
+   "count": 1,
+   "message": "Unnecessary timezone replacement with zero offset",
+   "path": "src/skill_hall/listing.py",
+   "probe": "lint",
+   "rule": "FURB162"
+  },
+  "3bd72a43d34b73ab6504": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_judge_check.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "3be5e669976660efaa8e": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_ui_actions.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "3c510d2f1ee36942151a": {
+   "count": 1,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "tests/test_hub.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "3c73f32e6b6b37fd2553": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "3c7d04cef280719b799d": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "3d73ddaf3f9b3d2d8d47": {
+   "count": 1,
+   "message": "Consider ... instead of string join",
+   "path": "tests/test_eval.py",
+   "probe": "lint",
+   "rule": "FLY002"
+  },
+  "3f0fa15f454ae99e537b": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_improve.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "40abe046343f98e80a6e": {
+   "count": 1,
+   "message": "Unpacked variable ... is never used",
+   "path": "tests/test_ui_server.py",
+   "probe": "lint",
+   "rule": "RUF059"
+  },
+  "4277c5c24ded7b2f91c5": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4311ea9e01ae08f7f89e": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/cli/_common.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "45622deae2a33067df9c": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "45799bcdb1a537335753": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4671c55dd4acd7134b82": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "tests/e2e/readme_shots.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "46789f423e31d43e2a81": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "46ccac3431ad41ca1fa9": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4856ce93b3a0014e7521": {
+   "count": 3,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/harvest.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "494fcc886f60f222b213": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_listing.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4a07888fa1dc58bc8884": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_docs.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4abedf361a04271cdb99": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/usage.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "4b138c60bc8e6eba249e": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/hub.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "4b2695f1e0c0da547406": {
+   "count": 2,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "4b66e2d2b3edab1cae76": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/improve.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "4c57383b134ca008a89b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_sources.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4d8b336baeb0f42f6975": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/addskill.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "4eea6c50e780bd233266": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_first_run.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "4f0ae864f6fb2a532ce9": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "4f7155ead505e905fb4c": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_snags.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "4f844d7ea24bdaa65ee3": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_judge_check.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "4fed2ea697de1dd26a1a": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_eval.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "505adc9ef6bb0465fe9d": {
+   "count": 1,
+   "message": "Function definition does not bind loop variable ...",
+   "path": "src/skill_hall/link.py",
+   "probe": "lint",
+   "rule": "B023"
+  },
+  "50a042b72a51f412639c": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "50e39ff0515745fbee2a": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_ui_network.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "523a7042bed741d4f32d": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_usage.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "52cf0ec33d9ffca70a5b": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/library.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "53147a2c226b818975cf": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "535d2745fd4c8fa1022e": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_vendor.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "53af33468c7a82448a4b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "5674646c99850ff5924f": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "tests/e2e/readme_shots.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "58a94f2eba896967c49a": {
+   "count": 1,
+   "message": "Use ... instead of ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "SIM201"
+  },
+  "593b63ba60fc066c3485": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "5a805541ec11e9ea25aa": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "5a8a278845a0ba05d988": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "5b845f2e4ec57ae4b7d2": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "5c626ae2f5203dabea2c": {
+   "count": 1,
+   "message": "similar lines in skill_hall.snags, skill_hall.usage",
+   "path": "skill_hall.snags,skill_hall.usage",
+   "probe": "duplicates",
+   "rule": "R0801"
+  },
+  "5dfb23e67dd6d4f44b90": {
+   "count": 1,
+   "message": "Use a single ... statement instead of nested ... statements",
+   "path": "src/skill_hall/scan.py",
+   "probe": "lint",
+   "rule": "SIM102"
+  },
+  "5e4b3118b20edf8aac87": {
+   "count": 3,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "tests/e2e/readme_shots.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "620ae6bed5ed1071b800": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "62b75ec57bb8cedae4f3": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_publish.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "64433becf0fd3855d16d": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "644aa1b932679b68e0b5": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/eval_records.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "64d1dd3eecd656457c4b": {
+   "count": 1,
+   "message": "...-...-... detected, consider logging the exception",
+   "path": "src/skill_hall/cli/__init__.py",
+   "probe": "lint",
+   "rule": "S110"
+  },
+  "65052bf6f360ae64265b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "6624a3711b79c5dabd82": {
+   "count": 5,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/usage.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "662f21477a4e0471af48": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "68bd8923fb00631ea0b0": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/vendor.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "6974ab2aedeb0cacf8a2": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "69d4fe4a57c562869a84": {
+   "count": 1,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "69e1525408c1e0a1885b": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/skills.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "6b06dba3ca5d19f95e1f": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_serve.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "6c4d5a29941da206ea37": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "6cf448b226db00320d25": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "tests/test_hub.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "6d72b1483316cad83fb0": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ..., ...",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "6daf6378da411cbdb13d": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "6f0525e32ea590a38494": {
+   "count": 1,
+   "message": "Mutable default value for class attribute",
+   "path": "tests/test_snags.py",
+   "probe": "lint",
+   "rule": "RUF012"
+  },
+  "6f179c4aedbdfd3d8c19": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_vendor.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "6f62bcf4a5ab7278fced": {
+   "count": 2,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "tests/test_sources.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "6f9b2aed24e7bf945412": {
+   "count": 4,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/scorecard.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "729d9c40bc9a40dfe4b0": {
+   "count": 2,
+   "message": "unused attribute ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused attribute"
+  },
+  "72e2c50f003d03aa9a98": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_snags.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "734308f3af44cc43a547": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "73d2b24fd71f22405624": {
+   "count": 1,
+   "message": "Do not catch blind exception: ...",
+   "path": "tests/test_serve.py",
+   "probe": "lint",
+   "rule": "BLE001"
+  },
+  "73d9dab8632776589323": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_first_run.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "7549f8b82a7e50dc7893": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_snags.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "75df68615b2919ae4ed4": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_ui_service.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "7652ec412f3702426ac8": {
+   "count": 2,
+   "message": "Mutable default value for class attribute",
+   "path": "tests/test_scorecard.py",
+   "probe": "lint",
+   "rule": "RUF012"
+  },
+  "76c7d6a1d851ff5edbb6": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_serve.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "77b8879fe176673e4d11": {
+   "count": 1,
+   "message": "Consider ... instead of string join",
+   "path": "tests/test_copilot_plugins.py",
+   "probe": "lint",
+   "rule": "FLY002"
+  },
+  "78caeaf9b6d451749c32": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_usage.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "795c46cd9484dc6d4b58": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/collect.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "7a4a885ebe3d68da18d0": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_addskill.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "7aba65ee559b03b1ae80": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_vendor.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "7ac3c043b14368dbaaf1": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "7b29d0b6c290a1495bcf": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ...",
+   "path": "src/skill_hall/service.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "7b932be3f08e79a5ab32": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/judge_check.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "7cb2e28a7efa14eeba3b": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_harvest.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "7cd22f6b2fe5e9294fd1": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/addskill.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "7eebe96255f1e62edac2": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "806e881b68cc2442769b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_private_sources.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "80a1909cdac8949665af": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "80eab8cee37fafe2084f": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "81585ebc24adb16feaf3": {
+   "count": 1,
+   "message": "Do not catch blind exception: ...",
+   "path": "src/skill_hall/config.py",
+   "probe": "lint",
+   "rule": "BLE001"
+  },
+  "819372d40435c9ed9907": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/config.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "8251b350d471002cbbc0": {
+   "count": 1,
+   "message": "Function definition does not bind loop variable ...",
+   "path": "tests/test_ui_actions.py",
+   "probe": "lint",
+   "rule": "B023"
+  },
+  "828311a76ddb9d7e5eb9": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "tests/test_serve.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "854cab87fbb2f8c526b0": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/adapters.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "85aa9e342b0cb77485db": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "865e1cc6e5a943bd1bfe": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_sinks.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "86bc901607b70e62ada8": {
+   "count": 1,
+   "message": "Shebang is present but file is not executable",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "lint",
+   "rule": "EXE001"
+  },
+  "875f2bdb793c25e641c8": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "884f9244855ab2a97c1e": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "89470a1b3a525413e6f5": {
+   "count": 2,
+   "message": "Unnecessary ... call (rewrite as a literal)",
+   "path": "tests/test_ui_network.py",
+   "probe": "lint",
+   "rule": "C408"
+  },
+  "8999029e8a8581c71350": {
+   "count": 1,
+   "message": "Local variable ... is assigned to but never used",
+   "path": "tests/test_eval.py",
+   "probe": "lint",
+   "rule": "F841"
+  },
+  "8ac31ed79a04b9d5c1bb": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/cli/_common.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "8b5a52d902f5f6411179": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "8bbed1eab0f5b8aeae4c": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_sources.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "8e129607a481770d199e": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "8e6a52a76a2ff7842926": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "8e7f303352b6edde9381": {
+   "count": 8,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "src/skill_hall/scorecard.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "8f5ef18a0e8306199d30": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_harvest.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "9096a693384041eb73e2": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "913abf8044c9a0d3201f": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "915982886c083393fc31": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/catalog.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "9200c10f09ff1daeb9d5": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/vendor.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "9302eb833d0c7982c5c9": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ..., ...",
+   "path": "src/skill_hall/usage.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "931119a6baa29c8f6c78": {
+   "count": 1,
+   "message": "...-...-... detected, consider logging the exception",
+   "path": "src/skill_hall/usage.py",
+   "probe": "lint",
+   "rule": "S110"
+  },
+  "955cf04a1c4be7de147c": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "97b7d4984730390660bf": {
+   "count": 2,
+   "message": "... without explicit ... argument",
+   "path": "tests/catalog_fixtures.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "97ed56a8b1f62f2a452a": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "97f7a17a1689e33be159": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ...",
+   "path": "src/skill_hall/adapters.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "983fca2c9ccd36ba5cc5": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_skill_scan.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "98f2cb75093fcd7f1aa5": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "992b8e179affdf9b0d35": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "99b8decb814e4c35e1d7": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/hub.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "9a973822134343535a53": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_scorecard.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "9b2148106843c4f331f1": {
+   "count": 4,
+   "message": "Use of regular expression alias ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "9b82618a7a7040805d8f": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/usage.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "9c7900e629952ee13e48": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/ui.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "9ce790cd2d11a9c16bd9": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/cli/_common.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "9cf91528d18acb0248b3": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_actions.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "9de3b7c07a9a10422055": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_vendor.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "9fc57c0e8d0dd32fcca3": {
+   "count": 1,
+   "message": "Unnecessary timezone replacement with zero offset",
+   "path": "src/skill_hall/collect.py",
+   "probe": "lint",
+   "rule": "FURB162"
+  },
+  "a05850c3a208dfd37e8a": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_snags.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "a0d6a8fe1e43a0fe1727": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_judge_check.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "a146e9babbdf97d8e7c4": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/jobs.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "a20f4a91eb36b7bd8125": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/addskill.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "a27c3f19c9c2cd217df6": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "a323a8b2904a813053e3": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/scorecard.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "a34ce01bd74777544d83": {
+   "count": 1,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "tests/test_harvest.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "a5933dd64be3e4da52bc": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "a78c373a3860510bc6c6": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "a870581dee25e792c5d6": {
+   "count": 9,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "src/skill_hall/agents.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "a9584757a7000295742a": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ...",
+   "path": "src/skill_hall/harvest.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "a9feac96cd40facdc548": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_eval.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "ab24a4fbe94ccda84cfe": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/agents.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "ab48edc0b7c84127312d": {
+   "count": 2,
+   "message": "... without explicit ... argument",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "ab5a10387a9b5b1a97ae": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "ac33cd603c9831a43f00": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/paths.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "aee8849afbf7a69990f5": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/hub.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "af1bb5ae6d000057a1bb": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_snags.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "af52838ef1019000fbac": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "af72da2ed3aababfe12f": {
+   "count": 3,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "b00efb10117361dbbf93": {
+   "count": 1,
+   "message": "... imported but unused",
+   "path": "tests/test_ui_actions.py",
+   "probe": "lint",
+   "rule": "F401"
+  },
+  "b28d971a90cf83eb2989": {
+   "count": 1,
+   "message": "... imported but unused",
+   "path": "tests/test_private_sources.py",
+   "probe": "lint",
+   "rule": "F401"
+  },
+  "b3af089b4579aa503500": {
+   "count": 1,
+   "message": "Unpacked variable ... is never used",
+   "path": "tests/test_eval.py",
+   "probe": "lint",
+   "rule": "RUF059"
+  },
+  "b3d1183937731a048a67": {
+   "count": 1,
+   "message": "Use of regular expression alias ...",
+   "path": "src/skill_hall/library.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "b4dba7ed07cd66290b97": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_scorecard.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "b6902b5c2fe4b8d0df3f": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "b76acaa322ef408b416b": {
+   "count": 1,
+   "message": "Value being cast to ... is already an integer",
+   "path": "src/skill_hall/usage.py",
+   "probe": "lint",
+   "rule": "RUF046"
+  },
+  "b77f9c026f1491cc8654": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/evals.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "b89290aaedcc486bad32": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog_edges.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "b9096a51c4dd4b36cc0a": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ...",
+   "path": "src/skill_hall/listing.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "b9904d9572f45440908a": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "b99c9503bf7643bb0d7a": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/snags.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "ba60b190932d7f2041dd": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "tests/test_scorecard.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "bb7b2972cd7a60b4a246": {
+   "count": 1,
+   "message": "Unpacked variable ... is never used",
+   "path": "tests/test_serve.py",
+   "probe": "lint",
+   "rule": "RUF059"
+  },
+  "bc6b17eb560be46f5f4c": {
+   "count": 1,
+   "message": "... imported but unused",
+   "path": "tests/test_judge_check.py",
+   "probe": "lint",
+   "rule": "F401"
+  },
+  "bcd1ca41da135666416a": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_harvest.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "bcfae591f7d3bbb29175": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/eval_records.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "bf94446c1e355ec95f4f": {
+   "count": 1,
+   "message": "Use of regular expression alias ...",
+   "path": "tests/test_catalog_docs.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "c2427d5dd80d31717d75": {
+   "count": 2,
+   "message": "Use of regular expression alias ...",
+   "path": "tests/test_ui_contrast.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "c31a79da99d93d95084c": {
+   "count": 1,
+   "message": "... argument is unsafe when using threads",
+   "path": "tests/test_ui_server.py",
+   "probe": "lint",
+   "rule": "PLW1509"
+  },
+  "c3b48643a5fd9688814c": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "c3df52d68d6282e1ef05": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "c4214c03881e4bbb92c6": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_harvest.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "c4d76873e5a4162a9933": {
+   "count": 6,
+   "message": "... without explicit ... argument",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "c5b90a5c3b2ecbcf63e3": {
+   "count": 1,
+   "message": "similar lines in skill_hall.cli.sharing, skill_hall.cli.usage",
+   "path": "skill_hall.cli.sharing,skill_hall.cli.usage",
+   "probe": "duplicates",
+   "rule": "R0801"
+  },
+  "c5d31742a444d79d504f": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_eval.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "c670e1db5ff790e443b5": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_adapters.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "c83330e6c81a7624d5a5": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_scorecard.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "c843b5dcf765e9aacd05": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "c8683fed133506dab2c6": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "tests/test_listing.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "c99c0abc7cc962b423a0": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "c9f34d7ba618501df39d": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "c9f45f4a476533dd0a5c": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_ui_bundle.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "ca1240960deca095329a": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/catalog.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "cb1e0c07609d3096a436": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "cb4f21459f5a2de8a38c": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "cb76d64b57dd3df188a0": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_addskill.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "ccba46d78285a3b4fc9b": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_usage.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "ced1d37f9fe675f21643": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "cf151271baa1e28901f8": {
+   "count": 1,
+   "message": "Remove quotes from type annotation",
+   "path": "src/skill_hall/service.py",
+   "probe": "lint",
+   "rule": "UP037"
+  },
+  "cf73b7823957162c4b98": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "d1baa145402a33830601": {
+   "count": 1,
+   "message": "Import from ... instead: ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "d277bbb7e23b8bb2e767": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "d347add1d5661999770d": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/server.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "d519db1b537c629d118a": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "d63aef950d0c003d991c": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_listing.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "d63d20e47c443cdd1ca7": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_vendor.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "d9815ca7a526b65698fc": {
+   "count": 1,
+   "message": "... imported but unused",
+   "path": "tests/test_harvest.py",
+   "probe": "lint",
+   "rule": "F401"
+  },
+  "db8871f1f67aa2632072": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "dbfd7fca37da4185a292": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "dd70d25be7c79fd9b4a6": {
+   "count": 1,
+   "message": "...-...-... detected, consider logging the exception",
+   "path": "src/skill_hall/jobs.py",
+   "probe": "lint",
+   "rule": "S110"
+  },
+  "dd906412bad3732749c7": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_actions.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "debcba830da51152b710": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "src/skill_hall/skillscan.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "df00a57c1b612404fae6": {
+   "count": 1,
+   "message": "similar lines in test_addskill, test_sources",
+   "path": "test_addskill,test_sources",
+   "probe": "duplicates",
+   "rule": "R0801"
+  },
+  "e169e5e5ca2248c2d93f": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "e1e0ef77cdec66fca16b": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/serve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "e205a1a48284a8b467cf": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "e284f0bd9df2c8097e62": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "e43e61a92ccb0d71f94e": {
+   "count": 1,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_library.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "e54af734d0db12a1c074": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_network.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "e6a37ab89e4ffe487d8d": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "tests/test_snags.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "e78ef456f2a7496e3476": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "tests/test_vendor.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "e9f018203b3e8ceacd05": {
+   "count": 1,
+   "message": "Use of regular expression alias ...",
+   "path": "src/skill_hall/harvest.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "ea5d1ea39571678c10fc": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_copilot_plugins.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "ea5e4c96249b30106a93": {
+   "count": 1,
+   "message": "Unpacked variable ... is never used",
+   "path": "tests/test_improve.py",
+   "probe": "lint",
+   "rule": "RUF059"
+  },
+  "ecaecd7f8620b9a48424": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_server.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "ed626b1ef9de4be14b45": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_adapters.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "ed829d803b0937215778": {
+   "count": 1,
+   "message": "Use ... alias",
+   "path": "tests/ui_fixtures.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "ed9bd4545ad76d88b6b5": {
+   "count": 2,
+   "message": "Use of regular expression alias ...",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "FURB167"
+  },
+  "ee0431e50e1f37ebc884": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "ef50588863ca4f63cd4d": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_catalog.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "efb00f32fd37bc9fecc0": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "efc40a901c389a4f5245": {
+   "count": 5,
+   "message": "Unparenthesized implicit string concatenation in collection",
+   "path": "tests/e2e/e2e_ui.py",
+   "probe": "lint",
+   "rule": "ISC004"
+  },
+  "eff054f30c15552fa1ed": {
+   "count": 1,
+   "message": "... imported but unused",
+   "path": "tests/test_ui_actions.py",
+   "probe": "lint",
+   "rule": "F401"
+  },
+  "f007aaaf571fdbd4b9be": {
+   "count": 1,
+   "message": "Remove quotes from type annotation",
+   "path": "src/skill_hall/evaluate.py",
+   "probe": "lint",
+   "rule": "UP037"
+  },
+  "f40a489d8fc69d8313cb": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_adapters.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "f4af16a8154072826f62": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "src/skill_hall/cli/sharing.py",
+   "probe": "lint",
+   "rule": "I001"
+  },
+  "f54fa0d85668a01e4df2": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "f58e07eb9ace5481bbcb": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_ui_published_paths.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "f61c7b6f2d4a5e9c9124": {
+   "count": 1,
+   "message": "unused attribute ...",
+   "path": "src/skill_hall/collect.py",
+   "probe": "dead-code",
+   "rule": "unused attribute"
+  },
+  "f6bfbcab94052c263f38": {
+   "count": 1,
+   "message": "Unused ... directive (non-enabled: ...)",
+   "path": "src/skill_hall/collect.py",
+   "probe": "lint",
+   "rule": "RUF100"
+  },
+  "f79c88d7ac4dd84c2dba": {
+   "count": 2,
+   "message": "Use ... alias",
+   "path": "tests/test_usage.py",
+   "probe": "lint",
+   "rule": "UP017"
+  },
+  "f7c0ac9d6c67e24c4766": {
+   "count": 6,
+   "message": "... without explicit ... argument",
+   "path": "tests/test_check_public_text.py",
+   "probe": "lint",
+   "rule": "PLW1510"
+  },
+  "f96fb33d96d98d966e61": {
+   "count": 1,
+   "message": "unused variable ...",
+   "path": "tests/test_improve.py",
+   "probe": "dead-code",
+   "rule": "unused variable"
+  },
+  "faefb52dc6a5acbe0f3e": {
+   "count": 1,
+   "message": "Consider ... instead of string join",
+   "path": "tests/test_eval.py",
+   "probe": "lint",
+   "rule": "FLY002"
+  },
+  "fbea8dd894baa193210e": {
+   "count": 1,
+   "message": "Import from ... instead: ..., ...",
+   "path": "src/skill_hall/hub.py",
+   "probe": "lint",
+   "rule": "UP035"
+  },
+  "fd89b6cd233d9da8b3b0": {
+   "count": 1,
+   "message": "unused class ...",
+   "path": "tests/test_addskill.py",
+   "probe": "dead-code",
+   "rule": "unused class"
+  },
+  "fee8dce80c1b1e70e94f": {
+   "count": 1,
+   "message": "unused method ...",
+   "path": "src/skill_hall/server.py",
+   "probe": "dead-code",
+   "rule": "unused method"
+  },
+  "ff27be87957ca2ec6e20": {
+   "count": 1,
+   "message": "Import block is un-sorted or un-formatted",
+   "path": "tests/test_improve.py",
+   "probe": "lint",
+   "rule": "I001"
+  }
+ },
+ "version": 1
+}

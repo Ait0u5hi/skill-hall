@@ -11,6 +11,7 @@ pyproject.toml
 requirements*.txt
 .gitignore
 .gitattributes
+.quality-baseline.json
 .github/*
 .githooks/*
 docs/*
