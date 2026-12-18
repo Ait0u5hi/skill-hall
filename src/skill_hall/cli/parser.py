@@ -99,6 +99,25 @@ def build_parser() -> argparse.ArgumentParser:
                         help="how the folder is laid out (default auto: the one with more skills)")
     source.add_argument("--config", metavar="PATH", help=config_help)
 
+    skill = sub.add_parser(
+        "skill",
+        help="check a skill from GitHub, a SKILL.md or a .zip, or add it to one of your skills folders",
+        description="check FROM reads one skill and says what it is: its name, files, origin, what the Agent Skills "
+                    "reference validator says, and the skills folders it can go to, writing nothing there. add FROM "
+                    "does the same and then copies it into a folder (--to, else the first one listed) as "
+                    "<folder>/<name>/, never over a folder that is there. FROM is a github.com link (a repository, "
+                    "/tree/REF/PATH or /blob/REF/PATH/SKILL.md; GITHUB_TOKEN or GH_TOKEN is sent to GitHub for a "
+                    "private one), or a SKILL.md, a .zip of one skill folder, or a skill folder on this machine. The "
+                    "page's Add a skill button does the same (docs/catalog.md).",
+    )
+    skill.add_argument("op", choices=["check", "add"], metavar="ACTION", help="check FROM | add FROM")
+    skill.add_argument("source", metavar="FROM", help="a github.com link, or a SKILL.md, .zip or folder")
+    skill.add_argument("--to", metavar="FOLDER", help="add: the skills folder, as check lists it (such as ~/skills)")
+    skill.add_argument("--config", metavar="PATH", help=config_help)
+    skill.add_argument("--skills-ref", metavar="COMMAND",
+                       help="the reference validator's command (default: agentskills beside this Python, else on "
+                            "PATH; skipped when there is none)")
+
     site = sub.add_parser(
         "site",
         help="write the web view as static files any web host can serve",

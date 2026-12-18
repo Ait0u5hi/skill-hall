@@ -1,4 +1,5 @@
-"""`config` and `source`: change the configuration file one key or one source at a time."""
+"""`config`, `source` and `skill`: change the configuration file one key or one source at a time, or add one skill
+to a skills folder."""
 
 from __future__ import annotations
 
@@ -8,7 +9,10 @@ import os
 import re
 import sys
 
+from .. import addskill
 from ..config import USAGE_WINDOWS, ConfigError, load_config
+from ..library import LibraryError, find_skills_ref
+from ..usage import state_dir
 from ..sources import SourceRefused, add_source, check_source
 from ..paths import HomeScrubber
 from ..server import LOOPBACK
@@ -182,4 +186,50 @@ def cmd_source(args: argparse.Namespace) -> int:
         return 2
     print(f"skill-hall source: added {found['path']} ({source_words(found)}) to {scrub.path(path)}; "
           "run skill-hall catalog or skill-hall ui to read it")
+    return 0
+
+
+def skill_words(found: dict) -> list[str]:
+    """What a skill check found, as lines for a terminal."""
+    origin = found["origin"]
+    where = (f"{origin['repo']} at {origin['commit'][:7]}" + (f", {origin['path']}" if origin.get("path") else "")
+             if origin.get("kind") == "github" else origin.get("file", ""))
+    lines = [f"{found['name']}: {len(found['files'])} file(s), {found['bytes']} bytes, from {where}"]
+    if found["description"]:
+        lines.append(f"  {found['description'][:200]}")
+    if found["license"]:
+        lines.append(f"  license: {found['license']}")
+    v = found["validator"]
+    lines.append("  validator: " + ("not run (skills-ref is not installed)" if v is None
+                                    else "passed" if v["passed"] else f"{v['total']} problem(s)"))
+    lines += [f"  note: {w}" for w in found["warnings"]]
+    lines.append("  can go to: " + ", ".join(d["value"] for d in found["destinations"]))
+    return lines
+
+
+def cmd_skill(args: argparse.Namespace) -> int:
+    home = home_dir()
+    scrub = HomeScrubber(home)
+    try:
+        cfg = load_config(config_path(args, home), home, explicit=bool(args.config))
+        try:
+            validator = find_skills_ref(args.skills_ref)
+        except LibraryError:  # not installed: the check says it did not run
+            validator = None
+        state = state_dir(os.environ, home)
+        found = addskill.check(addskill.read_local(args.source, home), cfg, home, state, validator=validator)
+        for line in skill_words(found):
+            print(scrub.text(line))
+        if args.op == "check":
+            addskill.discard(state, found["id"])
+            return 0
+        added = addskill.add(found["id"], args.to or found["suggested"], cfg, home, state)
+    except addskill.SkillRefused as no:
+        print(f"skill-hall skill: {scrub.text(str(no))}", file=sys.stderr)
+        return 2
+    except (OSError, ConfigError) as exc:
+        print(f"skill-hall skill: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    print(f"skill-hall skill: added {added['name']} to {added['folder']}; run skill-hall catalog or rescan the page "
+          "to read it")
     return 0
