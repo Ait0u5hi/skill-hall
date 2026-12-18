@@ -1,4 +1,4 @@
-// @wb-kit name=wb-kit title="Workbench kit (everything)" deps= ui= kit=wb-log,wb-sparkline,wb-agent-avatar,wb-state-badge,wb-stat-card,wb-run-list,wb-empty-state,wb-load-state,wb-theme-toggle,wb-page-header,wb-app-shell,wb-chat-pane,wb-notify,wb-command-palette,wb-work-views,wb-approvals,wb-data-table,wb-settings-form,wb-picker,wb-confirm,wb-task-composer,wb-quick-chat,wb-settings-nav,wb-account-menu,wb-chart,wb-run-trace,wb-code-block,wb-usage-meter,wb-attachments,wb-attention,wb-copy,wb-interval,wb-heatmap,wb-issue-list,wb-add-folder,wb-sections,wb-tracker,wb-breakdown,wb-range,wb-reasoning
+// @wb-kit name=wb-kit title="Workbench kit (everything)" deps= ui= kit=wb-log,wb-sparkline,wb-agent-avatar,wb-state-badge,wb-stat-card,wb-run-list,wb-empty-state,wb-load-state,wb-theme-toggle,wb-page-header,wb-app-shell,wb-chat-pane,wb-notify,wb-command-palette,wb-work-views,wb-approvals,wb-data-table,wb-settings-form,wb-picker,wb-confirm,wb-task-composer,wb-quick-chat,wb-settings-nav,wb-account-menu,wb-chart,wb-run-trace,wb-code-block,wb-usage-meter,wb-attachments,wb-attention,wb-copy,wb-interval,wb-heatmap,wb-issue-list,wb-add-folder,wb-import-from,wb-sections,wb-tracker,wb-breakdown,wb-range,wb-reasoning
 export * from "./log";
 export * from "./sparkline";
 export * from "./agent-avatar";
@@ -34,6 +34,7 @@ export * from "./interval";
 export * from "./heatmap";
 export * from "./issue-list";
 export * from "./add-folder";
+export * from "./import-from";
 export * from "./sections";
 export * from "./tracker";
 export * from "./breakdown";
