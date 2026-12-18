@@ -21,7 +21,8 @@ only proposes GitHub Actions updates (`.github/dependabot.yml`).
 
 This repository is public from its first commit, so every push is checked first. To run the same
 checks on your pushes, opt in to the versioned pre-push hook, which runs the public-text check and a
-leak gate over the commits being pushed:
+leak gate over the commits being pushed. Skip this if your git already has a global hooks folder
+(`git config --global core.hooksPath` prints one): the first line would turn it off in this clone.
 
 ```
 git config core.hooksPath .githooks
