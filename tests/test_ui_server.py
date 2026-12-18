@@ -369,11 +369,15 @@ class SettingsSection(unittest.TestCase):
         self.assertEqual(settings["ui"], {"host": None, "port": 8899, "served_host": "127.0.0.1",
                                           "served_port": local.port, "password_set": False})
         self.assertNotIn(str(h.home).encode(), data)
+        listing = json.loads(data)["measures"]["listing"]  # Claude Code's listing estimate, local view only
+        self.assertEqual(listing["schema"], "skill-hall/listing@0")
+        self.assertTrue(listing["summary"]["fits"])
         local.stop()
         published = UiRun(self, h, "--cache", str(cache), "--as-published")
         status, data = published.get("bundle.json")
         self.assertEqual(status, 200)
         self.assertNotIn("settings", json.loads(data))
+        self.assertNotIn("measures", json.loads(data))
 
     def test_a_set_page_password_shows_as_on_and_never_as_its_hash(self):
         h = Home(self)

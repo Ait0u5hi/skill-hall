@@ -1,4 +1,5 @@
-"""`usage` (hook, install, collect, pull) and `scorecard`: what skills ran and what they cost."""
+"""`usage` (hook, install, collect, pull), `scorecard` and `listing`: what skills ran, what they cost, and what the
+listing that names them to the model holds."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 
 from ..catalog import build_catalog
+from ..listing import listing_from_state, terminal_lines as listing_lines
 from ..collect import Collector, environment as collect_environment
 from ..paths import HomeScrubber, default_state_dir
 from ..scorecard import scorecard_from_state, terminal_lines as scorecard_lines, write_scorecard
@@ -116,4 +118,28 @@ def cmd_scorecard(args: argparse.Namespace) -> int:
         print(scrub.text(line))
     for p in written:
         print(f"wrote {scrub.path(p)}")
+    return 0
+
+
+def cmd_listing(args: argparse.Namespace) -> int:
+    if args.tool not in ("claude-code", "claude"):
+        print(f"skill-hall listing: only claude-code is estimated for now, not {args.tool!r}", file=sys.stderr)
+        return 2
+    if args.context_tokens < 1000:
+        print(f"skill-hall listing: --context-tokens {args.context_tokens} must be 1000 or more", file=sys.stderr)
+        return 2
+    if args.days is not None and args.days < 1:
+        print(f"skill-hall listing: --days {args.days} must be 1 or more", file=sys.stderr)
+        return 2
+    home, scrub, cfg = load(args)
+    if cfg is None:
+        return 2
+    catalog = build_catalog(cfg, home)
+    listing = listing_from_state(catalog, home, os.environ, state_dir(os.environ, home),
+                                 args.days if args.days is not None else cfg.usage_window, args.context_tokens)
+    if args.json:
+        print(scrub.text(json.dumps(listing, indent=2, ensure_ascii=False)))
+        return 0
+    for line in listing_lines(listing):
+        print(scrub.text(line))
     return 0

@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall listing` estimates the listing Claude Code gives the model (each skill's name, description and
+  `when_to_use`) against its budget: 1% of the context window (`--context-tokens`, `skillListingBudgetFraction`) or
+  `SLASH_COMMAND_TOOL_CHAR_BUDGET`. It honours `skillOverrides` and `disable-model-invocation`, predicts which
+  descriptions are dropped on overflow (least-invoked first, from the usage events), and flags a skill whose "when to
+  use" text starts past character 250 or runs past the 1,536-character cap. Every figure is an estimate; `--json`
+  prints all of it, and the local web view's measures carry a summary (docs/listing.md).
 - Add a skill from the page or the command line: `skill-hall skill check|add FROM` and the **Add a skill** button on
   Overview and Skills take a github.com link (a repository, a folder or a SKILL.md, read at one commit), an uploaded
   SKILL.md, or a .zip of one skill folder with its subfolders. Check stages a copy and shows the skill's name, files,

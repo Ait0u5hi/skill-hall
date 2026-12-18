@@ -140,6 +140,7 @@ see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 | `skill-hall skill` | Check a skill from a GitHub link, a SKILL.md or a .zip, or add it to one of your skills folders (the page's Add a skill does the same) |
 | `skill-hall usage` | Records which skill ran and how its turn went, for six agent tools; never prompt text. `usage pull` fetches the vendors' per-skill organization totals |
 | `skill-hall scorecard` | One row per skill with usage, reach, time, failures, cost per run, the latest verdict, lint and scan |
+| `skill-hall listing` | Estimate Claude Code's skill listing against its budget: which descriptions would be dropped, which skills say when to use them too late |
 | `skill-hall eval` | With/without/placebo test judged blind in both orders: helps, hurts or no detectable effect |
 | `skill-hall judge-check` | How often the judge agrees with answer pairs you labelled, with a 95% interval |
 | `skill-hall harvest` | Turn the real prompts that ran a skill into eval tasks in a private spec |
@@ -168,6 +169,7 @@ with/without tests run on Claude Code only. See [CHANGELOG.md](CHANGELOG.md).
 
 - [docs/catalog.md](docs/catalog.md): what the catalog reads, how copies are compared, each finding, every field of `catalog.json`
 - [docs/usage.md](docs/usage.md): the usage hooks for each agent tool, cost collection and the scorecard
+- [docs/listing.md](docs/listing.md): Claude Code's skill listing, its budget, and what gets dropped when it overflows
 - [docs/eval.md](docs/eval.md): with/without tests, the judge check, and turning real prompts into tasks
 - [docs/snags.md](docs/snags.md): agents logging the skills that let them down, and turning those into eval tasks
 - [docs/ui.md](docs/ui.md): the web view, opening it from another device, the team hub, and what keeps it safe

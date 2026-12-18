@@ -21,6 +21,7 @@ from ..hub import MACHINE, Hub, Keys, keys_file
 from ..jobs import JobRefused, Jobs
 from ..improve import ImproveError, apply_proposal, apply_targets, improve_view
 from ..library import LibraryError, find_skills_ref
+from ..listing import listing_from_state, listing_summary
 from ..sources import SourceRefused, add_source, check_source
 from ..output import check_word
 from ..paths import HomeScrubber, default_cache_dir
@@ -165,6 +166,9 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
     them; returns the catalog. The folder served before is removed once the new one is in place."""
     catalog = build_catalog(cfg, home)
     measures = None if published else ui_measures(catalog, state_dir(os.environ, home), days=cfg.usage_window)
+    if measures is not None:  # Claude Code's listing against its budget, for Needs attention to show
+        measures["listing"] = listing_summary(listing_from_state(catalog, home, os.environ, state_dir(os.environ, home),
+                                                                 cfg.usage_window))
     settings = None if published else settings_view(
         cfg, home, served_host=host, served_port=server.port,
         password_set=read_password(password_file(cfg.path)) is not None)
