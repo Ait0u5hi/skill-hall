@@ -67,6 +67,11 @@ sources:                      # skills folders, in order of precedence (the firs
     reach:                    # optional: which agent tools `skill-hall link` makes its skills reach
       shared: all             #   every agent tool on this machine
       claude-code: [claude-code]
+  - path: ~/library/team-skills
+    from:                     # optional: where these skills come from, shown on the page (never published)
+      machine: workstation
+      path: ~/src/team-skills/skills
+      how: copied every hour
 known_forks:                  # copies meant to differ from the reference, registered by location
   - path: ~/.agents/skills/release-notes
     reason: generated for another team's tools
@@ -83,6 +88,9 @@ usage:
 ```
 
 - Every path is absolute or starts with `~/`. A relative path is a usage error.
+- `from:` answers "where did these skills come from?" for a folder that is filled from somewhere else, such as a
+  hub's copy of another machine's library. Any of `machine`, `path` and `how`, each one line of text; the page's
+  welcome, Skills list and skill page show it. Nothing checks it, and `site` leaves it out.
 - A source is the skills folder itself, not a repository root, so a repository's test fixtures are
   not read as skills.
 - A known fork needs a `reason`. An entry whose path matches no copy registers nothing and is not

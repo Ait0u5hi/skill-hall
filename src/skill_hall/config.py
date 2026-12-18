@@ -68,6 +68,31 @@ class Source:
     # Which agent tools `skill-hall link` makes this source's skills reach, as (tier, tool ids) pairs: tier None means
     # every tier, and ("all",) every agent tool. Empty: link leaves the source alone.
     reach: tuple = ()
+    # Where the folder's skills come from when they are not made here, as the person who set it up wrote it: the
+    # machine, the folder there and how they get here ({"machine": ..., "path": ..., "how": ...}, each optional).
+    # Shown on the local page only, never published; the scan does not check it.
+    origin: tuple = ()
+
+
+FROM_KEYS = ("machine", "path", "how")
+
+
+def _from(value, where: str) -> tuple:
+    """from: {machine, path, how}, each a short line of text; at least one."""
+    if value is None:
+        return ()
+    if not isinstance(value, dict) or not value:
+        raise ConfigError(f"{where}: a mapping with any of {', '.join(FROM_KEYS)}")
+    _no_extra(value, FROM_KEYS, where)
+    out = []
+    for key in FROM_KEYS:
+        if key not in value:
+            continue
+        text = value[key]
+        if not isinstance(text, str) or not text.strip() or len(text) > 200 or any(c in text for c in "\r\n\t"):
+            raise ConfigError(f"{where}.{key}: one line of text, up to 200 characters")
+        out.append((key, text.strip()))
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -165,7 +190,7 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
             continue
         if not isinstance(item, dict):
             raise ConfigError(f"{where}: a path, or a mapping with 'path' and optional 'layout' and 'private'")
-        _no_extra(item, ("path", "layout", "private", "reach"), where)
+        _no_extra(item, ("path", "layout", "private", "reach", "from"), where)
         layout = item.get("layout", "flat")
         if layout not in LAYOUTS:
             raise ConfigError(f"{where}.layout: {layout!r} is not one of {', '.join(LAYOUTS)}")
@@ -173,7 +198,8 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         if not isinstance(private, bool):
             raise ConfigError(f"{where}.private: true or false")
         cfg.sources.append(Source(_path(item.get("path"), home, where + ".path"), layout, private,
-                                  _reach(item.get("reach"), layout, where + ".reach")))
+                                  _reach(item.get("reach"), layout, where + ".reach"),
+                                  _from(item.get("from"), where + ".from")))
     seen_sources: set[Path] = set()
     for i, src in enumerate(cfg.sources):
         if src.path in seen_sources:
