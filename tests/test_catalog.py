@@ -312,6 +312,22 @@ class SizesAndAdapters(Base):
         dup = [f for f in data["findings"] if f["kind"] == "DUPLICATE" and f.get("agent_tool") == "antigravity"]
         self.assertEqual([f["name"] for f in dup], ["board"])
 
+    def test_a_registered_override_in_a_tool_that_loads_one_copy_is_not_a_duplicate(self):
+        self.h.skill(".gemini/antigravity/builtin/skills", "board")
+        self.h.skill(".gemini/config/skills", "board", body="My own board skill.\n")
+        self.h.skill(".claude/skills", "twin")
+        self.h.skill(".claude/skills/synced/sync-one", "twin", body="Another twin.\n")
+        self.h.config({"known_forks": [{"path": "~/.gemini/config/skills/board", "reason": "overrides the built-in on purpose"},
+                                       {"path": "~/.claude/skills/synced/sync-one/twin", "reason": "kept on purpose"}]})
+        data = self.catalog()
+        dups = {(f["agent_tool"], f["name"]) for f in data["findings"] if f["kind"] == "DUPLICATE"}
+        self.assertNotIn(("antigravity", "board"), dups)
+        # Claude Code lists both copies, so the agent still sees two: registering one does not quiet that.
+        self.assertIn(("claude-code", "twin"), dups)
+        agy = next(t for t in data["agent_tools"] if t["id"] == "antigravity")
+        self.assertEqual([(o["name"], o["reasons"]) for o in agy["registered_overrides"]],
+                         [("board", ["overrides the built-in on purpose"])])
+
     def test_agent_tool_can_be_switched_off_or_pointed_elsewhere(self):
         self.h.skill("elsewhere/skills", "moved")
         self.h.config({"agents": {"antigravity": {"enabled": False}, "codex": {"folders": ["~/elsewhere/skills"]}}})
