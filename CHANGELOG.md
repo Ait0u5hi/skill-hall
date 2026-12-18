@@ -48,6 +48,11 @@ change commands or file formats.
   with `skill-hall hub keys add NAME --scope skills`; it listens on 127.0.0.1 unless `--host` is given, and on another
   address only with `--tls-cert` and `--tls-key`. Each read of a `SKILL.md` is recorded as a skill-use event with
   `"via": "mcp"`. See docs/serve.md.
+- `skill-hall source check PATH` says what a skills folder holds (flat or by tiers, a few names, overlaps with the
+  listed sources) and writes nothing; `skill-hall source add PATH [--layout auto|flat|tiers]` adds it to the
+  configuration's `sources:` list, keeping every other line. The web view's **Add a source** (Settings, the Sources
+  page and the first-run card) does the same, then rescans. A folder outside the home folder, the home folder itself,
+  one skill's folder or a folder already listed is refused, with the reason.
 - Hub keys have a scope: `events` (the default, and every key made before) sends usage events, `skills` reads skills
   from `skill-hall serve`. `hub keys list` shows it.
 - The web view's Needs attention is one row per skill: a skill with three findings is one row,
