@@ -777,6 +777,27 @@ export function pctText(x) {
   return typeof x === "number" ? `${Math.round(x * 100)}%` : "-";
 }
 
+// How a skill's runs started, for its Triggers card: the agent picked it (the hook saw the agent's own skill call), a
+// person typed its command, or the agent tool does not say (Gemini CLI loads both ways through one call). Typed runs
+// are the misses real use can see: the agent did not reach for the skill first. Real use cannot see a miss nobody
+// noticed, so the latest with/without test's load rate is the other half: its prompts call for the skill without
+// naming it, so each attempt that never loaded it is a missed trigger.
+export function triggerSplit(row) {
+  const runs = row && typeof row.runs === "number" ? row.runs : 0;
+  const by = (row && row.invoked_by) || {};
+  const agent = typeof by.model === "number" ? by.model : 0;
+  const typed = typeof by.user === "number" ? by.user : 0;
+  const unknown = Math.max(0, runs - agent - typed);
+  const known = agent + typed;
+  const ww = row && row.with_without;
+  const rate = ww && typeof ww.activation_rate === "number" ? ww.activation_rate : null;
+  return {
+    runs, agent, typed, unknown,
+    autoShare: known ? agent / known : null,
+    test: rate === null ? null : { rate, missedShare: 1 - rate, loaded: ww.activated_attempts, at: ww.evaluated_at },
+  };
+}
+
 export function rangeText(pair) {
   return pair ? `${Math.round(pair[0] * 100)} to ${Math.round(pair[1] * 100)}%` : "-";
 }

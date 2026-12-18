@@ -1,5 +1,6 @@
 // The tabs of a skill's page, each its own address: overview (measures), copies, SKILL.md, files and evals.
 
+import { Breakdown } from "@/components/workbench/breakdown";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { useBundleFile } from "../app/files";
@@ -78,6 +79,7 @@ export function OverviewTab({ skill, insts, reference, more }: { skill: Any; ins
           ))}
         </dl>
       </Card>
+      <SkillTriggers name={skill.name} />
       <SkillSnags name={skill.name} />
       {reference && (
         <Card title="Size" id="size" eyebrow="the reference copy">
@@ -91,6 +93,40 @@ export function OverviewTab({ skill, insts, reference, more }: { skill: Any; ins
         </Card>
       )}
     </div>
+  );
+}
+
+// How its runs started: the agent picked it, or a person typed it. Typed runs are the misses real use can see; the
+// latest with/without test's load rate counts the ones nobody saw (its prompts never name the skill).
+function SkillTriggers({ name }: { name: string }) {
+  const ctx = useApp();
+  const m = ctx.bundle.measures;
+  if (!m) return null;
+  const t = M.triggerSplit(M.own(m.skills, name));
+  const parts = [
+    { id: "agent", label: "The agent picked it", value: t.agent },
+    { id: "typed", label: "Someone typed it", value: t.typed },
+    { id: "unknown", label: "The agent tool does not say", value: t.unknown, tone: "muted" as const },
+  ];
+  return (
+    <Card title="Triggers" id="skill-triggers" eyebrow="did the agent reach for it on its own?">
+      <div data-triggers="" data-agent={t.agent} data-typed={t.typed} data-unknown={t.unknown} className="space-y-4">
+        <Breakdown title={`How its ${M.countOf(t.runs, "run")} in the last ${M.countOf(m.days, "day")} started`}
+          className="!shadow-none bg-transparent p-0" parts={parts}
+          empty={<Note>No runs in the last {M.countOf(m.days, "day")}, so nothing to split yet.</Note>} />
+        <Facts rows={[
+          ["Picked on its own", t.autoShare === null ? "-"
+            : `${M.pctText(t.autoShare)} of the runs whose start the agent tool reports (${t.agent} of ${t.agent + t.typed})`],
+          ["Missed, then typed", t.typed
+            ? `${M.countOf(t.typed, "time")} someone typed /${name}: the agent had not reached for it first`
+            : "none: nobody had to type it"],
+          ["Missed in tests", t.test
+            ? <span data-missed-test={t.test.missedShare}>{M.pctText(t.test.missedShare)} of the latest with/without test's attempts never loaded it (it loaded {typeof t.test.loaded === "number" ? `in ${M.countOf(t.test.loaded, "attempt")}, ` : ""}{M.pctText(t.test.rate)}); <When iso={t.test.at} /></span>
+            : "no with/without test with a load rate yet"],
+        ]} />
+        <Note>Real use only sees a miss when someone types the command; a test's prompts ask for the skill's job without naming it, so its load rate counts the misses nobody noticed.</Note>
+      </div>
+    </Card>
   );
 }
 
