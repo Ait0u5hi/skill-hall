@@ -146,6 +146,14 @@ class Adding(Library):
         self.assertTrue(any("already catalogued" in w for w in found["warnings"]))
         self.assertTrue(any("~/lib/core already holds" in w for w in found["warnings"]))
 
+    def test_staged_copies_are_capped_and_expire(self):
+        ids = [self.check(addskill.from_markdown(md(f"s{i}")), now=1000.0 + i)["id"] for i in range(addskill.STAGE_KEPT + 5)]
+        kept = os.listdir(self.state / "add-staging")
+        self.assertLessEqual(len(kept), addskill.STAGE_KEPT)
+        self.assertIn(ids[-1], kept)
+        self.check(addskill.from_markdown(md("late")), now=1e12)
+        self.assertEqual(len(os.listdir(self.state / "add-staging")), 1, "copies older than STAGE_HOURS go")
+
     def test_with_no_skills_folder_the_check_says_to_add_a_source_first(self):
         self.config.write_text("sources: []\n")
         with self.assertRaises(SkillRefused) as caught:

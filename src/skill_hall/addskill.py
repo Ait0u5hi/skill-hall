@@ -63,6 +63,7 @@ MAX_RATIO = 200  # how many times larger than its compressed size an archive ent
 MAX_DEPTH = 12  # folders deep
 URL_LIMIT = 2048
 STAGE_HOURS = 6  # a staged copy is removed after this long
+STAGE_KEPT = 20  # staged copies kept at most
 NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NAME_LIMIT = 64
 STAGE_ID = re.compile(r"^[0-9a-f]{24}$")
@@ -418,12 +419,15 @@ def staging_dir(state: Path) -> Path:
 
 
 def _prune(stage_root: Path, now: float) -> None:
+    """Remove staged copies older than STAGE_HOURS, and all but the newest STAGE_KEPT - 1, so checks that are never
+    added cannot fill the disk."""
     try:
-        old = [p for p in stage_root.iterdir() if now - p.stat().st_mtime > STAGE_HOURS * 3600]
+        boxes = sorted(((p.stat().st_mtime, p) for p in stage_root.iterdir()), reverse=True)
     except OSError:
         return
-    for p in old:
-        shutil.rmtree(p, ignore_errors=True)
+    for i, (mtime, p) in enumerate(boxes):
+        if i >= STAGE_KEPT - 1 or now - mtime > STAGE_HOURS * 3600:
+            shutil.rmtree(p, ignore_errors=True)
 
 
 def _write_tree(folder: Path, files: dict[str, bytes]) -> None:
