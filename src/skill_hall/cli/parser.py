@@ -190,6 +190,23 @@ def build_parser() -> argparse.ArgumentParser:
     card.add_argument("--days", type=int, default=None,
                       help="how many days back to read (default: usage.window_days in the configuration, else 30)")
 
+    listing = sub.add_parser(
+        "listing",
+        help="estimate Claude Code's skill listing against its budget: which descriptions would be dropped",
+        description="Build the catalog and estimate the listing Claude Code gives the model: each skill's name, "
+                    "description and when_to_use, against its budget (1% of the context window, or "
+                    "SLASH_COMMAND_TOOL_CHAR_BUDGET). Honours skillOverrides and disable-model-invocation, and says "
+                    "which descriptions would be dropped (least-invoked first, from the usage events) and which skills "
+                    "say when to use them too late. Every figure is an estimate. " + TRUST_LINE,
+    )
+    listing.add_argument("--config", metavar="PATH", help=config_help)
+    listing.add_argument("--tool", default="claude-code", help="the agent tool (only claude-code for now)")
+    listing.add_argument("--context-tokens", type=int, default=200_000, metavar="N",
+                         help="the model's context window in tokens (default 200000)")
+    listing.add_argument("--days", type=int, default=None,
+                         help="how many days of usage rank the skills (default: usage.window_days, else 30)")
+    listing.add_argument("--json", action="store_true", help="print the whole estimate as JSON")
+
     lint = sub.add_parser(
         "lint",
         help="run the Agent Skills reference validator on each catalogued skill and keep the results",
