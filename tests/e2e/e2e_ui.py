@@ -1004,7 +1004,8 @@ def eval_home(h) -> str:
               "arms": {"with": arm, "without": {**arm, "activated_attempts": 0}},
               "comparisons": {"vs_without": comparison}, "noise": {"win_rate": 0.5, "interval": [0.44, 0.56]},
               "judge_check": {"pairs": 6, "canary_wins": 0, "passed": True},
-              "result": {"verdict": "helps", "win_rate": 0.65, "interval": [0.52, 0.77], "prompts": 20, "reportable": True}}
+              "result": {"verdict": "helps", "win_rate": 0.65, "interval": [0.52, 0.77], "prompts": 20, "reportable": True,
+                         "activation_rate": 0.95}}
     folder = h.home / ".local" / "state" / "skill-hall" / "eval" / RESULT_SKILL
     folder.mkdir(parents=True)
     (folder / "tidy-1.json").write_text(json.dumps(record), encoding="utf-8")
@@ -1012,7 +1013,7 @@ def eval_home(h) -> str:
     events = []
     for days in (1, 3, 9, 10, 16, 30, 45):
         ts = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        events.append({"schema": "skill-use/0", "ts": ts, "skill": RESULT_SKILL, "invoked_by": "model",
+        events.append({"schema": "skill-use/0", "ts": ts, "skill": RESULT_SKILL, "invoked_by": "user" if days == 10 else "model",
                        "tool": "claude-code", "session": f"s{days}"})
         events.append({"schema": "skill-end/0", "ts": ts, "skill": RESULT_SKILL, "started": ts, "invoked_by": "model",
                        "tool": "claude-code", "session": f"s{days}", "outcome": "done", "duration_ms": 4000 + days * 100,
@@ -1124,6 +1125,14 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
                 f"{label}: a skill's measures list the files its runs read, and the runs that list none", measures[:400])
         r.check("1 finding (bandit): bandit B602 in scripts/run.py:2; not run: gitleaks, semgrep" in measures,
                 f"{label}: the scan measure names its finding and the scanners that did not run", measures[:400])
+        trig = p.locator("[data-triggers]")
+        trig_text = trig.text_content() or ""
+        r.check((trig.get_attribute("data-agent"), trig.get_attribute("data-typed")) == ("5", "1")
+                and "83% of the runs whose start the agent tool reports (5 of 6)" in trig_text
+                and "1 time someone typed" in trig_text
+                and "5% of the latest with/without test's attempts never loaded it (it loaded in 57 attempts, 95%)"
+                in trig_text, f"{label}: Triggers splits agent-picked from typed runs and shows the test's misses",
+                trig_text[:400])
         w.go(base + "#/trends")
         picker = p.locator('nav[aria-label="Model"] a')
         names = [(picker.nth(i).text_content() or "").strip() for i in range(picker.count())]

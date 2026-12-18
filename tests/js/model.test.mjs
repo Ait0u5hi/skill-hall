@@ -891,3 +891,19 @@ test("each finding's fix is a command to copy, quoted for the shell, and none fo
   assert.equal(m.fixCommand({ kind: "UNREADABLE", paths: ["~/gone"] }), null);
   assert.equal(m.fixCommand({ kind: "HURTS", name: "alpha", paths: ["<external-1>/alpha"] }), null);
 });
+
+test("triggerSplit: agent-chosen, typed and unknown runs, and the test's missed share", () => {
+  const row = { runs: 10, invoked_by: { model: 6, user: 2 },
+    with_without: { activation_rate: 0.75, activated_attempts: 18, evaluated_at: "2026-12-16T10:00:00Z" } };
+  const t = m.triggerSplit(row);
+  assert.deepEqual([t.runs, t.agent, t.typed, t.unknown], [10, 6, 2, 2]);
+  assert.equal(t.autoShare, 0.75);
+  assert.deepEqual(t.test, { rate: 0.75, missedShare: 0.25, loaded: 18, at: "2026-12-16T10:00:00Z" });
+  const none = m.triggerSplit({ runs: 3, invoked_by: { model: 0, user: 0 } });
+  assert.equal(none.autoShare, null);
+  assert.equal(none.unknown, 3);
+  assert.equal(none.test, null);
+  assert.equal(m.triggerSplit(null).runs, 0);
+  // A record from before the load rate was kept shows no test line rather than 0%.
+  assert.equal(m.triggerSplit({ runs: 1, invoked_by: { model: 1 }, with_without: { verdict: "helps" } }).test, null);
+});

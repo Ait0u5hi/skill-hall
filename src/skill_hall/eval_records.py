@@ -43,7 +43,11 @@ def scorecard_cell(rec: dict | None) -> dict | None:
     r = rec["result"]
     return {"verdict": r.get("verdict"), "win_rate": r.get("win_rate"), "interval": r.get("interval"),
             "prompts": r.get("prompts"), "reportable": r.get("reportable"), "vs_placebo": r.get("vs_placebo"),
-            "evaluated_at": rec.get("generated_at"), "model": (rec.get("runner") or {}).get("model")}
+            "evaluated_at": rec.get("generated_at"), "model": (rec.get("runner") or {}).get("model"),
+            # The with arm's prompts call for the skill without naming it, so this is how often the agent picked it on
+            # its own in the test: the rest are missed triggers.
+            "activation_rate": r.get("activation_rate"),
+            "activated_attempts": ((rec.get("arms") or {}).get("with") or {}).get("activated_attempts")}
 
 
 def version_cell(rec: dict | None) -> dict | None:
