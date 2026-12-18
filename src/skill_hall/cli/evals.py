@@ -1,4 +1,4 @@
-"""`eval`, `judge-check`, `improve`, `harvest` and `snag`: does a skill help, and a better version of it."""
+"""`eval`, `triggers`, `judge-check`, `improve`, `harvest` and `snag`: does a skill help, and a better version of it."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from ..improve import ImproveError, apply as apply_candidate, load_proposers, pr
     resolve_proposer, skill_name
 from ..library import LibraryError
 from ..paths import HomeScrubber
+from ..triggers import load_prompts, run_triggers, terminal_lines as trigger_lines
 from ..usage import hook_command, state_dir
 from ._common import config_path, home_dir, user_path
 
@@ -72,6 +73,38 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"skill-hall: cannot write to {scrub.path(state)}: {exc.strerror or exc}", file=sys.stderr)
         return 2
     for line in (candidate_lines(record) if record["kind"] == "new-version" else eval_lines(record)):
+        print(scrub.text(line))
+    print(f"wrote {scrub.path(written)}")
+    return 0
+
+
+def cmd_triggers(args: argparse.Namespace) -> int:
+    home = home_dir()
+    scrub = HomeScrubber(home)
+    if args.k < 1:
+        print("skill-hall triggers: --k must be 1 or more", file=sys.stderr)
+        return 2
+    if (args.container_runtime or args.container_network) and not args.container:
+        print("skill-hall triggers: --container-runtime and --container-network go with --container", file=sys.stderr)
+        return 2
+    box = Container(args.container, args.container_runtime, args.container_network) if args.container else None
+    try:
+        prompts = load_prompts(user_path(args.prompts, home))
+        with isolated_env(dict(os.environ)) as env:
+            record = run_triggers(prompts, args.k, args.model, env, container=box)
+    except EvalError as exc:
+        print(f"skill-hall triggers: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("skill-hall triggers: stopped; nothing was recorded", file=sys.stderr)
+        return 130
+    state = state_dir(os.environ, home)
+    try:
+        written = write_record(record, state)
+    except OSError as exc:
+        print(f"skill-hall: cannot write to {scrub.path(state)}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    for line in trigger_lines(record, prompts):
         print(scrub.text(line))
     print(f"wrote {scrub.path(written)}")
     return 0

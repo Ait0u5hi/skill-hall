@@ -55,6 +55,35 @@ before the judge runs, so an eval whose judge failed can still be judged. The sp
 unchanged, since the judge reads its inputs and expected outcomes. The kept file holds your prompts
 and the agents' answers: delete it when you no longer need it.
 
+## Trigger test: does the agent reach for the skill?
+
+An eval's prompts usually call for the skill, so they cannot catch the commonest miss: on an
+everyday request the agent decides it can do the work itself and never loads the skill.
+`skill-hall triggers PROMPTS [--k 3] [--model MODEL] [--container IMAGE]` runs the agent through
+caliper, isolated as an eval is, on everyday requests that never name the skill, and records only
+whether it loaded the skill. No judge runs and nothing is graded, so it costs one agent turn per
+attempt. The prompt file:
+
+```yaml
+skill: ./skills/plan-hardening        # the skill's folder or its SKILL.md, relative to this file
+should_trigger:                       # requests that should use it, worded as you would ask
+  - Here's my plan for moving the cache to Redis. What am I missing before I start?
+  - Before I build this importer, poke holes in the approach in plan.md.
+should_not_trigger:                   # requests that should not
+  - What does HTTP 409 mean?
+```
+
+Each prompt runs K times with the skill installed. The result gives the trigger rate on
+`should_trigger` and the false-trigger rate on `should_not_trigger`, each with a 95% Wilson
+interval over attempts, and lists the prompts never loaded, loaded only sometimes, and loaded
+when they should not be. caliper's `activates:` check does the observing; an attempt lost to an
+error or a timeout is left out. Two limits: attempts at one prompt are not independent, so the
+intervals are narrower than they should be; and the agent sees this one skill, where a real
+session lists many, so a skill that triggers here can still be crowded out (`skill-hall
+listing`). The record (kind `triggers`) keeps counts and labels (T1, T2, ... and N1, N2, ...),
+never the prompts, and the scorecard's `triggers` field and the local web view's measures carry
+the latest one per skill.
+
 ## Tasks from real use
 
 Tasks can come from real use. `skill-hall harvest SKILL` reads Claude Code's session files on

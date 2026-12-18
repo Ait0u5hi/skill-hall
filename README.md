@@ -142,6 +142,7 @@ see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 | `skill-hall scorecard` | One row per skill with usage, reach, time, failures, cost per run, the latest verdict, lint and scan |
 | `skill-hall listing` | Estimate Claude Code's skill listing against its budget: which descriptions would be dropped, which skills say when to use them too late |
 | `skill-hall eval` | With/without/placebo test judged blind in both orders: helps, hurts or no detectable effect |
+| `skill-hall triggers` | Everyday prompts that never name the skill: how often the agent loads it, and how often it loads it when it should not |
 | `skill-hall judge-check` | How often the judge agrees with answer pairs you labelled, with a 95% interval |
 | `skill-hall harvest` | Turn the real prompts that ran a skill into eval tasks in a private spec |
 | `skill-hall snag` | Agents log a skill that let them down; a person turns one into an eval task |

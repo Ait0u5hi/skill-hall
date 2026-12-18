@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall triggers PROMPTS` runs the agent through caliper, isolated as `skill-hall eval` is, on everyday prompts
+  that never name a skill (`should_trigger`) and a few that should not use it (`should_not_trigger`), K times each, and
+  records only whether it loaded the skill: the trigger and false-trigger rates with 95% intervals and the prompts it
+  missed. No judge runs. The record (kind `triggers`) holds counts and labels, never the prompts; the scorecard and the
+  web view's measures carry the latest per skill under `triggers` (docs/eval.md, Trigger test).
 - `skill-hall listing` adds one row per source (your own skills, synced claude.ai copies, each plugin): skills listed,
   skills run in the window, skills never run and the characters they take, with the fix for that kind of source
   (`skillOverrides` for your own, `/plugin` for a plugin's, which cannot be turned off one skill at a time). "Never

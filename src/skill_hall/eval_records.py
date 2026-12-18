@@ -70,7 +70,7 @@ UI_RECORDS = 200  # eval records the local web view shows, newest first
 
 
 def all_records(state: Path, limit: int = UI_RECORDS) -> list[tuple[str, dict]]:
-    """Every readable eval record of either kind, newest first, as (file stem, record); at most `limit`."""
+    """Every readable with/without and new-version record, newest first, as (file stem, record); at most `limit`."""
     root = eval_dir(state)
     if not root.is_dir():
         return []
@@ -83,6 +83,8 @@ def all_records(state: Path, limit: int = UI_RECORDS) -> list[tuple[str, dict]]:
         if not isinstance(rec, dict) or rec.get("schema") != EVAL_SCHEMA or not isinstance(rec.get("skill"), str):
             continue
         if not isinstance(rec.get("result"), dict) or not isinstance(rec.get("generated_at"), str):
+            continue
+        if rec.get("kind") == "triggers":  # no judged comparison to show: the scorecard's triggers cell carries it
             continue
         found.append((path.stem, rec))
     found.sort(key=lambda item: (item[1]["generated_at"], item[0]), reverse=True)

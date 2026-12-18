@@ -291,6 +291,24 @@ def build_parser() -> argparse.ArgumentParser:
                     help="judge kept answers again instead of running the agents: a file --keep-answers wrote, with "
                          "the same spec unchanged. Uses this version's judge prompt and --judge-model, and writes a "
                          "new record that names the eval whose answers it judged. Costs judge calls only")
+    tr = sub.add_parser(
+        "triggers",
+        help="does the agent load a skill on everyday requests that never name it? (no judge)",
+        description=f"Run the agent through caliper ({CALIPER_PACKAGE} {CALIPER_VERSION}), isolated as `skill-hall "
+                    "eval` is, on each prompt of PROMPTS K times with the skill installed, and record only whether "
+                    "it loaded the skill: the trigger rate on prompts that should use it and the false-trigger rate "
+                    "on prompts that should not, each with a 95% interval, and the prompts it missed. PROMPTS is a "
+                    "YAML file with skill:, should_trigger: and should_not_trigger: (docs/eval.md, Trigger test). "
+                    "The result goes to $XDG_STATE_HOME/skill-hall/eval/ and into the scorecard; it holds counts "
+                    "and labels, never the prompts.",
+    )
+    tr.add_argument("prompts", metavar="PROMPTS", help="the prompt file")
+    tr.add_argument("--k", type=int, default=3, help="attempts per prompt (default 3)")
+    tr.add_argument("--model", metavar="MODEL", help="the agent's model (default: Claude Code's own)")
+    tr.add_argument("--container", metavar="IMAGE",
+                    help="run caliper in a container of this image, as `skill-hall eval --container` does")
+    tr.add_argument("--container-runtime", metavar="COMMAND", help="with --container: docker or podman")
+    tr.add_argument("--container-network", metavar="NAME", help="with --container: the network to attach it to")
     jc = sub.add_parser(
         "judge-check",
         help="does the blind judge agree with you? run it on answer pairs you labelled",
