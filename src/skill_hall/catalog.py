@@ -155,8 +155,17 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
     for n, inst in enumerate(ordered, start=1):
         inst.id = f"i{n}"
 
+    known = [(kf, os.path.realpath(kf.path)) for kf in cfg.known_forks]
+
+    def registered(inst: Instance) -> str | None:
+        for kf, real in known:
+            if real == str(inst.real) or kf.path in inst.seen:
+                return kf.reason
+        return None
+
     # Reach, and DUPLICATE per agent tool (distinct copies only: one folder reached twice through links is one copy).
     findings: list[dict] = []
+    overrides: dict[str, list[dict]] = {}
     tools_out = []
     for tool in tools:
         by_name: dict[str, list[tuple[FolderSpec, Instance, int]]] = {}
@@ -183,6 +192,16 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
             if len(distinct) > 1:
                 copies = sorted(distinct.values(), key=lambda e: (e[2], str(e[1].real)))
                 listed_as = sorted({_listed_as(s, i.name) for s, i, _ in copies})
+                # An override someone meant: the tool loads one copy, and every copy but one is in known_forks. The
+                # agent sees one skill, so nothing is wrong; it is listed under the tool, not as a finding. A tool that
+                # lists each copy shows the agent two skills, so registering a copy there quiets only FORK.
+                unregistered = [i for _, i, _ in copies if registered(i) is None]
+                if tool.winner in ("first", "last") and len(unregistered) <= 1:
+                    overrides.setdefault(tool.id, []).append({
+                        "name": name, "instances": [i.id for _, i, _ in copies],
+                        "reasons": sorted({r for _, i, _ in copies if (r := registered(i)) is not None}),
+                    })
+                    continue
                 shown = "" if listed_as == [name] else f" ({', '.join(listed_as)})"
                 findings.append({
                     "kind": "DUPLICATE", "agent_tool": tool.id, "name": name, "listed_as": listed_as,
@@ -195,19 +214,12 @@ def build_catalog(cfg: Config, home: Path, now: datetime | None = None) -> Catal
         tools_out.append({
             "id": tool.id, "name": tool.name, "docs": tool.docs, "folders": folders_out[tool.id],
             "duplicate_rule": tool.duplicate_rule, "loads": len(loaded_pairs),
+            "registered_overrides": overrides.get(tool.id, []),
             "listing_tokens_estimate": listing_tokens_estimate,
             "not_read": tool.not_read, "notes": tool.notes,
         })
 
     # Skills and FORK.
-    known = [(kf, os.path.realpath(kf.path)) for kf in cfg.known_forks]
-
-    def registered(inst: Instance) -> str | None:
-        for kf, real in known:
-            if real == str(inst.real) or kf.path in inst.seen:
-                return kf.reason
-        return None
-
     skills_out = []
     by_skill: dict[str, list[Instance]] = {}
     for inst in ordered:

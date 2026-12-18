@@ -247,6 +247,11 @@ with the copies, from its page: Claude Code and Codex list each copy, Pi and Git
 OpenCode keeps the folder registered later, and the Zed and Antigravity pages do not say. A tool that keeps
 one copy still counts: the copy someone edits may not be the one that loads.
 
+An override someone meant is not a duplicate: when the tool keeps one copy (Pi, OpenCode,
+Antigravity, GitHub Copilot) and every copy but one is in `known_forks`, the agent sees one skill,
+so the pair is listed under the tool's `registered_overrides` instead. A tool that lists each copy
+(Claude Code, Codex) still shows the agent two skills, so there `known_forks` quiets only FORK.
+
 ### FORK
 
 A counted skill whose copies hold two or more variants. Each copy that differs from the reference
@@ -338,6 +343,10 @@ names an entry of `instances` and holds only within one catalog.
 | `agent_tools[].folders[].plugin` | For a plugin folder, the plugin's install key (`<plugin>` and its marketplace); otherwise null. |
 | `agent_tools[].folders[].exists` | False when the folder does not exist. Not a finding: most machines lack some of these folders. |
 | `agent_tools[].duplicate_rule` | What the tool does with two skills of one name, from its page, or that the page does not say. |
+| `agent_tools[].registered_overrides` | Same-name copies the tool keeps one of, where every copy but one is in `known_forks`: `name`, `instances` and the `reasons` given. Not findings. |
+| `agent_tools[].registered_overrides[].name` | The skill name. |
+| `agent_tools[].registered_overrides[].instances` | The copies, by instance id. |
+| `agent_tools[].registered_overrides[].reasons` | The `known_forks` reasons of the registered copies. |
 | `agent_tools[].loads` | How many copies the tool loads, counting a copy once per name it is listed under. |
 | `agent_tools[].listing_tokens_estimate` | The sum of the listing estimates of the copies it loads. |
 | `agent_tools[].not_read` | What the tool can load that this version does not read. |
