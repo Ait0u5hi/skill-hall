@@ -29,6 +29,7 @@ import tempfile
 import threading
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -469,6 +470,28 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
         r.check(any(t.endswith(" empty") for t in items) and any(t.endswith("not on this machine") for t in items)
                 and any(t.endswith("no configuration file yet") for t in items), f"{label}: each folder says what it held", str(items))
         r.check(not stray_words(w), f"{label}: the first-run state prints no empty part", str(stray_words(w)))
+        welcome = p.locator('[data-state="welcome"]').text_content() or ""
+        r.check("Welcome to Skill Hall" in welcome, f"{label}: an empty page welcomes and says what Skill Hall is", welcome[:200])
+        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("skills", "usage", "machines", "see")}
+        r.check(steps == {"skills": "no", "usage": "no", "machines": "no", "see": "no"},
+                f"{label}: no Get started step is ticked on an empty home", str(steps))
+        r.check(p.locator('[data-step="skills"] button', has_text="Add a skill").count() == 1
+                and p.locator('[data-step="skills"] button', has_text="Add a source folder").count() == 1,
+                f"{label}: the first step opens the existing Add a skill and Add a source dialogs")
+        p.locator('[data-step="usage"] > button').click()
+        snippet = p.locator('[data-snippet="start-usage"]').text_content() or ""
+        r.check(snippet == "skill-hall usage install claude-code", f"{label}: the usage step shows the real command", snippet)
+        p.locator('[data-start="hide"]').click()
+        r.check(p.locator("#get-started").count() == 0, f"{label}: Hide takes the steps off the overview")
+        w.go(base + "#/settings/start")
+        w.go(base + "#/")
+        r.check(p.locator("#get-started").count() == 0, f"{label}: hidden steps stay hidden in this browser")
+        w.go(base + "#/settings/start")
+        r.check(p.locator("#get-started").count() == 1 and p.locator('[data-start="show"]').count() == 1,
+                f"{label}: Settings, Get started shows the steps and offers them again")
+        p.locator('[data-start="show"]').click()
+        w.go(base + "#/")
+        r.check(p.locator("#get-started").count() == 1, f"{label}: Show brings the steps back to the overview")
         w.go(base + "#/skills")
         text = p.locator("main").text_content() or ""
         r.check(p.locator('[data-state="no-skills"]').count() == 1 and "Try another agent tool" not in text
@@ -813,6 +836,107 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         r.check("A better step." in text, "apply: the skill folder now holds the candidate")
         r.check(w.violations() == [] and w.errors == [] and w.dialogs == [], "hub and apply: no policy violation, "
+                "console error or browser dialog", str(w.violations() + w.errors + w.dialogs))
+    finally:
+        if w is not None:
+            w.close()
+        proc.terminate()
+        proc.wait(timeout=20)
+        if proc.stdout:
+            proc.stdout.close()
+
+
+def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
+    """A hub that already has skills on its first visit: the welcome says where they came from (a source's from:
+    note, a skill added from a link), each step ticks from real state (skills, a pushed event, a machine), Got it
+    hides the welcome in this browser and Settings brings it back, and the Skills list and skill page name the origin."""
+    hub = Home(cleanups)
+    hub.skill("library/team", "team-one")
+    hub.skill("library/team", "team-two")
+    hub.skill("notes", "from-link")
+    config = hub.config({"sources": [
+        {"path": "~/library/team", "from": {"machine": "workstation", "path": "~/src/team", "how": "copied every hour"}},
+        "~/notes"]})
+    state = hub.home / ".local" / "state" / "skill-hall"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "added.jsonl").write_text(json.dumps({"at": "2026-12-18T13:40:00Z", "name": "from-link",
+                                                   "folder": "~/notes/from-link", "origin": {
+                                                       "kind": "github", "repo": "example/skills", "ref": "main",
+                                                       "commit": "a" * 40, "path": "from-link",
+                                                       "url": "https://github.com/example/skills"}}) + "\n",
+                                       encoding="utf-8")
+    python = Path(skill_hall).parent / "python"
+    subprocess.run([str(python), "-c", "import sys; from pathlib import Path; from skill_hall import server as s; "
+                    "s.write_password(s.password_file(Path(sys.argv[1])), sys.argv[2])", str(config), SIGN_IN_WORD],
+                   check=True, env=clean_env(hub.home))
+    done = _cli(skill_hall, hub.home, "hub", "keys", "add", "laptop")
+    found = re.search(r"\b(shk_[0-9a-f]{64})\b", done.stdout)
+    r.check(found is not None, "populated: keys add prints a key", done.stderr[:300])
+    if found is None:
+        return
+    env = {**clean_env(hub.home), "PYTHONUNBUFFERED": "1"}
+    proc = subprocess.Popen([skill_hall, "ui", "--host", "127.0.0.2", "--port", "0", "--cache", str(hub.root / "cache")],
+                            cwd=str(hub.home), env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    w = None
+    try:
+        url = None
+        for _ in range(40):
+            m = re.match(r"^Open (http://127\.0\.0\.2:\d+/)$", (proc.stdout.readline() or "").strip())
+            if m:
+                url = m.group(1)
+                break
+        r.check(url is not None, "populated: ui --host 127.0.0.2 prints its address")
+        if not url:
+            return
+        client = Home(cleanups)
+        done = _cli(skill_hall, client.home, "hub", "join", url, stdin=found.group(1) + "\n")
+        r.check(done.returncode == 0, "populated: laptop joins", (done.stdout + done.stderr)[:300])
+        _one_use(skill_hall, client.home, (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        done = _cli(skill_hall, client.home, "hub", "push")
+        r.check(done.returncode == 0 and "took 1 event" in done.stdout, "populated: laptop pushes one event",
+                (done.stdout + done.stderr)[:300])
+
+        w = Watched(browser, DESKTOP)
+        p = w.page
+        p.goto(url, wait_until="load")
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        p.fill("#current", SIGN_IN_WORD)
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click("#signin button")
+        p.wait_for_selector('[data-sidebar="menu-button"]', timeout=20000)
+        w.go(url + "#/")
+        welcome = p.locator('[data-state="origin-welcome"]')
+        r.check(welcome.count() == 1, "populated: the first visit says where the skills came from")
+        text = welcome.text_content() or ""
+        r.check("This hub already has 3 skills" in text and "workstation" in text and "copied every hour" in text,
+                "populated: the welcome names the machine, how they get here and the count", text[:300])
+        rows = {k: (p.locator(f'[data-origin="{k}"] td').last.text_content() or "").strip() for k in ("from", "added")}
+        r.check(rows == {"from": "2", "added": "1"}, "populated: two skills from workstation, one added on the page", str(rows))
+        w.go(url + "#/settings/start")
+        p.wait_for_selector('[data-step="machines"][data-done="yes"]', timeout=20000)
+        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("skills", "usage", "machines")}
+        r.check(steps == {"skills": "yes", "usage": "yes", "machines": "yes"},
+                "populated: skills, usage and the machine tick from real state", str(steps))
+        w.go(url + "#/")
+        p.locator('[data-welcome="dismiss"]').click()
+        r.check(p.locator('[data-state="origin-welcome"]').count() == 0, "populated: Got it hides the welcome")
+        w.go(url + "#/skills")
+        w.go(url + "#/")
+        r.check(p.locator('[data-state="origin-welcome"]').count() == 0, "populated: it stays hidden in this browser")
+        w.go(url + "#/settings/start")
+        p.locator('[data-welcome="show"]').click()
+        w.go(url + "#/")
+        r.check(p.locator('[data-state="origin-welcome"]').count() == 1, "populated: Settings shows the welcome again")
+        w.go(url + "#/skills")
+        froms = {n: (p.locator(f'tr:has([data-skill="{n}"]) [data-from]').text_content() or "")
+                 for n in ("team-one", "from-link")}
+        r.check(froms == {"team-one": "from workstation", "from-link": "added from github.com/example/skills"},
+                "populated: the Skills list names each skill's origin", str(froms))
+        w.go(url + "#/skill/team-one")
+        card = p.locator("[data-origin-kind]")
+        r.check(card.get_attribute("data-origin-kind") == "from" and "~/src/team" in (card.text_content() or ""),
+                "populated: the skill page says where it was copied from", (card.text_content() or "")[:200])
+        r.check(w.violations() == [] and w.errors == [] and w.dialogs == [], "populated: no policy violation, "
                 "console error or browser dialog", str(w.violations() + w.errors + w.dialogs))
     finally:
         if w is not None:
@@ -1561,6 +1685,8 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, "sign-in", "sign in", sign_in, r, browser, args.skill_hall, h.home, h.root / "cache-signin")
                     print("----  ui --host 127.0.0.2 as a hub: join, push, Revoke and Apply", flush=True)
                     stage(r, "hub", "hub and apply", hub_and_apply, r, browser, args.skill_hall, cleanups)
+                    print("----  a hub that already has skills: the first visit", flush=True)
+                    stage(r, "populated", "first visit", populated_hub, r, browser, args.skill_hall, cleanups)
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()

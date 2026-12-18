@@ -10,6 +10,7 @@ import {
 import { helpsText, versionText } from "../app/words";
 import { LOG_SNAG, SnagItem } from "./snags";
 import { Action } from "./skill-parts";
+import { OriginCard } from "../app/get-started";
 
 const MEASURES: Array<[string, string]> = [
   ["Usage", "skill-hall usage: the skill-use events an agent tool's hook writes"],
@@ -79,6 +80,7 @@ export function OverviewTab({ skill, insts, reference, more }: { skill: Any; ins
           ))}
         </dl>
       </Card>
+      {ctx.bundle.settings && <OriginCard skill={skill} />}
       <SkillTriggers name={skill.name} />
       <SkillSnags name={skill.name} />
       {reference && (

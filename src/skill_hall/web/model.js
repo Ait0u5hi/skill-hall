@@ -1081,7 +1081,7 @@ export function searchedFolders(catalog) {
 
 export const SETTINGS_SECTIONS = [
   ["sources", "Sources"], ["ignore", "Ignore list"], ["forks", "Known forks"], ["agents", "Agent tool folders"],
-  ["access", "Page access"], ["other", "Usage and checks"],
+  ["access", "Page access"], ["other", "Usage and checks"], ["start", "Get started"],
 ];
 
 // A YAML scalar: plain when it holds only characters that read back as the same string, else double-quoted (a JSON
@@ -1399,4 +1399,109 @@ export function groupSnags(snags) {
   return [...groups.entries()]
     .map(([skill, list]) => ({ skill, snags: [...list].sort((a, b) => cmp(String(b.ts), String(a.ts))) }))
     .sort((a, b) => cmp(newest(b.snags), newest(a.snags)) || cmp(a.skill, b.skill));
+}
+
+// ---------- First run: the Get started steps and where each skill came from ----------
+//
+// Every step ticks from what is on disk or what the hub says, never from what was clicked: the catalog (skills),
+// bundle.settings.start (usage_recorded: a usage event was ever written here; joined_hub: this machine joined one),
+// the hub's machines (read live; null when this page is not a hub) and the measures (runs in the usage window).
+
+export const START_STEPS = [
+  ["skills", "Add your skills"], ["usage", "Record which skills run"], ["machines", "Connect your other machines"],
+  ["see", "See your skills come in"],
+];
+
+export function totalRuns(measures) {
+  const skills = (measures && measures.skills) || {};
+  return Object.values(skills).reduce((n, s) => n + (s && typeof s.runs === "number" ? s.runs : 0), 0);
+}
+
+export function startSteps(catalog, settings, machines, measures) {
+  const start = (settings && settings.start) || {};
+  const skills = catalog.skills.length;
+  const pushed = (machines || []).filter((x) => x && (x.last_push || x.events > 0));
+  const runs = totalRuns(measures);
+  const done = {
+    skills: skills > 0,
+    usage: start.usage_recorded === true || runs > 0 || pushed.length > 0,
+    machines: pushed.length > 0 || start.joined_hub === true,
+    see: skills > 0 && runs > 0,
+  };
+  const detail = {
+    skills: skills > 0 ? `${countOf(skills, "skill")} found${catalog.sources.length ? ` in ${countOf(catalog.sources.length, "source")}` : ""}.` : "",
+    usage: done.usage ? (runs > 0 ? `${countOf(runs, "run")} recorded in the usage window.` : "Usage has been recorded.") : "",
+    machines: pushed.length ? `${pushed.map((x) => x.name).join(", ")} ${pushed.length === 1 ? "sends" : "send"} usage here.`
+      : start.joined_hub ? "This machine sends its usage to a hub." : "",
+    see: done.see ? `${countOf(skills, "skill")}, ${countOf(runs, "run")} so far.` : "",
+  };
+  return START_STEPS.map(([id, title]) => ({ id, title, done: done[id], optional: id === "machines", detail: detail[id] }));
+}
+
+// The required steps all done: the guide folds away (an optional step never holds it open).
+export function startFinished(steps) {
+  return steps.filter((s) => !s.optional).every((s) => s.done);
+}
+
+// The step to do next: the first required step not done, else the first optional one, else null.
+export function startNext(steps) {
+  return steps.find((s) => !s.optional && !s.done) || steps.find((s) => !s.done) || null;
+}
+
+// What another machine runs to join this hub: this page's own origin (what the browser used to reach it); join asks
+// for the key that `skill-hall hub keys add NAME` printed here, then push keeps sending.
+export function joinCommand(origin) {
+  const url = typeof origin === "string" && /^https?:\/\/[^\s"'`$\\]+$/.test(origin) ? origin : "http://HUB:8765";
+  return `skill-hall hub join ${url}\nskill-hall hub push --every 300`;
+}
+
+// Where one skill's reference copy came from, read from what the configuration and added.jsonl say:
+// kind "from" (a source with a from: note), "added" (added from a link or a file on this page), "source" (a source
+// folder with no note), "tool" (only in an agent tool's own folder), or null when the skill has no copy.
+export function skillOrigin(idx, settings, skill) {
+  const ref = referenceInstance(idx, skill);
+  if (!ref) return null;
+  const s = settings || {};
+  const added = (s.added || []).filter((a) => a.folder === ref.path).pop();
+  const placed = (ref.sources || []).find((x) => x.in_layout) || (ref.sources || [])[0];
+  const source = placed ? idx.sources.get(placed.source) : null;
+  const configured = placed ? (s.sources || [])[placed.source - 1] : null;
+  const note = configured && configured.from && typeof configured.from === "object" ? configured.from : null;
+  const base = { path: ref.path, source: source ? source.path : null, sourceIndex: placed ? placed.source : null };
+  if (added) return { ...base, kind: "added", at: added.at || null, origin: added.origin || null };
+  if (note) return { ...base, kind: "from", machine: note.machine || null, there: note.path || null, how: note.how || null };
+  if (source) return { ...base, kind: "source" };
+  return { ...base, kind: "tool", tools: toolsReaching(ref) };
+}
+
+// One short line for a skill's origin, for the Skills list.
+export function originText(o) {
+  if (!o) return "";
+  if (o.kind === "added") {
+    const g = o.origin || {};
+    return g.kind === "github" && g.repo ? `added from github.com/${g.repo}` : g.file ? `added from ${g.file}` : "added on this page";
+  }
+  if (o.kind === "from") return o.machine ? `from ${o.machine}` : o.there ? `from ${o.there}` : `from ${o.how}`;
+  if (o.kind === "source") return "a source folder here";
+  return "an agent tool's folder here";
+}
+
+// The skills grouped by where they came from, for the welcome on a page that already has skills: one group per
+// machine named in from: notes, then the skills added on this page, then source folders here, then agent tool folders.
+export function originGroups(idx, settings) {
+  const groups = new Map();
+  const order = { from: 0, added: 1, source: 2, tool: 3 };
+  for (const skill of idx.catalog.skills) {
+    const o = skillOrigin(idx, settings, skill);
+    if (!o) continue;
+    const key = o.kind === "from" ? `from:${o.machine || o.there || o.how}` : o.kind;
+    const g = groups.get(key) || { key, kind: o.kind, machine: o.kind === "from" ? (o.machine || null) : null,
+      folders: [], hows: [], skills: 0 };
+    g.skills += 1;
+    const folder = o.kind === "from" ? (o.there || o.source) : o.kind === "tool" ? null : o.source;
+    if (folder && !g.folders.includes(folder)) g.folders.push(folder);
+    if (o.kind === "from" && o.how && !g.hows.includes(o.how)) g.hows.push(o.how);
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => order[a.kind] - order[b.kind] || b.skills - a.skills || a.key.localeCompare(b.key));
 }

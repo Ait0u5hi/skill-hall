@@ -52,7 +52,7 @@ export function SkillView() {
       )}
       lede={<span className="line-clamp-3">{desc}</span>}>
       <BackLink to={{ view: "skills" }}>All skills</BackLink>
-      {(kinds.length > 0 || shared) && (
+      {(kinds.length > 0 || shared > 0) && (
         <div className="flex flex-wrap gap-2">{kinds.map((k) => <Finding key={k} kind={k} />)}{shared ? <Chip>shared by {shared} agent tools</Chip> : null}</div>
       )}
       {actions.length > 0 && <Action skill={skill} f={actions[0]} insts={insts} />}
