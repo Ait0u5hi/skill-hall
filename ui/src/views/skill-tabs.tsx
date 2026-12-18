@@ -1,11 +1,12 @@
 // The tabs of a skill's page, each its own address: overview (measures), copies, SKILL.md, files and evals.
 
 import { Breakdown } from "@/components/workbench/breakdown";
+import { IntervalTrack } from "@/components/workbench/interval";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { useBundleFile } from "../app/files";
 import {
-  type Any, Card, Chip, Facts, Finding, Link, M, NO_MEASURES, Note, Track, Verdict, When, useApp,
+  type Any, Card, Chip, CopyBlock, Facts, Finding, Link, M, NO_MEASURES, Note, Track, Verdict, When, useApp,
 } from "../app/core";
 import { helpsText, versionText } from "../app/words";
 import { LOG_SNAG, SnagItem } from "./snags";
@@ -62,6 +63,7 @@ export function OverviewTab({ skill, insts, reference, more }: { skill: Any; ins
   return (
     <div className="space-y-6">
       <p data-shown={ctx.tool || "all"} className="text-sm">{loadLine(ctx, skill, insts)}</p>
+      <ListingWarning name={skill.name} />
       {more.length > 0 && (
         <div className="space-y-3"><h2 className="font-display text-lg font-bold">Also to fix</h2>
           {more.map((f, i) => <Action key={i} skill={skill} f={f} insts={insts} />)}</div>
@@ -127,8 +129,72 @@ function SkillTriggers({ name }: { name: string }) {
             : "no with/without test with a load rate yet"],
         ]} />
         <Note>Real use only sees a miss when someone types the command; a test's prompts ask for the skill's job without naming it, so its load rate counts the misses nobody noticed.</Note>
+        <TriggerTest name={name} row={M.own(m.skills, name)} />
       </div>
     </Card>
+  );
+}
+
+// The latest `skill-hall triggers` result: everyday prompts that never name the skill, and a few that should not use
+// it. Missed prompts are counted, never quoted: the record keeps labels only.
+function TriggerTest({ name, row }: { name: string; row: Any }) {
+  const t = M.triggerTest(row);
+  const pct = M.pctText;
+  const range = (p: [number, number] | null) => (p ? `95% range ${pct(p[0])} to ${pct(p[1])}` : "");
+  return (
+    <section aria-labelledby="trigger-test" data-trigger-test={t ? t.rate : "none"} className="space-y-3 border-t pt-4">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 id="trigger-test" className="mr-auto font-display text-base font-bold">Trigger test</h3>
+        {t && <span className="text-xs text-muted-foreground"><When iso={t.at} />{t.k ? ` · k=${t.k}` : ""}</span>}
+      </div>
+      {t ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <p className="text-sm">On everyday requests that should use it: <b>loaded {t.loaded} of {M.countOf(t.attempts, "time")} ({pct(t.rate)})</b></p>
+              <IntervalTrack value={t.rate} low={t.interval?.[0]} high={t.interval?.[1]} reference={1} tone={t.rate >= 0.8 ? "positive" : "caution"} decorative className="w-full" />
+              <p className="text-xs text-muted-foreground">{range(t.interval)}</p>
+            </div>
+            {t.negatives > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-sm">On requests that should not: <b>{t.falseRate === null ? "not checked" : `loaded ${pct(t.falseRate)}`}</b></p>
+                <IntervalTrack value={t.falseRate} low={t.falseInterval?.[0]} high={t.falseInterval?.[1]} reference={0} tone={t.falseRate ? "caution" : "positive"} decorative className="w-full" />
+                <p className="text-xs text-muted-foreground">{range(t.falseInterval)}</p>
+              </div>
+            )}
+          </div>
+          <p className="flex flex-wrap gap-2 text-sm">
+            <Chip className={t.missed ? "bg-[var(--wb-s-amber-bg)] text-[var(--wb-s-amber)]" : "bg-helps-bg text-helps"}>{t.missed ? `${t.missed} of ${t.prompts} prompts never loaded it` : "every prompt loaded it at least once"}</Chip>
+            {t.falseTriggers > 0 && <Chip>{M.countOf(t.falseTriggers, "prompt")} loaded it when it should not</Chip>}
+          </p>
+          <Note>The prompts stay in your own file; the result keeps labels only. Run it again after a change:</Note>
+          <CopyBlock label="Copy the command" name="trigger test" text={`skill-hall triggers ${name}.triggers.yaml --k 3`} />
+        </>
+      ) : (
+        <>
+          <Note>No trigger test yet. Write a few everyday requests that should use this skill (without naming it) and a few that should not, then run:</Note>
+          <CopyBlock label="Copy the prompt file" name="prompt file" text={`skill: ./${name}\nshould_trigger:\n  - an everyday request that needs it, without its name\nshould_not_trigger:\n  - a request it should stay out of\n`} />
+          <CopyBlock label="Copy the command" name="trigger test" text={`skill-hall triggers ${name}.triggers.yaml --k 3`} />
+        </>
+      )}
+    </section>
+  );
+}
+
+// Claude Code's listing cuts this skill's description, or would lose its "use when" words when cut.
+function ListingWarning({ name }: { name: string }) {
+  const ctx = useApp();
+  const w = M.listingFor(M.listingOf(ctx.bundle.measures), name);
+  if (!w) return null;
+  return (
+    <div role="note" data-listing-warning={w.late ? "late" : w.dropped ? "dropped" : "capped"}
+      className="rounded-xl border border-[var(--wb-s-amber)] bg-[var(--wb-s-amber-bg)] px-4 py-3 text-sm text-[var(--wb-s-amber)]">
+      {w.late && <><b>Says when to use it late.</b> Its "use when" words start at character {w.triggerAt.toLocaleString("en-US")}; when Claude Code's skill list runs over budget, the cut drops them. Put them in the first sentence of the description. </>}
+      {!w.late && w.dropped && <><b>Its description is cut from Claude Code's skill list.</b> The list is over budget and this skill is among the least used, so the model sees only its name. </>}
+      {!w.late && !w.dropped && w.capped && <><b>Its description runs past the 1,536-character cap.</b> Claude Code keeps only the start. </>}
+      {w.late && w.dropped && <>Its description is cut from the list right now. </>}
+      <Link to={{ view: "tools", at: "listing" }} className="font-medium underline">Listing budget</Link>
+    </div>
   );
 }
 

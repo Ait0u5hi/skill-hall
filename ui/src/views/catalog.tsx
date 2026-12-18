@@ -4,6 +4,7 @@
 import { FolderTree, Terminal } from "lucide-react";
 import { DataTable, type Column } from "@/components/workbench/data-table";
 import { StatCard } from "@/components/workbench/stat-card";
+import { UsageMeter } from "@/components/workbench/usage-meter";
 import { cn } from "@/lib/utils";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/page";
@@ -15,15 +16,19 @@ const DEPTH_WORDS: Record<string, string> = { children: "in its own folders", gr
 function ToolCard({ tool }: { tool: Any }) {
   const ctx = useApp();
   const dups = ctx.idx.catalog.findings.filter((f: Any) => f.kind === "DUPLICATE" && f.agent_tool === tool.id);
+  const listing = tool.id === "claude-code" ? M.listingOf(ctx.bundle.measures) : null;
+  const cut = listing && !listing.summary.fits ? listing.summary.dropped : 0;
   return (
     <Card id={`tool-${tool.id}`} title={<span className="flex items-center gap-2"><Terminal className="size-4 text-muted-foreground" aria-hidden />{tool.name}</span>}
       tone={dups.length ? "hurts" : undefined}>
       <div data-tool={tool.id} className="space-y-5">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className={cn("grid gap-3 sm:grid-cols-3", listing && "lg:grid-cols-4")}>
           <StatCard stat={{ label: "Skills listed", value: <span data-count="loads">{tool.loads}</span> }} />
           <StatCard stat={{ label: "Listing text", value: <span className="text-3xl">~{tool.listing_tokens_estimate}</span>, detail: "tokens for names and descriptions" }} />
           <StatCard stat={{ label: "Duplicates", value: <span data-count="tool-duplicates" className={cn(dups.length && "text-hurts")}>{dups.length}</span> }} />
+          {listing && <StatCard stat={{ label: "Descriptions cut", value: <span data-count="listing-cut" className={cn(cut && "text-hurts")}>{cut ? `~${cut}` : 0}</span>, detail: cut ? `of ${listing.summary.listed}, least used first` : "every description fits" }} />}
         </div>
+        {listing && <ListingBudget listing={listing} />}
         <Facts rows={[["Two skills of one name", tool.duplicate_rule]]} />
         {dups.length > 0 && (
           <ul className="space-y-1.5">
@@ -54,6 +59,70 @@ function ToolCard({ tool }: { tool: Any }) {
         </details>
       </div>
     </Card>
+  );
+}
+
+// Claude Code's skill listing against its budget (`skill-hall listing`): the bar, what is cut, the sources the listed
+// skills come from with how to turn each off, and the skills that say when to use them late. An estimate.
+function ListingBudget({ listing }: { listing: Any }) {
+  const ctx = useApp();
+  const s = listing.summary;
+  const rows = M.sourceRows(listing);
+  const late = M.lateTriggers(listing);
+  const usage = listing.usage || {};
+  const fmt = (n: number) => n.toLocaleString("en-US");
+ return (
+    <section id="listing" tabIndex={-1} aria-labelledby="listing-head" data-listing={s.fits ? "fits" : "over"} className="space-y-5 focus:outline-none">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="listing-head" className="font-display text-base font-bold">Listing budget</h3>
+          <Chip className={s.fits ? "bg-helps-bg text-helps" : "bg-hurts-bg text-hurts"}>{s.fits ? "fits" : `over by ${fmt(s.over_by)}`}</Chip>
+        </div>
+        <UsageMeter used={s.chars_wanted} limit={s.budget_chars} unit="characters" label="Skill list (names and descriptions)" warnAt={0.9} format={fmt}
+          detail={`budget ${M.budgetText(listing.budget)}`} />
+        <p className="text-sm" data-listing-cut={s.dropped}>{s.fits
+          ? `Every description is listed: about ${fmt(s.chars_wanted)} of ${fmt(s.budget_chars)} characters.`
+          : <>About <b>{s.dropped} of {s.listed}</b> skill descriptions would be cut, starting with the ones used least. Names always stay; the model just stops seeing when to use those skills.</>}</p>
+        <Note className="border-l-2 pl-3 text-xs">An estimate from the SKILL.md files on this machine. Only skills stored on this machine are counted: skills your claude.ai account adds without a copy here, built-in, project and MCP skills are not, so the real list can be longer. A larger context window raises the budget: <code className="sh-code">skill-hall listing --context-tokens 1000000</code>.</Note>
+      </div>
+      {rows.length > 0 && (
+        <div className="space-y-2" data-by-source={rows.length}>
+          <h3 className="font-display text-base font-bold">By source <span className="text-sm font-normal text-muted-foreground">last {M.countOf(usage.days || 30, "day")}</span></h3>
+          <ul className="divide-y rounded-xl border" aria-label="Listed skills by source">
+            {rows.map((r: Any) => (
+              <li key={r.id} data-source-row={r.kind} className="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)] sm:gap-4">
+                <div className="text-sm font-medium">{r.label}</div>
+                <div className="min-w-0 space-y-1">
+                  <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
+                    <span><span className="text-muted-foreground">Listed</span> {r.listed}</span>
+                    <span><span className="text-muted-foreground">Used</span> {usage.first_event ? r.used : "-"}</span>
+                    <span><span className="text-muted-foreground">Never used</span> {r.neverUsed === null ? "-" : r.neverUsed}</span>
+                    <span><span className="text-muted-foreground">Characters</span> {fmt(r.chars)}</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">{r.fix}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Note className="text-xs">{!usage.first_event
+            ? <>No Claude Code run recorded yet, so cuts are guessed in name order: <code className="sh-code">skill-hall usage install claude-code</code></>
+            : usage.complete ? "Only runs on this machine are seen."
+            : `Never used shows - until usage has been recorded for the whole ${M.countOf(usage.days, "day")} (${usage.days_recorded} of ${usage.days} so far). Only runs on this machine are seen.`}</Note>
+        </div>
+      )}
+      {late.length > 0 && (
+        <div className="space-y-2" data-late={late.length}>
+          <h3 className="font-display text-base font-bold">Say when to use them sooner <Chip className="bg-[var(--wb-s-amber-bg)] text-[var(--wb-s-amber)]">{M.countOf(late.length, "skill")}</Chip></h3>
+          <Note>Their "use when" words start past character 250, so a cut description loses them first.</Note>
+          <ul className="space-y-1 text-sm">
+            {late.map((x: Any) => {
+              const name = String(x.listed_as).split(":").pop() as string;
+              return <li key={x.listed_as}>{ctx.idx.skills.has(name) ? <Link to={{ view: "skill", name }}>{x.listed_as}</Link> : x.listed_as} <span className="text-muted-foreground">starts at character {fmt(x.trigger_at)}</span></li>;
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 

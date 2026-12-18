@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- The web view shows the new skill data: Needs attention lists Claude Code's skill list when it is over budget
+  ("about N of M descriptions get cut") and links to it; Agent tools, Claude Code has a Descriptions cut figure and a
+  Listing budget section (the budget meter and its caveat, skills by source with how to turn each off, and the skills
+  that say when to use them late); a skill's page warns when its description is cut or says when to use it late, and
+  its Triggers card shows the latest `skill-hall triggers` result with both 95% ranges, or how to run one.
 - `skill-hall triggers PROMPTS` runs the agent through caliper, isolated as `skill-hall eval` is, on everyday prompts
   that never name a skill (`should_trigger`) and a few that should not use it (`should_not_trigger`), K times each, and
   records only whether it loaded the skill: the trigger and false-trigger rates with 95% intervals and the prompts it
