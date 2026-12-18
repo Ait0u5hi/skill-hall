@@ -57,7 +57,8 @@ function StepBody({ id, hub }: { id: string; hub: boolean }) {
   if (id === "skills") return (
     <>
       <p>Paste a GitHub link, upload a SKILL.md or a .zip of a skill folder, or add a folder you keep skills in (a git
-        library you cloned) as a source. Skill Hall reads skills where they live; it never moves them.</p>
+        library you cloned) as a source. Skill Hall reads skills where they live; it never moves them. With no source
+        yet, the first skill you add goes into a new ~/skills folder, which becomes your first source.</p>
       <div className="flex flex-wrap gap-2"><AddSkill /><AddSource variant="outline" label="Add a source folder" /></div>
       <p className="text-xs text-muted-foreground">Ticks when the scan finds a skill.</p>
     </>

@@ -24792,7 +24792,7 @@ function gL() {
 }
 function _L({ id: e, hub: t }) {
 	return e === "skills" ? C.jsxs(C.Fragment, { children: [
-		C.jsx("p", { children: "Paste a GitHub link, upload a SKILL.md or a .zip of a skill folder, or add a folder you keep skills in (a git library you cloned) as a source. Skill Hall reads skills where they live; it never moves them." }),
+		C.jsx("p", { children: "Paste a GitHub link, upload a SKILL.md or a .zip of a skill folder, or add a folder you keep skills in (a git library you cloned) as a source. Skill Hall reads skills where they live; it never moves them. With no source yet, the first skill you add goes into a new ~/skills folder, which becomes your first source." }),
 		C.jsxs("div", {
 			className: "flex flex-wrap gap-2",
 			children: [C.jsx(aL, {}), C.jsx(dL, {

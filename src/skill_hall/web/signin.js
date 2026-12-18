@@ -6,6 +6,12 @@
 
 const code = (/^#setup=([0-9a-f]{32})$/.exec(window.location.hash) || ["", ""])[1];
 
+// The setup link pasted into a tab that already shows this page changes only the hash, which loads nothing: read
+// the page again so the link is seen.
+window.addEventListener("hashchange", () => {
+  if (/^#setup=/.test(window.location.hash)) window.location.reload();
+});
+
 // The server's reason as a sentence a person reads: a wrong password in the page's own words, anything else with a
 // capital and a full stop.
 function sentence(to, status, said) {
