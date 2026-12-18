@@ -360,7 +360,7 @@ class SettingsSection(unittest.TestCase):
         settings = json.loads(data)["settings"]
         self.assertEqual(settings["path"], "~/.config/skill-hall/config.yaml")
         self.assertTrue(settings["found"])
-        self.assertEqual(settings["sources"], [{"path": "~/src", "layout": "flat"}, {"path": "~/lib", "layout": "tiers"}])
+        self.assertEqual(settings["sources"], [{"path": "~/src", "layout": "flat", "from": None}, {"path": "~/lib", "layout": "tiers", "from": None}])
         self.assertEqual(settings["ignore"], ["*.log"])
         self.assertEqual(settings["known_forks"], [{"path": "~/forks/alpha", "reason": "kept apart on purpose"}])
         self.assertEqual(settings["agents"]["codex"], {"enabled": False, "folders": None, "listed": True})
