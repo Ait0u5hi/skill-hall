@@ -25,6 +25,7 @@ from .judge_check import all_checks, matching_check
 from .lint import lint_cells
 from .skillscan import scan_cells
 from .output import _cell
+from .triggers import KIND as TRIGGERS_KIND, trigger_cell
 from .snags import SNAG_SCHEMA, read_snags, snags_dir, ui_snags
 from .vendor import read_vendor, vendor_cells
 from .usage import COST_SCHEMA, END_SCHEMA, OUTCOMES, SCHEMA, TOOLS, cost_dir, iso, read_events, usage_dir, within
@@ -182,7 +183,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
                     now: datetime | None = None, evals: dict[str, dict | None] | None = None,
                     ends: Iterable[dict] = (), lint: dict[str, dict] | None = None,
                     scan: dict[str, dict] | None = None, snags: Iterable[dict] = (),
-                    vendor: Iterable[dict] = ()) -> dict:
+                    vendor: Iterable[dict] = (), triggers: dict[str, dict | None] | None = None) -> dict:
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     since = now - timedelta(days=days)
     known = {s["name"] for s in catalog["skills"]}
@@ -276,6 +277,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
             "scan": (scan or {}).get(row["name"]),
             **{k: None for k in NOT_MEASURED},
             "with_without": (evals or {}).get(row["name"]),
+            "triggers": (triggers or {}).get(row["name"]),
             "vendor": vendor_rows.get(row["name"]) or None,
         })
     out_rows.sort(key=lambda r: (-r["runs"], -((r["cost"] or {}).get("cost_usd") or 0), r["name"]))
@@ -304,7 +306,13 @@ def scorecard_from_state(catalog: dict, state: Path, days: int, now: datetime | 
                            days, now, records_for((s["name"] for s in catalog["skills"]), state),
                            read_events(usage_dir(state), END_SCHEMA), lint_cells(catalog, state),
                            scan_cells(catalog, state), read_events(snags_dir(state), SNAG_SCHEMA),
-                           read_vendor(state))
+                           read_vendor(state), _trigger_cells(catalog, state))
+
+
+def _trigger_cells(catalog: dict, state: Path) -> dict[str, dict | None]:
+    """Each catalogued skill's latest `skill-hall triggers` result (eval records of kind "triggers")."""
+    latest = latest_records(state, kind=TRIGGERS_KIND)
+    return {s["name"]: trigger_cell(latest.get(s["name"])) for s in catalog["skills"]}
 
 
 UI_MEASURES_SCHEMA = "skill-hall/ui-measures@0"
@@ -325,6 +333,7 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
             "projects": row["projects"], "weeks_used": row["weeks_used"], "last_used": row["last_used"],
             "cost_usd": cost.get("cost_usd"), "cost_per_run_usd": cost.get("cost_per_run_usd"),
             "with_without": row["with_without"], "new_version": version_cell(versions.get(row["name"])),
+            "triggers": row["triggers"],
             "lint": row["lint"],
             "files_read": (row.get("ends") or {}).get("files_read"),
             "scan": row["scan"],

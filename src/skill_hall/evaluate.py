@@ -637,6 +637,8 @@ class ArmRun:
     tasks: dict[str, list[Answer]]  # task name -> its attempts' answers, in attempt order
     prompts: dict[str, str]
     summary: dict = field(default_factory=dict)
+    # task name -> each attempt's loaded skills, or None where loading could not be seen (skill-hall triggers)
+    activated: dict[str, list[list[str] | None]] = field(default_factory=dict)
 
 
 def _count(value: object) -> int:
@@ -659,6 +661,7 @@ def read_run(path: Path, skill: str, secrets: Iterable[str] = ()) -> ArmRun:
     tokens_seen = False
     wall = 0.0
     activation_seen = activated = 0
+    seen_per_task: dict[str, list[list[str] | None]] = {}
     for task in data["task_results"]:
         name = task.get("task_name")
         if not isinstance(name, str):
@@ -694,6 +697,9 @@ def read_run(path: Path, skill: str, secrets: Iterable[str] = ()) -> ArmRun:
             if isinstance(a.get("activated"), list) and outcome not in ("infra_error", "timeout"):
                 activation_seen += 1
                 activated += skill in a["activated"]
+                seen_per_task.setdefault(name, []).append([x for x in a["activated"] if isinstance(x, str)])
+            else:
+                seen_per_task.setdefault(name, []).append(None)
         tasks[name] = answers
     summary = {
         "attempts": attempts,
@@ -709,7 +715,7 @@ def read_run(path: Path, skill: str, secrets: Iterable[str] = ()) -> ArmRun:
         "no_answer": no_answer,  # timeouts, cheats and empty answers: each loses its pair
         "spec_leaks": leaks,  # attempts whose transcript or answer holds an expected outcome from the spec, verbatim
     }
-    return ArmRun(meta=data["run"], tasks=tasks, prompts=prompts, summary=summary)
+    return ArmRun(meta=data["run"], tasks=tasks, prompts=prompts, summary=summary, activated=seen_per_task)
 
 
 def check_isolation(runs: dict[str, ArmRun], skill: str) -> None:

@@ -10,7 +10,7 @@ import sys
 
 from ..usage import run_hook
 from ._common import home_dir
-from .evals import cmd_eval, cmd_harvest, cmd_improve, cmd_judge_check, cmd_snag
+from .evals import cmd_eval, cmd_harvest, cmd_improve, cmd_judge_check, cmd_snag, cmd_triggers
 from .library import cmd_check, cmd_init, cmd_publish
 from .parser import build_parser
 from .settings import cmd_config, cmd_skill, cmd_source
@@ -21,7 +21,7 @@ from .usage import cmd_listing, cmd_scorecard, cmd_usage
 
 # Each command's handler, by the name argparse gives it.
 COMMANDS = {"catalog": cmd_catalog, "ui": cmd_ui, "config": cmd_config, "site": cmd_site, "usage": cmd_usage,
-            "scorecard": cmd_scorecard, "listing": cmd_listing, "lint": cmd_lint, "scan": cmd_scan, "eval": cmd_eval,
+            "scorecard": cmd_scorecard, "listing": cmd_listing, "lint": cmd_lint, "scan": cmd_scan, "eval": cmd_eval, "triggers": cmd_triggers,
             "judge-check": cmd_judge_check, "init": cmd_init, "check": cmd_check, "publish": cmd_publish,
             "improve": cmd_improve, "hub": cmd_hub, "serve": cmd_serve, "harvest": cmd_harvest, "snag": cmd_snag,
             "source": cmd_source, "skill": cmd_skill, "link": cmd_link}
