@@ -10,7 +10,7 @@ import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { listMachines, type Machine, revokeMachine } from "../api";
 import { AddSource } from "../app/add-source";
-import { Page } from "../app/frame";
+import { Page } from "../app/page";
 import { type Any, Card, Chip, CopyBlock, Facts, hashHref, M, Note, useApp } from "../app/core";
 
 const TOOL_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", zed: "Zed", opencode: "OpenCode", antigravity: "Antigravity", copilot: "GitHub Copilot" };

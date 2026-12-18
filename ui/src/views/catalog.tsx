@@ -6,7 +6,7 @@ import { DataTable, type Column } from "@/components/workbench/data-table";
 import { StatCard } from "@/components/workbench/stat-card";
 import { cn } from "@/lib/utils";
 import { AddSource } from "../app/add-source";
-import { Page, ToolPicker } from "../app/frame";
+import { Page, ToolPicker } from "../app/page";
 import { type Any, Blank, Card, Chip, CopyBlock, Facts, Finding, Link, M, Note, useApp } from "../app/core";
 import { ROLE_WORDS } from "../app/words";
 

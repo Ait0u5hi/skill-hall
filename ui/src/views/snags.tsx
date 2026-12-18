@@ -5,7 +5,7 @@
 import { MessageSquareWarning } from "lucide-react";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { Picker } from "@/components/workbench/picker";
-import { Page } from "../app/frame";
+import { Page } from "../app/page";
 import { type Any, Card, Chip, CopyBlock, Link, M, NO_MEASURES, Note, When, useApp } from "../app/core";
 
 const FIELDS: Array<[string, string]> = [["tried", "Tried"], ["expected", "Expected"], ["got", "Got"], ["fix", "Suggested fix"]];
