@@ -40,6 +40,18 @@ CHARS_PER_TOKEN = 4  # the same ratio as catalog.tokens(): bytes divided by 4
 ENTRY_OVERHEAD = 4  # assumed: the punctuation around one entry ("- ", ": ", the line break)
 TRIGGER_LATE = 250  # a "when to use" phrase that starts later than this many characters is flagged
 OVERRIDES = ("on", "name-only", "user-invocable-only", "off")
+# What turns off a skill nobody uses, by where it comes from (the skills page, "Override skill visibility" and "Remove a
+# skill"; read 2026-12-18). MCP-served skills are not files here, so no row has that kind; the fix is listed for the docs
+# and the web view.
+FIXES = {
+    "user": "Set skillOverrides to \"name-only\" or \"off\" for the ones you never use, in ~/.claude/settings.json or "
+            "the /skills menu.",
+    "synced": "These are copies of the signed-in claude.ai account's skills: turn the unused ones off in that account. "
+              "Whether skillOverrides reaches them has not been checked.",
+    "plugin": "Disable the plugin in /plugin (enabledPlugins): one plugin skill cannot be turned off alone, so weigh the "
+              "skills you use against those you do not.",
+    "mcp": "Turn the MCP server off in /mcp; that removes its tools as well as its skills.",
+}
 ESTIMATE_NOTE = ("Estimates: sizes are counted from the SKILL.md files on this machine; the budget assumes 4 characters a "
                  "token and 4 characters of punctuation per entry; \"invoked least\" is the fewest runs the usage hooks "
                  "recorded. Claude Code's own count can differ.")
@@ -231,6 +243,10 @@ def build_listing(catalog: dict, settings: Mapping, env: Mapping[str, str], uses
         "fits": before <= plan["chars"],
         "names_alone_over": sum(x["chars_name"] for x in counted) > plan["chars"],
     }
+    usage = {"days": days, "since": iso(since), "first_event": first, "days_recorded": days_recorded,
+             "runs": sum(x["runs"] for x in entries), "complete": days_recorded is not None and days_recorded >= days,
+             "seen": "Runs recorded by the usage hooks on this machine only: runs on other machines or in claude.ai "
+                     "are not seen (`skill-hall usage pull` totals are in the scorecard)."}
     return {
         "schema": LISTING_SCHEMA,
         "tool": {"name": "skill-hall", "version": __version__},
@@ -239,21 +255,46 @@ def build_listing(catalog: dict, settings: Mapping, env: Mapping[str, str], uses
         "docs": DOCS,
         "estimates": ESTIMATE_NOTE,
         "budget": plan, "description_cap": cap,
-        "usage": {"days": days, "since": iso(since), "first_event": first, "days_recorded": days_recorded,
-                  "runs": sum(x["runs"] for x in entries)},
+        "usage": usage,
         "not_counted": ["Skills a signed-in claude.ai account supplies to a session (except synced copies on disk).",
                         "Skills built into Claude Code, project skills and MCP-served skills."],
         "notes": list(notes or []),
         "summary": summary,
+        "by_source": by_source(entries, usage),
         "skills": sorted(entries, key=lambda x: (-x["runs"], x["listed_as"])),
     }
+
+
+def by_source(entries: list[dict], usage: dict) -> list[dict]:
+    """One row per place skills come from (your own folder, the synced claude.ai copies, each plugin): skills listed,
+    skills run in the window, the characters they take, and what turns the unused ones off. "Never used" is given only
+    when the usage hooks have recorded for the whole window; before that it is null, never zero."""
+    complete = usage["days_recorded"] is not None and usage["days_recorded"] >= usage["days"]
+    groups: dict[tuple, list[dict]] = {}
+    for x in entries:
+        groups.setdefault((x["source"], x["plugin"]), []).append(x)
+    rows = []
+    for (kind, plugin), members in groups.items():
+        listed = [x for x in members if x["state"] != "hidden"]
+        used = [x for x in listed if x["runs"]]
+        unused = [x for x in listed if not x["runs"]]
+        rows.append({
+            "source": plugin.split("@", 1)[0] if kind == "plugin" and plugin else kind, "kind": kind,
+            "plugin": plugin, "skills": len(members), "listed": len(listed), "used": len(used),
+            "never_used": len(unused) if complete else None,
+            "never_used_names": sorted(x["listed_as"] for x in unused) if complete else None,
+            "chars": sum(x["chars_full"] for x in listed), "chars_unused": sum(x["chars_full"] for x in unused),
+            "dropped": sum(1 for x in members if x["state"] == "dropped"),
+            "fix": FIXES[kind],
+        })
+    return sorted(rows, key=lambda r: (-r["chars_unused"], r["source"]))
 
 
 def listing_summary(listing: dict) -> dict:
     """What the web view gets: the summary, the budget and the skills that lose something, without descriptions."""
     keep = ("listed_as", "source", "plugin", "state", "why", "runs", "chars_full", "trigger_at", "warnings")
     return {"schema": listing["schema"], "estimates": listing["estimates"], "budget": listing["budget"],
-            "summary": listing["summary"],
+            "summary": listing["summary"], "usage": listing["usage"], "by_source": listing["by_source"],
             "skills": [{k: x[k] for k in keep} for x in listing["skills"]
                        if x["state"] == "dropped" or x["warnings"]]}
 
@@ -285,6 +326,19 @@ def terminal_lines(listing: dict, limit: int = 15) -> list[str]:
             lines.append(f"    {x['listed_as']}: starts at {x['trigger_at']:,}")
     if s["capped"]:
         lines.append(f"  {s['capped']} skills run past the {listing['description_cap']:,}-character cap")
+    rows = listing["by_source"]
+    if rows:
+        width = max(len(r["source"]) for r in rows + [{"source": "source"}])
+        lines.append(f"  by source (last {listing['usage']['days']} days):")
+        lines.append(f"    {'source'.ljust(width)}  {'listed':>6}  {'used':>4}  {'never':>5}  {'chars':>7}")
+        for r in rows:
+            never = "-" if r["never_used"] is None else str(r["never_used"])
+            lines.append(f"    {r['source'].ljust(width)}  {r['listed']:>6}  {r['used']:>4}  {never:>5}  {r['chars']:>7,}")
+        if not listing["usage"]["complete"]:
+            lines.append("    never: - until the usage hooks have recorded for the whole window")
+        lines.append("    " + listing["usage"]["seen"])
+        for kind in dict.fromkeys(r["kind"] for r in rows if r["never_used"] or r["never_used"] is None):
+            lines.append(f"    fix ({kind}): {FIXES[kind]}")
     u = listing["usage"]
     if u["first_event"] is None:
         lines.append("  no Claude Code run recorded: \"invoked least\" falls back to name order "
