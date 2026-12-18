@@ -12,9 +12,9 @@ nothing is checked for a while (429). HTTPS and single sign-on are left to whate
 
 Every request is checked in this order: the method is GET or HEAD, or POST to one of the three sign-in endpoints or
 the write actions, /api/rescan, /api/evals, /api/machines/revoke, /api/improve/apply,
-/api/sources/check and /api/sources/add (else 405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
+/api/sources/check, /api/sources/add, /api/skills/check and /api/skills/add (else 405); the sign-in above; the path names a file in the bundle's manifest, compared as a whole string after
 percent-decoding (else 404, so /../, %2e%2e and absolute paths never reach the disk). A listed file that cannot be read
-gets 404 too, with the same headers. POST bodies are JSON, at most BODY_LIMIT bytes, from the page's own origin (agent-workroom's check: the JSON content
+gets 404 too, with the same headers. POST bodies are JSON, at most BODY_LIMIT bytes (UPLOAD_LIMIT for /api/skills/check, which takes a file), from the page's own origin (agent-workroom's check: the JSON content
 type, which a form on another site cannot send without asking first, an Origin of this address and a Sec-Fetch-Site of
 same-origin when the browser sends them, and the SameSite=Strict cookie). The write actions are taken only from a
 request that may read the page: this user's own, or signed in; GET /api/jobs and /api/jobs/<id> follow them.
@@ -63,7 +63,9 @@ FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-rea
 SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup")
 JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
 ACT_PATHS = ("/api/machines/revoke", "/api/improve/apply",  # the quick changes it can ask for, done at once
-             "/api/sources/check", "/api/sources/add")
+             "/api/sources/check", "/api/sources/add", "/api/skills/check", "/api/skills/add")
+UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger body
+UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
 WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
 POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + (EVENTS_PATH,)
@@ -517,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
         """Start a rescan or an eval, or make one of the quick changes (revoke a hub machine, apply an accepted
         proposal), for a request that is this user's own or signed in. A published view (--as-published) has no
         jobs, so it changes nothing (503)."""
-        given = self._admit()
+        given = self._admit(UPLOAD_LIMIT if path in UPLOAD_PATHS else BODY_LIMIT)
         jobs = self.server.jobs
         if jobs is None:
             raise Refused(503, "this server runs no jobs")

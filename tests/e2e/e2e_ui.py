@@ -564,6 +564,8 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
             r.check(said in (problem.text_content() or ""), f"{label}: Add a source's check says what is wrong", problem.text_content() or "")
         p.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
+        add_skill(r, w, p, base, label)
+        w.go(base + "#/settings")
         change = p.locator("main details", has=p.locator("summary", has_text="Remove source 1")).first
         change.locator("summary").click()
         shown = change.locator("pre").first.text_content() or ""
@@ -587,6 +589,38 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
                 str(w.errors + w.violations()))
     finally:
         w.close()
+
+
+def add_skill(r: Report, w, p, base: str, label: str) -> None:
+    """Add a skill's dialog on Skills: an archive of two skills is refused in words; a SKILL.md is checked and offers
+    the skills folders. Nothing is added, so the fixture home stays as it is for the stages after."""
+    import io
+    import zipfile
+    two = io.BytesIO()
+    with zipfile.ZipFile(two, "w") as z:
+        for n in ("one-e2e", "two-e2e"):
+            z.writestr(f"{n}/SKILL.md", f"---\nname: {n}\ndescription: d\n---\nbody\n")
+    w.go(base + "#/skills")
+    p.locator('main [data-action="add-skill"]').first.click()
+    dialog = p.get_by_role("dialog")
+    dialog.wait_for(state="visible")
+    upload = dialog.locator("input[type=file]")
+    upload.set_input_files({"name": "two.zip", "mimeType": "application/zip", "buffer": two.getvalue()})
+    dialog.get_by_role("button", name="Check").click()
+    problem = dialog.locator('[data-check="problem"]')
+    problem.wait_for(state="visible")
+    r.check("2 skills" in (problem.text_content() or ""), f"{label}: Add a skill refuses an archive of two skills in words",
+            problem.text_content() or "")
+    upload.set_input_files({"name": "SKILL.md", "mimeType": "text/markdown",
+                            "buffer": b"---\nname: new-e2e\ndescription: A skill added in the browser test.\n---\nbody\n"})
+    dialog.get_by_role("button", name="Check").click()
+    ok = dialog.locator('[data-check="ok"]')
+    ok.wait_for(state="visible")
+    text = ok.text_content() or ""
+    r.check("new-e2e" in text and "A skill added in the browser test." in text and "Add to" in text,
+            f"{label}: Add a skill's check shows the skill and where it can go", text[:200])
+    p.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
 
 
 def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> None:

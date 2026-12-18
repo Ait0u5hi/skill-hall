@@ -6,6 +6,7 @@ import { Breakdown, type BreakdownPart } from "@/components/workbench/breakdown"
 import { StatGrid, type Stat } from "@/components/workbench/stat-card";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { cn } from "@/lib/utils";
+import { AddSkill } from "../app/add-skill";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/page";
 import { Attention } from "./attention";
@@ -249,7 +250,7 @@ export function Overview() {
       : { label: "Copies", value: c.copies, detail: "in every folder read" },
   ];
   return (
-    <Page title="Overview" crumbs={["skill-hall", ctx.tool ? M.toolName(ctx.idx, ctx.tool) : "all agent tools"]} actions={<ToolPicker />}
+    <Page title="Overview" crumbs={["skill-hall", ctx.tool ? M.toolName(ctx.idx, ctx.tool) : "all agent tools"]} actions={<><AddSkill variant="outline" /><ToolPicker /></>}
       lede={ctx.tool ? `What ${M.toolName(ctx.idx, ctx.tool)} loads, read from the folders it uses on this machine.`
         : "Every skill copy in the configured sources and in the folders each agent tool reads, and whether each one helps."}>
       {hurting.length > 0 ? <Harm hurting={hurting} /> : v && tested > 0 ? (

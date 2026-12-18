@@ -9,6 +9,7 @@ import { Picker } from "@/components/workbench/picker";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/page";
+import { AddSkill } from "../app/add-skill";
 import { AddSource } from "../app/add-source";
 import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
 
@@ -77,7 +78,7 @@ export function SkillsView() {
   const tiers = M.tiersOf(base);
   const none = ctx.idx.skills.size === 0; // nothing catalogued at all: no filter or agent tool can help
   return (
-    <Page title="Skills" crumbs={["skill-hall", "skills"]} actions={<ToolPicker />}
+    <Page title="Skills" crumbs={["skill-hall", "skills"]} actions={<><AddSkill variant="outline" /><ToolPicker /></>}
       lede={ctx.tool ? `Skills ${M.toolName(ctx.idx, ctx.tool)} loads, the ones that hurt first.`
         : "Every skill on this machine, the ones that hurt first. Pick an agent tool to see only what it loads."}>
       {m && !none && !Object.values(m.skills || {}).some((r: Any) => r && (r.runs > 0 || r.with_without)) && (

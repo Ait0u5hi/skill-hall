@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- Add a skill from the page or the command line: `skill-hall skill check|add FROM` and the **Add a skill** button on
+  Overview and Skills take a github.com link (a repository, a folder or a SKILL.md, read at one commit), an uploaded
+  SKILL.md, or a .zip of one skill folder with its subfolders. Check stages a copy and shows the skill's name, files,
+  origin, license, what the reference validator says and the skills folders it can go to; Add copies exactly that copy
+  into `<folder>/<name>/`, never over a folder that is there, and rescans. Archives that are absolute, climb out with
+  `..`, hold a link or hold several skills are refused (docs/catalog.md, Adding a skill).
 - `skill-hall serve` counts one key's loads of a skill at most once every 5 seconds, and at most 120 an hour per key,
   so a key holder cannot pad a skill's use by reading it over and over; the skill is still served, and the server
   names a key that passes the hourly cap.
