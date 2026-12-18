@@ -1,0 +1,25 @@
+# Lint, dead-code and duplicate-code checks that report only findings the
+# committed .quality-baseline.json does not hold. Report-only for now: a
+# finding is printed and the job passes. Set `enforce: true` once its reports
+# show no false positives here. To lock in a cleanup, run the script's
+# `update` (it only shrinks the baseline) and commit the file.
+name: Quality Ratchet
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: quality-ratchet-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  quality-ratchet:
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-quality-ratchet.yml@341b77d5e4b9f3355b1421809fd895dfe48e55d3
+    with:
+      paths: "src tests"
