@@ -7,7 +7,7 @@ import { Wand2 } from "lucide-react";
 import { useConfirm } from "@/components/workbench/confirm";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { logAction } from "@/components/workbench/log";
-import { applyProposal, finished, getJob } from "../api";
+import { applyProposal, waitForJob } from "../api";
 import { Page } from "../app/frame";
 import { type Any, Card, Chip, CopyBlock, Link, M, Note, Verdict, When, useApp } from "../app/core";
 import { EvalTabs, NewEvalButton } from "./evals";
@@ -29,14 +29,6 @@ function proposeCommand(p: Any) {
   return words.map((w, i) => (i < 3 || w.startsWith("'") || w === w.toUpperCase() ? w : M.shellWord(w))).join(" ");
 }
 
-async function waitFor(job: Any) {
-  for (let i = 0; job && Number.isInteger(job.id) && i < 240; i += 1) {
-    const now = await getJob(job.id).catch(() => null);
-    if (!now || finished(now)) break;
-    await new Promise((done) => { setTimeout(() => done(null), 500); });
-  }
-}
-
 function Proposal({ imp, p }: { imp: Any; p: Any }) {
   const ctx = useApp();
   const [word, kind, sub] = STATUS[p.status] || STATUS["not-evaluated"];
@@ -56,7 +48,7 @@ function Proposal({ imp, p }: { imp: Any; p: Any }) {
       const r = await applyProposal(p.id);
       logAction("improve.applied", { proposal: p.id });
       setSaid(`Applied to ${r.folder}${r.note ? ` (${r.note})` : ""}; reading the skills again...`);
-      await waitFor(r.job);
+      await waitForJob(r.job);
       window.location.reload();
     } catch (e) {
       setSaid((e as Error).message);

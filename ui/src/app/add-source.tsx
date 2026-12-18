@@ -9,7 +9,7 @@ import { FolderPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AddFolder, type FolderCheck } from "@/components/workbench/add-folder";
 import { logAction } from "@/components/workbench/log";
-import { addSource, checkSource, finished, getJob, Refused, type Job, type SourceCheck } from "../api";
+import { addSource, checkSource, Refused, type SourceCheck, waitForJob } from "../api";
 import { M } from "./core";
 
 const LAYOUTS = [
@@ -31,14 +31,6 @@ function shown(c: SourceCheck): FolderCheck {
     : c.overlaps.length ? `It overlaps the source ${c.overlaps.join(", ")}: copies in both are read twice.`
       : c.partial ? "A large folder: the count covers part of it." : undefined;
   return { ok: true, path: c.path, facts, sample: c.sample, warning, options: LAYOUTS, suggested: c.layout };
-}
-
-async function waitFor(job: Job | null) {
-  for (let i = 0; job && Number.isInteger(job.id) && i < 240; i += 1) {
-    const now = await getJob(job.id).catch(() => null);
-    if (!now || finished(now)) break;
-    await new Promise((done) => { setTimeout(() => done(null), 500); });
-  }
 }
 
 /** The Add a source button and its dialog. */
@@ -69,7 +61,7 @@ export function AddSource({ variant = "default", label = "Add a source" }: { var
             throw plain(e);
           }
           logAction("source.added", { path: r.added.path });
-          await waitFor(r.job);
+          await waitForJob(r.job);
           window.location.reload();
         }}
         footnote={<>Or from a terminal: <code className="font-mono">{ADD_SOURCE_COMMAND}</code></>} />

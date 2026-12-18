@@ -10,7 +10,7 @@ import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
 import { AddSource } from "../app/add-source";
-import { type Any, Chip, Finding, Link, M, Segments, Verdict, tokensText, useApp } from "../app/core";
+import { type Any, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
 
 type Row = {
   id: string; name: string; description: string; verdict: string; rank: number; runs: number; bodySize: number;
@@ -23,8 +23,7 @@ const RANK: Record<string, number> = { hurts: 0, noverdict: 1, none: 2, helps: 3
 export function SkillsView() {
   const ctx = useApp();
   const m = ctx.bundle.measures;
-  // Runs are "-", never 0, when no usage event was read at all (as on a skill's page): nothing says the skill is unused.
-  const usageRead = !!m && !(m.sources && m.sources.usage_events === 0);
+  const usageRead = usageWasRead(m);
   const query = { ...M.emptyQuery(), ...(ctx.route.query || {}) };
   const [quick, setQuick] = useState("all");
   const base = M.skillRows(ctx.idx, ctx.tool);

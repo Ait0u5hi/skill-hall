@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/frame";
 import { type Any, Card, Chip, CopyBlock, Facts, Finding, Link, M, Note, useApp } from "../app/core";
-import { ROLE_WORDS } from "./skill";
+import { ROLE_WORDS } from "../app/words";
 
 const DEPTH_WORDS: Record<string, string> = { children: "in its own folders", grandchildren: "two levels down", nested: "at any depth" };
 

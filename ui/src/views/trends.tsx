@@ -15,9 +15,10 @@ import { Tracker, type BeatState } from "@/components/workbench/tracker";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
 import {
-  type Any, Card, CopyBlock, Link, LinkSegments, M, NO_MEASURES, Note, Segments, Verdict, When, intervalVerdict, useApp, verdictTone,
+  type Any, Card, CopyBlock, Link, LinkSegments, M, NO_MEASURES, Note, Segments, Verdict, When, intervalFields, intervalVerdict,
+  usageWasRead, useApp, verdictTone,
 } from "../app/core";
-import { versionText } from "./skill";
+import { versionText } from "../app/words";
 
 function ScoreTabs({ current }: { current: string }) {
   return <LinkSegments label="Scorecard views" value={current} options={[["trends", "Trends", { view: "trends" }], ["scorecard", "Scorecard", { view: "scorecard" }]]} />;
@@ -31,7 +32,7 @@ export function ScorecardView() {
   const [filter, setFilter] = useState("all");
   if (!m) return <Page title="Scorecard" crumbs={["skill-hall", "scorecard"]}><ScoreTabs current="scorecard" /><Note>{NO_MEASURES}</Note></Page>;
   const all = [...ctx.idx.skills.values()].map((s: Any) => ({ ...(M.own(m.skills, s.name) || {}), name: s.name }));
-  const usageRead = !(m.sources && m.sources.usage_events === 0); // no usage event read at all: runs are "-", not 0
+  const usageRead = usageWasRead(m);
   const hurting = M.scorecardRows(all, "hurts").length;
   const rows: Array<ScoreRow> = M.scorecardRows(all, filter).map((r: Any, i: number) => ({
     id: r.name, name: r.name, rank: i, runs: r.runs || 0, cost: typeof r.cost_usd === "number" ? r.cost_usd : -1, version: versionText(r.new_version), r,
@@ -129,14 +130,11 @@ function WinRates({ names }: { names: Set<string> }) {
     <Card eyebrow="Latest with/without result: blind win rate and its 95% interval" title={head[0].toUpperCase() + head.slice(1)} id="t-win">
       <div data-chart="win-rate">
         <IntervalList note="Each track runs from 0 to 100%: the bar is the 95% interval, the dot the win rate, the dashed line 50%."
-          rows={rows.map((r) => {
-            const iv = Array.isArray(r.ww.interval) && r.ww.interval.length === 2 ? r.ww.interval : null;
-            return {
-              id: r.name, label: <Link to={{ view: "skill", name: r.name, tab: "evals" }} className="font-medium hover:underline">{r.name}</Link>,
-              value: typeof r.ww.win_rate === "number" ? r.ww.win_rate : null, low: iv ? iv[0] : null, high: iv ? iv[1] : null,
-              verdict: intervalVerdict(r.help.kind), tone: verdictTone(M.verdictKind(r.ww.verdict)), badge: <Verdict kind={r.help.kind} word={r.help.word} />,
-            };
-          })} />
+          rows={rows.map((r) => ({
+            id: r.name, label: <Link to={{ view: "skill", name: r.name, tab: "evals" }} className="font-medium hover:underline">{r.name}</Link>,
+            ...intervalFields(r.ww),
+            verdict: intervalVerdict(r.help.kind), tone: verdictTone(M.verdictKind(r.ww.verdict)), badge: <Verdict kind={r.help.kind} word={r.help.word} />,
+          }))} />
       </div>
     </Card>
   );
