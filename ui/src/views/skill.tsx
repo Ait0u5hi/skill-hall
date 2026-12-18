@@ -3,14 +3,14 @@
 // a copy with the reference.
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, FlaskConical, Wand2 } from "lucide-react";
+import { AlertTriangle, FlaskConical, Wand2 } from "lucide-react";
 import { StatCard } from "@/components/workbench/stat-card";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { useBundleFile } from "../app/files";
 import { Page, ToolPicker } from "../app/frame";
 import {
-  type Any, Card, Chip, CopyBlock, Facts, Finding, Link, LinkSegments, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
+  type Any, BackLink, Card, Chip, CopyBlock, Facts, Finding, Link, LinkSegments, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
 } from "../app/core";
 import { helpsText, versionText } from "../app/words";
 import { LOG_SNAG, SnagItem } from "./snags";
@@ -400,7 +400,7 @@ export function SkillView() {
         </div>
       )}
       lede={<span className="line-clamp-3">{desc}</span>}>
-      <p className="-mt-2"><Link to={{ view: "skills" }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden />All skills</Link></p>
+      <BackLink to={{ view: "skills" }}>All skills</BackLink>
       {(kinds.length > 0 || shared) && (
         <div className="flex flex-wrap gap-2">{kinds.map((k) => <Finding key={k} kind={k} />)}{shared ? <Chip>shared by {shared} agent tools</Chip> : null}</div>
       )}
@@ -455,7 +455,7 @@ export function DiffView() {
   return (
     <Page title={`Differences in ${skill.name}`} crumbs={["skills", skill.name, "diff"]}>
       {ctx.tool && <p data-shown={ctx.tool} className="-mt-2 text-sm text-muted-foreground">{copyLine(ctx, skill, variant)}</p>}
-      <p className="-mt-2"><Link to={{ view: "skill", name: skill.name, tab: "copies" }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden />Back to {skill.name}</Link></p>
+      <BackLink to={{ view: "skill", name: skill.name, tab: "copies" }}>Back to {skill.name}</BackLink>
       {error ? <Note>The differences could not be loaded: {error}</Note> : !d ? <Note><span role="status">Loading the differences...</span></Note> : (
         <>
           <Card>

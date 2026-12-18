@@ -4,14 +4,14 @@
 // reads the new record.
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, Play } from "lucide-react";
+import { AlertTriangle, Play } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { StateBadge } from "@/components/workbench/state-badge";
 import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { finished, getJob, type Job, Refused, startEval } from "../api";
 import { Page } from "../app/frame";
-import { type Any, Card, CopyBlock, Link, M, Note, useApp } from "../app/core";
+import { type Any, BackLink, Card, CopyBlock, M, Note, useApp } from "../app/core";
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -84,7 +84,7 @@ export function SetupView() {
   return (
     <Page title="New evaluation" crumbs={["evals", "new"]}
       lede="Pick the question and the few settings; the command beside it runs the test. A with/without test can also start here, on this machine.">
-      {route.skill && <p className="-mt-2"><Link to={{ view: "skill", name: route.skill }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden />{route.skill}</Link></p>}
+      {route.skill && <BackLink to={{ view: "skill", name: route.skill }}>{route.skill}</BackLink>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card title="Setup" id="setup">
           <form className="grid gap-5" onSubmit={(e) => e.preventDefault()}>

@@ -7,7 +7,7 @@ import { StatCard } from "@/components/workbench/stat-card";
 import { cn } from "@/lib/utils";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/frame";
-import { type Any, Card, Chip, CopyBlock, Facts, Finding, Link, M, Note, useApp } from "../app/core";
+import { type Any, Blank, Card, Chip, CopyBlock, Facts, Finding, Link, M, Note, useApp } from "../app/core";
 import { ROLE_WORDS } from "../app/words";
 
 const DEPTH_WORDS: Record<string, string> = { children: "in its own folders", grandchildren: "two levels down", nested: "at any depth" };
@@ -100,7 +100,7 @@ export function SourcesView() {
       lede={list.length ? "The skills folders named in the configuration, in order of precedence: the first one holds the reference copy." : "The configuration names no source; only the agent tools' folders were read."}>
       <Note>Configuration: <code className="sh-code">{ctx.idx.catalog.config.path}</code>{ctx.idx.catalog.config.found ? "" : " (not found)"}</Note>
       {list.length > 0 ? <DataTable name="sources" title="Sources" rows={rows} columns={columns} filterOn={["path", "layout"]} /> : (
-        <div className="sh-card p-10 text-center"><FolderTree className="mx-auto size-6 text-muted-foreground" aria-hidden /><p className="mt-2 font-display font-bold">No source configured</p><div className="mt-4"><AddSource /></div></div>
+        <Blank icon={FolderTree} title="No source configured"><div className="mt-4"><AddSource /></div></Blank>
       )}
       {s && (
         <Card title="What the file says" id="file-says" actions={<Link to={{ view: "settings", section: "sources" }} className="text-sm font-medium text-primary hover:underline">Settings: Sources</Link>}>
