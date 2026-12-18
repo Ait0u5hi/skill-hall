@@ -10,12 +10,13 @@ import { type Any, Link, M, useApp, useFlash } from "../app/core";
 
 const KINDS: Record<string, IssueKind> = {
   HURTS: { label: "Hurts answers", tone: "danger" },
+  LISTING: { label: "Listing", tone: "danger" },
   PARSE: { label: "Parse error", plural: "Parse errors", tone: "warn" },
   UNREADABLE: { label: "Unreadable", tone: "warn" },
   DUPLICATE: { label: "Duplicate", plural: "Duplicates", tone: "info" },
   FORK: { label: "Fork", plural: "Forks", tone: "note" },
 };
-const WORD: Record<string, string> = { HURTS: "makes answers worse", DUPLICATE: "duplicate", FORK: "fork", PARSE: "front matter unreadable", UNREADABLE: "unreadable" };
+const WORD: Record<string, string> = { LISTING: "listing over budget", HURTS: "makes answers worse", DUPLICATE: "duplicate", FORK: "fork", PARSE: "front matter unreadable", UNREADABLE: "unreadable" };
 
 // The fix as a command to copy: skill-hall only reads, so the page hands it over and the next scan shows it worked.
 function CopyFix({ label, text }: { label: string; text: string }) {
@@ -71,8 +72,19 @@ export function Attention() {
       ),
     };
   });
+  // Claude Code's listing over budget: one row of its own, after what hurts answers and before the catalog's findings.
+  const listing = M.listingIssue(ctx.bundle.measures);
+  if (listing) {
+    const row: Issue = {
+      id: "LISTING-claude-code", kind: "LISTING", title: listing.title, scope: "in Claude Code", why: listing.message,
+      fix: <>Turn off skills you never use (your own with <code className="sh-code">/skills</code>, a plugin's with <code className="sh-code">/plugin</code>), or put each skill's "use when" words first. An estimate from the skills on this machine.</>,
+      actions: <Link to={{ view: "tools", at: "listing" }}>Open the listing</Link>,
+    };
+    const after = issues.findIndex((i) => i.kind !== "HURTS");
+    issues.splice(after < 0 ? issues.length : after, 0, row);
+  }
   return (
-    <div data-count-findings={ranked.length}>
+    <div data-count-findings={ranked.length} data-listing-issue={listing ? listing.dropped : undefined}>
       <IssueList id="attention" title="Needs attention" issues={issues} kinds={KINDS} limit={6}
         empty={<p data-state="all-clear" className="px-5 pb-5 text-sm text-helps">Nothing needs attention.</p>} />
     </div>

@@ -89,7 +89,10 @@ export function parseRoute(hash) {
   if (head === "skill" && rest.length === 3 && rest[0] !== "" && rest[1] === "diff" && /^[0-9a-f]{64}$/.test(rest[2])) {
     return { view: "diff", name: rest[0], variant: `sha256:${rest[2]}` };
   }
-  if (head === "tools" && rest.length === 0) return { view: "tools" };
+  if (head === "tools" && rest.length === 0) {
+    // #/tools?at=listing: Agent tools, scrolled to Claude Code's listing budget (Needs attention links there).
+    return new URLSearchParams(query).get("at") === "listing" ? { view: "tools", at: "listing" } : { view: "tools" };
+  }
   if (head === "sources" && rest.length === 0) return { view: "sources" };
   if (head === "scorecard" && rest.length === 0) return { view: "scorecard" };
   if (head === "trends" && rest.length === 0) {
@@ -150,7 +153,7 @@ export function formatRoute(route) {
       return q ? `#/snags?${q}` : "#/snags";
     }
     case "tools":
-      return "#/tools";
+      return route.at === "listing" ? "#/tools?at=listing" : "#/tools";
     case "sources":
       return "#/sources";
     case "scorecard":
@@ -1504,4 +1507,81 @@ export function originGroups(idx, settings) {
     groups.set(key, g);
   }
   return [...groups.values()].sort((a, b) => order[a.kind] - order[b.kind] || b.skills - a.skills || a.key.localeCompare(b.key));
+}
+
+
+// ---------- Claude Code's skill listing (measures.listing: `skill-hall listing`) and trigger tests ----------
+
+// The listing estimate the page carries, or null (a published page, or an older skill-hall that wrote none).
+export function listingOf(measures) {
+  const l = measures && measures.listing;
+  return l && l.summary && typeof l.summary.budget_chars === "number" ? l : null;
+}
+
+// The Needs attention item: only while the estimate is over budget, and only when some description is cut.
+export function listingIssue(measures) {
+  const l = listingOf(measures);
+  if (!l || l.summary.fits || !l.summary.dropped) return null;
+  const s = l.summary;
+  return {
+    kind: "LISTING", listed: s.listed, dropped: s.dropped, wanted: s.chars_wanted, budget: s.budget_chars,
+    title: `Claude Code's skill list is over its budget: about ${s.dropped} of ${s.listed} descriptions get cut`,
+    message: `The list that tells the model which skills exist is about ${s.chars_wanted.toLocaleString("en-US")} ` +
+      `characters against a budget of ${s.budget_chars.toLocaleString("en-US")}. Claude Code drops the descriptions ` +
+      "of the skills used least; the names stay, but the model no longer sees when to use them.",
+  };
+}
+
+// The budget in words, as the listing says where it came from.
+export function budgetText(budget) {
+  if (!budget) return "";
+  const chars = `${budget.chars.toLocaleString("en-US")} characters`;
+  if (budget.source === "SLASH_COMMAND_TOOL_CHAR_BUDGET") return `${chars} (SLASH_COMMAND_TOOL_CHAR_BUDGET)`;
+  const share = typeof budget.fraction === "number" ? `${Math.round(budget.fraction * 1000) / 10}%` : "1%";
+  return `${chars} (${share} of a ${Number(budget.context_tokens).toLocaleString("en-US")}-token window)`;
+}
+
+const SOURCE_WORDS = { user: "your own skills", synced: "synced from claude.ai", plugin: "plugin", mcp: "MCP server" };
+
+// One row per source for the table: a plugin by its name, the others by what they are; never-used stays null
+// (shown as -) until the usage hooks have recorded for the whole window.
+export function sourceRows(listing) {
+  return ((listing && listing.by_source) || []).map((r) => ({
+    id: `${r.kind}:${r.plugin || r.source}`,
+    label: r.kind === "plugin" ? `${r.source} (plugin)` : SOURCE_WORDS[r.kind] || r.source,
+    kind: r.kind, listed: r.listed, used: r.used,
+    neverUsed: typeof r.never_used === "number" ? r.never_used : null,
+    chars: r.chars, dropped: r.dropped || 0, fix: r.fix,
+  }));
+}
+
+// The skills whose "when to use" words start late, latest first.
+export function lateTriggers(listing) {
+  return ((listing && listing.skills) || []).filter((x) => x.trigger_at !== null && x.trigger_at !== undefined && (x.warnings || []).some((w) => /when to use/.test(w)))
+    .sort((a, b) => b.trigger_at - a.trigger_at || String(a.listed_as).localeCompare(String(b.listed_as)));
+}
+
+// What the listing says about one skill, by its catalog name (a plugin's skill is listed as plugin:name): late
+// trigger, cut description, or dropped. Null when nothing is wrong with it.
+export function listingFor(listing, name) {
+  const rows = ((listing && listing.skills) || []).filter((x) => x.listed_as === name || String(x.listed_as).split(":").pop() === name);
+  const row = rows.find((x) => x.listed_as === name) || rows[0];
+  if (!row) return null;
+  const late = typeof row.trigger_at === "number" && (row.warnings || []).some((w) => /when to use/.test(w));
+  const capped = (row.warnings || []).some((w) => /the listing keeps/.test(w));
+  const dropped = row.state === "dropped";
+  return late || capped || dropped ? { listedAs: row.listed_as, late, triggerAt: row.trigger_at, capped, dropped, runs: row.runs } : null;
+}
+
+// A skill's latest trigger test (measures.skills[name].triggers), or null.
+export function triggerTest(row) {
+  const t = row && row.triggers;
+  if (!t || typeof t.trigger_rate !== "number") return null;
+  const pair = (p) => (Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === "number") ? p : null);
+  return {
+    rate: t.trigger_rate, interval: pair(t.interval), loaded: t.loaded, attempts: t.attempts, prompts: t.prompts,
+    falseRate: typeof t.false_trigger_rate === "number" ? t.false_trigger_rate : null, falseInterval: pair(t.false_interval),
+    negatives: t.negatives || 0, missed: (t.missed || []).length, falseTriggers: (t.false_triggers || []).length,
+    k: t.k, at: t.evaluated_at,
+  };
 }

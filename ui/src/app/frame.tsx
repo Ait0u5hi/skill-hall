@@ -101,11 +101,11 @@ function ViewArea({ section }: { section: string }) {
   const View = VIEWS[route.view] || NotFound;
   // A new view starts at the top with focus on its heading (not on the first draw, and not when only a filter in
   // the address or a skill's tab changed: focus stays on the tab just chosen); #/?at=attention scrolls to Needs
-  // attention.
+  // attention, and #/tools?at=listing to Claude Code's listing budget.
   const key = `${route.view}|${route.name ?? ""}|${route.id ?? ""}|${route.section ?? ""}`;
   useEffect(() => {
-    if (route.at === "attention") {
-      const at = document.getElementById("attention");
+    if (route.at === "attention" || route.at === "listing") {
+      const at = document.getElementById(route.at);
       at?.scrollIntoView({ block: "start" });
       at?.focus({ preventScroll: true });
       return;
@@ -129,7 +129,7 @@ export function Frame() {
   const { catalog, idx, tool, bundle, route, go } = useApp();
   const section = SECTION[route.view] || "";
   const hurts = M.hurtingSkills(idx, tool, bundle.measures).length;
-  const attention = hurts + M.findingsFor(idx, tool).length;
+  const attention = hurts + M.findingsFor(idx, tool).length + (M.listingIssue(bundle.measures) ? 1 : 0);
   const skills = M.counts(idx, tool).skills;
   const snags = M.snagList(bundle.measures).length;
   const groups: Array<NavGroup> = [

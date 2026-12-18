@@ -969,6 +969,69 @@ def eval_records(home: Path) -> None:
     write("delta", "d1", "2026-12-07T10:00:00Z", ww("no detectable effect", 0.54, 0.41, 0.67))
     write("alpha", "a2", "2026-12-06T10:00:00Z", {"decision": "accept", "win_rate": 0.6, "interval": [0.52, 0.68],
                                                   "prompts": 20, "reportable": True}, kind="new-version")
+    # A trigger test (skill-hall triggers): counts and labels only. The Evals list leaves it out (it has no judged
+    # comparison); the skill page's Triggers card shows it.
+    folder = root / "alpha"
+    (folder / "t1.json").write_text(json.dumps({
+        "schema": "skill-hall/eval@0", "kind": "triggers", "skill": "alpha", "generated_at": "2026-12-11T10:00:00Z",
+        "method": {"k": 2, "judge": None}, "runner": {"model": "agent-model"},
+        "sets": {"should_trigger": {"prompts": 8, "attempts": 16, "loaded": 3},
+                 "should_not_trigger": {"prompts": 3, "attempts": 6, "loaded": 0}},
+        "result": {"trigger_rate": 0.1875, "interval": [0.0659, 0.4301], "false_trigger_rate": 0.0,
+                   "false_interval": [0.0, 0.3903], "prompts": 11, "missed": ["T1", "T3", "T4", "T5", "T7", "T8"],
+                   "partly_missed": ["T2"], "false_triggers": [], "unobserved_prompts": 0}}), encoding="utf-8")
+
+
+def tight_listing(home: Path) -> None:
+    """A Claude Code listing budget of 100 characters (SLASH_COMMAND_TOOL_CHAR_BUDGET in the settings file's env
+    block), so the fixture's few skills overflow it and descriptions are cut."""
+    settings = home / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"env": {"SLASH_COMMAND_TOOL_CHAR_BUDGET": "100"}}), encoding="utf-8")
+
+
+def listing_and_triggers(r: Report, browser, base: str, label: str) -> None:
+    """Claude Code's listing over budget: the Needs attention row and its link, the budget section with the
+    by-source rows on Agent tools, a cut skill's warning; the trigger test in a skill's Triggers card, and the
+    command to start one where none ran."""
+    with urllib.request.urlopen(base + "bundle.json", timeout=30) as resp:
+        listing = json.loads(resp.read().decode("utf-8"))["measures"]["listing"]
+    dropped = [x["listed_as"] for x in listing["skills"] if x["state"] == "dropped"]
+    r.check(not listing["summary"]["fits"] and bool(dropped), f"{label}: the fixture's listing is over budget", str(listing["summary"]))
+    w = Watched(browser, DESKTOP)
+    p = w.page
+    try:
+        w.go(base + "#/")
+        box = p.locator("[data-listing-issue]")
+        r.check(box.get_attribute("data-listing-issue") == str(listing["summary"]["dropped"])
+                and "descriptions get cut" in (box.text_content() or ""), f"{label}: Needs attention says how many descriptions get cut",
+                (box.text_content() or "")[:300])
+        w.go(base + "#/tools?at=listing")
+        section = p.locator("#listing")
+        r.check(section.get_attribute("data-listing") == "over", f"{label}: the Claude Code card has the listing budget, over")
+        r.check(p.locator('[role="meter"]').count() >= 1, f"{label}: the budget is a meter")
+        r.check("Only skills stored on this machine are counted" in (section.text_content() or ""),
+                f"{label}: the budget says what it does not count")
+        r.check(p.locator("[data-by-source]").count() == 1 and "your own skills" in (section.text_content() or ""),
+                f"{label}: the listed skills are rolled up by source")
+        r.check(p.evaluate("() => { const r = document.getElementById('listing').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }"),
+                f"{label}: #/tools?at=listing scrolls to the budget")
+        name = dropped[0].split(":")[-1]
+        w.go(base + "#/skill/" + _enc(name))
+        r.check(p.locator("[data-listing-warning]").count() == 1, f"{label}: a cut skill's page says its description is cut", name)
+        w.go(base + "#/skill/alpha")
+        test = p.locator("[data-trigger-test]")
+        r.check(test.get_attribute("data-trigger-test") == "0.1875" and "loaded 3 of 16 times" in (test.text_content() or "")
+                and "6 of 8 prompts never loaded it" in (test.text_content() or ""),
+                f"{label}: alpha's Triggers card shows its trigger test", (test.text_content() or "")[:200])
+        r.check(test.locator('[data-track="interval"]').count() == 2, f"{label}: each rate sits on its interval track")
+        w.go(base + "#/skill/beta")
+        test = p.locator("[data-trigger-test]")
+        r.check(test.get_attribute("data-trigger-test") == "none" and "skill-hall triggers beta.triggers.yaml" in (test.text_content() or ""),
+                f"{label}: a skill with no trigger test shows how to run one")
+        r.check(not w.violations(), f"{label}: no console error or policy violation", "; ".join(w.violations()))
+    finally:
+        w.close()
 
 
 
@@ -1668,16 +1731,18 @@ def fixture_run(args, r: Report) -> None:
                 rated = Home(cleanups)
                 ui_fixtures.build(rated)
                 eval_records(rated.home)
+                tight_listing(rated.home)
                 rated_ui = UiProcess(args.skill_hall, rated.home, rated.root / "cache")
                 try:
                     with urllib.request.urlopen(rated_ui.url + "catalog.json", timeout=30) as resp:
                         rated_names = [x["name"] for x in json.loads(resp.read().decode("utf-8"))["skills"]]
                     print("----  ui with eval records: the Evals list and the setup form", flush=True)
                     stage(r, "evals", "evals and setup", evals_and_setup, r, browser, rated_ui.url, "evals", rated_names)
+                    stage(r, "evals", "listing and triggers", listing_and_triggers, r, browser, rated_ui.url, "evals")
                     stage(r, "evals", "390 px", phone_width, r, browser, rated_ui.url, "evals",
-                          ["#/", "#/evals", "#/evals?show=hurts", "#/evals/new"])
+                          ["#/", "#/evals", "#/evals?show=hurts", "#/evals/new", "#/tools?at=listing", "#/skill/alpha"])
                     stage(r, "evals", "accessibility", accessibility, r, browser, rated_ui.url, "evals", axe,
-                          ["#/", "#/evals", "#/evals/new"])
+                          ["#/", "#/evals", "#/evals/new", "#/tools?at=listing", "#/skill/alpha"])
                 finally:
                     rated_ui.stop()
                 if args.plant is None:

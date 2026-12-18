@@ -258,7 +258,10 @@ bottom holds Overview, Skills, Evals, Trends and More, which opens the sidebar a
   blind win rate, and five tabs, each its own address: Overview (measures, size), Copies (each
   variant with its copies: where each lives, which agent tool loads it and under what name, which
   source holds it), SKILL.md (the text with line numbers, the front matter shaded), Evals and
-  Files.
+  Files. Its Triggers card shows the latest `skill-hall triggers` result (load rate on everyday
+  prompts and on prompts that should not use it, each with its 95% range), or how to run one; a
+  warning above it says when Claude Code's list cuts its description or would lose its "use when"
+  words.
 - **A diff**: each fork against the reference variant (the copy in the first source, in
   configuration order), made by the command with Python's difflib.
 - **Evals**: every result recorded on this machine, newest first, with filters (Hurts first) kept
@@ -267,7 +270,11 @@ bottom holds Overview, Skills, Evals, Trends and More, which opens the sidebar a
   `skill-hall ui` serves the page it can start a with/without test.
 - **Agent tools**: for each agent tool, the folders it reads, the skills it lists from disk, its
   duplicates, and what cannot be read from disk (for Claude Code: skills that claude.ai supplies
-  to a session, and built-in skills), so its counts are a floor.
+  to a session, and built-in skills), so its counts are a floor. Claude Code's card also has its
+  **Listing budget** (`skill-hall listing`, an estimate): the skill list against its budget, how many
+  descriptions get cut, the skills by source with how to turn each off, and the skills that say
+  when to use them late. Over budget, it is also a row in Needs attention; `#/tools?at=listing`
+  opens it.
 - **Sources**: each configured source, its git revision and whether it has uncommitted changes,
   and how many skills it holds.
 - **Trends** and the **Scorecard**: runs per week by what we know about each skill, win rates,

@@ -907,3 +907,76 @@ test("triggerSplit: agent-chosen, typed and unknown runs, and the test's missed 
   // A record from before the load rate was kept shows no test line rather than 0%.
   assert.equal(m.triggerSplit({ runs: 1, invoked_by: { model: 1 }, with_without: { verdict: "helps" } }).test, null);
 });
+
+// ---------- Claude Code's listing (measures.listing) and trigger tests (measures.skills[name].triggers) ----------
+
+function listing(over = {}) {
+  return {
+    schema: "skill-hall/listing@0",
+    budget: { chars: 8000, source: "default", fraction: 0.01, context_tokens: 200000 },
+    summary: { skills: 4, listed: 4, hidden: 0, dropped: 2, fits: false, chars_wanted: 12000, budget_chars: 8000, over_by: 4000, ...(over.summary || {}) },
+    usage: { days: 30, days_recorded: 4, first_event: "2026-12-14T00:00:00Z", complete: false, ...(over.usage || {}) },
+    by_source: [
+      { source: "user", kind: "user", plugin: null, listed: 2, used: 1, never_used: null, chars: 5000, dropped: 1, fix: "skillOverrides" },
+      { source: "design", kind: "plugin", plugin: ["design", "kp"].join("@"), listed: 2, used: 0, never_used: null, chars: 7000, dropped: 1, fix: "/plugin" },
+    ],
+    skills: [
+      { listed_as: "alpha", state: "full", runs: 3, trigger_at: 400, warnings: ['the "when to use" text starts at character 400; put it in the first 250 so a cut description keeps it'] },
+      { listed_as: "design:beta", state: "dropped", runs: 0, trigger_at: 10, warnings: [] },
+      { listed_as: "gamma", state: "full", runs: 0, trigger_at: 600, warnings: ['the "when to use" text starts at character 600 and falls past the cap; put it in the first 250 so a cut description keeps it'] },
+    ],
+  };
+}
+
+test("the tools view can be addressed at the listing budget", () => {
+  assert.deepEqual(m.parseRoute("#/tools?at=listing"), { view: "tools", at: "listing" });
+  assert.equal(m.formatRoute({ view: "tools", at: "listing" }), "#/tools?at=listing");
+  assert.deepEqual(m.parseRoute("#/tools?at=other"), { view: "tools" });
+});
+
+test("the listing is a Needs attention item only while descriptions are cut", () => {
+  assert.equal(m.listingIssue(null), null);
+  assert.equal(m.listingIssue({ listing: {} }), null);
+  const issue = m.listingIssue({ listing: listing() });
+  assert.equal(issue.kind, "LISTING");
+  assert.match(issue.title, /about 2 of 4 descriptions get cut/);
+  assert.match(issue.message, /12,000 characters against a budget of 8,000/);
+  assert.equal(m.listingIssue({ listing: listing({ summary: { fits: true, dropped: 0, over_by: 0 } }) }), null);
+});
+
+test("the budget in words says where it came from", () => {
+  assert.equal(m.budgetText(listing().budget), "8,000 characters (1% of a 200,000-token window)");
+  assert.equal(m.budgetText({ chars: 3000, source: "SLASH_COMMAND_TOOL_CHAR_BUDGET" }), "3,000 characters (SLASH_COMMAND_TOOL_CHAR_BUDGET)");
+  assert.equal(m.budgetText({ chars: 80000, source: "skillListingBudgetFraction", fraction: 0.02, context_tokens: 1000000 }), "80,000 characters (2% of a 1,000,000-token window)");
+});
+
+test("source rows name plugins and keep never-used empty until the window is recorded", () => {
+  const rows = m.sourceRows(listing());
+  assert.deepEqual(rows.map((r) => r.label), ["your own skills", "design (plugin)"]);
+  assert.equal(rows[0].neverUsed, null);
+  const done = listing();
+  done.by_source[0].never_used = 1;
+  assert.equal(m.sourceRows(done)[0].neverUsed, 1);
+  assert.deepEqual(m.sourceRows(null), []);
+});
+
+test("late triggers come latest first, and each skill's own listing state is found by its name", () => {
+  assert.deepEqual(m.lateTriggers(listing()).map((x) => x.listed_as), ["gamma", "alpha"]);
+  const l = listing();
+  assert.deepEqual(m.listingFor(l, "alpha"), { listedAs: "alpha", late: true, triggerAt: 400, capped: false, dropped: false, runs: 3 });
+  assert.equal(m.listingFor(l, "beta").dropped, true);  // listed as design:beta
+  assert.equal(m.listingFor(l, "nobody"), null);
+  assert.equal(m.listingFor(null, "alpha"), null);
+});
+
+test("a trigger test reads its rates, ranges and counts, and nothing when absent", () => {
+  assert.equal(m.triggerTest(null), null);
+  assert.equal(m.triggerTest({ triggers: null }), null);
+  const t = m.triggerTest({ triggers: { trigger_rate: 0.1875, interval: [0.07, 0.43], false_trigger_rate: 0, false_interval: [0, 0.39],
+    prompts: 8, negatives: 3, loaded: 3, attempts: 16, missed: ["T1", "T3"], false_triggers: [], k: 2, evaluated_at: "2026-12-18T22:28:19Z" } });
+  assert.equal(t.rate, 0.1875);
+  assert.deepEqual(t.interval, [0.07, 0.43]);
+  assert.equal(t.missed, 2);
+  assert.equal(t.falseRate, 0);
+  assert.equal(m.triggerTest({ triggers: { trigger_rate: 0.5, interval: "bad" } }).interval, null);
+});
