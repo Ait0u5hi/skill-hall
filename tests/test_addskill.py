@@ -154,8 +154,22 @@ class Adding(Library):
         self.check(addskill.from_markdown(md("late")), now=1e12)
         self.assertEqual(len(os.listdir(self.state / "add-staging")), 1, "copies older than STAGE_HOURS go")
 
-    def test_with_no_skills_folder_the_check_says_to_add_a_source_first(self):
+    def test_with_no_source_the_first_skill_makes_skills_and_adds_it_as_a_source(self):
         self.config.write_text("sources: []\n")
+        found = self.check(addskill.from_markdown(md("s")))
+        self.assertEqual([d["value"] for d in found["destinations"]], ["~/skills"])
+        self.assertIn("first source", found["destinations"][0]["label"])
+        self.assertFalse((self.home / "skills").exists(), "a check writes nothing")
+        added = addskill.add(found["id"], "~/skills", self.cfg(), self.home, self.state)
+        self.assertEqual(added["folder"], "~/skills/s")
+        self.assertTrue((self.home / "skills" / "s" / "SKILL.md").is_file())
+        self.assertEqual([s.path for s in self.cfg().sources], [self.home / "skills"])
+        found = self.check(addskill.from_markdown(md("t")))
+        self.assertEqual([d["label"] for d in found["destinations"]], ["~/skills"], "now an ordinary source")
+
+    def test_with_no_source_and_skills_taken_by_a_file_the_check_says_to_add_a_source_first(self):
+        self.config.write_text("sources: []\n")
+        (self.home / "skills").write_text("not a folder")
         with self.assertRaises(SkillRefused) as caught:
             self.check(addskill.from_markdown(md("s")))
         self.assertIn("add a source first", str(caught.exception))

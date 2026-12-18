@@ -395,10 +395,28 @@ def one_skill(bundle: Bundle) -> Bundle:
 
 # --------------------------------------------------------------------------------------------- where it can go
 
+STARTER = "skills"  # ~/skills: the first skills folder, offered while the configuration lists no source at all
+
+
+def starter_folder(cfg, home: Path) -> Path | None:
+    """~/skills when no source is configured yet and nothing but a folder sits there: Add makes it if needed and adds
+    it as the first source, so a new install can take its first skill from the page with no folder made by hand."""
+    if getattr(cfg, "sources", None) or getattr(cfg, "path", None) is None:
+        return None
+    folder = home / STARTER
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        return None
+    return folder
+
+
 def destinations(cfg, home: Path) -> list[tuple[Path, str]]:
-    """The folders a skill can be added to: each source's folder (flat) or each of its tier folders (tiers)."""
+    """The folders a skill can be added to: each source's folder (flat) or each of its tier folders (tiers); with no
+    source at all, the starter folder ~/skills."""
     scrub = HomeScrubber(home)
     out: list[tuple[Path, str]] = []
+    starter = starter_folder(cfg, home)
+    if starter is not None:
+        return [(starter, scrub.path(starter))]
     for src in getattr(cfg, "sources", []):
         folder = Path(src.path)
         if not folder.is_dir():
@@ -566,7 +584,8 @@ def check(bundle: Bundle, cfg, home: Path, state: Path, catalogued: set[str] | f
         "validator": None if problems is None else {"passed": not problems, "problems": problems[:5],
                                                     "total": len(problems)},
         "warnings": warnings,
-        "destinations": [{"value": label, "label": label} for _, label in free],
+        "destinations": [{"value": label, "label": f"{label} (new: made and added as your first source)"
+                          if p == starter_folder(cfg, home) else label} for p, label in free],
         "suggested": free[0][1],
     }
 
@@ -592,6 +611,9 @@ def add(ident: object, dest: object, cfg, home: Path, state: Path) -> dict:
     chosen = next((p for p, label in destinations(cfg, home) if label == dest), None)
     if chosen is None:
         raise SkillRefused("Choose one of the folders the check listed.")
+    starter = chosen == starter_folder(cfg, home)
+    if starter:
+        chosen.mkdir(mode=0o755, exist_ok=True)
     target = chosen / name
     if target.exists() or target.is_symlink():
         raise SkillRefused(f"{HomeScrubber(home).path(target)} is there already; it is never written over.")
@@ -611,4 +633,12 @@ def add(ident: object, dest: object, cfg, home: Path, state: Path) -> dict:
             fh.write(json.dumps(record) + "\n")
     except OSError:
         pass  # the skill is added; the record is a convenience
+    if starter:
+        from .config import ConfigError
+        from .sources import SourceRefused, add_source
+        try:
+            add_source(cfg.path, home, HomeScrubber(home).path(chosen), layout="flat")
+        except (SourceRefused, ConfigError, OSError) as exc:
+            raise SkillRefused(f"{name} is in {HomeScrubber(home).path(chosen)}, but that folder could not be added "
+                               f"as a source: {exc}. Add it in Settings, Sources.") from None
     return {"name": name, "folder": shown, "origin": meta.get("origin")}
