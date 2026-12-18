@@ -126,9 +126,7 @@ export async function loadBundle(): Promise<Bundle> {
 
 export const signinState = () => getJSON<SigninState>("api/signin");
 export const signOut = () => postJSON<{ signed_in: boolean }>("api/signout", {});
-export const startRescan = () => postJSON<{ job: Job }>("api/rescan", {}).then((r) => r.job);
 export const startEval = (request: EvalRequest) => postJSON<{ job: Job }>("api/evals", request).then((r) => r.job);
-export const listJobs = () => getJSON<{ jobs: Job[] }>("api/jobs").then((r) => r.jobs);
 export const getJob = (id: number) => getJSON<Job>(`api/jobs/${Math.trunc(id)}`);
 export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });

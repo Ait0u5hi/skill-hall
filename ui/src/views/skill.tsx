@@ -28,7 +28,7 @@ const ROLE_WORDS: Record<string, string> = {
   global: "global skills", builtin: "built in",
 };
 
-export function helpsText(cell: Any): string {
+function helpsText(cell: Any): string {
   if (!cell) return "not evaluated";
   let text = `${cell.verdict}: ${M.helpNumbers(cell)}`;
   if (!cell.reportable) text += " (below the minimum)";

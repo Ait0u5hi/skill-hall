@@ -18,11 +18,6 @@
   --color-dup-bg: var(--wb-s-orange-bg);
   --color-info: var(--wb-s-blue);
   --color-info-bg: var(--wb-s-blue-bg);
-  --color-heat-1: var(--wb-heat-1);
-  --color-heat-2: var(--wb-heat-2);
-  --color-heat-3: var(--wb-heat-3);
-  --color-heat-4: var(--wb-heat-4);
-  --color-heat-5: var(--wb-heat-5);
 }
 
 /* The dark theme: the workbench emits it as .dark (shadcn) and as [data-theme=dark] (Skill Hall's older pages). */

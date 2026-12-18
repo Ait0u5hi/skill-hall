@@ -21,7 +21,7 @@ import {
 const PARTS: Array<[string, string, BreakdownPart["tone"]]> = [["hurts", "hurt", "danger"], ["helps", "help", undefined],
   ["none", "no detectable effect", undefined], ["noverdict", "no verdict", undefined], ["unmeasured", "not tested", "muted"]];
 
-export function shownNames(ctx: Any): string[] {
+function shownNames(ctx: Any): string[] {
   return ctx.idx.catalog.skills.filter((s: Any) => !ctx.tool || s.agent_tools.includes(ctx.tool)).map((s: Any) => s.name);
 }
 
@@ -343,7 +343,7 @@ export function Overview() {
         <Tiers />
       </div>
       <details className="sh-card group p-5">
-        <summary className="flex cursor-pointer items-center gap-2 font-display font-bold" onClick={() => undefined}>
+        <summary className="flex cursor-pointer items-center gap-2 font-display font-bold">
           <Layers className="size-4 text-muted-foreground" aria-hidden /> Catalog details
         </summary>
         <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
