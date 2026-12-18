@@ -5,8 +5,8 @@
 // Every click that does something calls logAction (the kit's action log): one `[wb]` console line and a `wb:action`
 // event per action, so what the page did is always on record.
 
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import { AlertTriangle, Check, Copy } from "lucide-react";
+import { createContext, type ComponentType, type ReactNode, useContext, useEffect, useState } from "react";
+import { AlertTriangle, ArrowLeft, Check, Copy } from "lucide-react";
 import { copyText } from "@/components/workbench/copy";
 import { IntervalTrack } from "@/components/workbench/interval";
 import { logAction } from "@/components/workbench/log";
@@ -56,6 +56,13 @@ export function Link({ to, className, children, label, log, current }: {
       onClick={() => logAction(log ?? "link.open", { to: hashHref(to) })}>
       {children}
     </a>
+  );
+}
+
+// The way back, under a page's header: a quiet link with an arrow.
+export function BackLink({ to, children }: { to: Route; children: ReactNode }) {
+  return (
+    <p className="-mt-2"><Link to={to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden />{children}</Link></p>
   );
 }
 
@@ -124,14 +131,21 @@ export function Track({ interval, rate, kind, noise, className }: {
 
 // ---------- A command or snippet to copy: the page shows commands; a terminal runs them ----------
 
-export function CopyBlock({ text, label, name = "command" }: { text: string; label: string; name?: string }) {
-  const [word, setWord] = useState("Copy");
-  const [hint, setHint] = useState("");
+// A flag that turns itself off two seconds after it was turned on: "Copied" on a copy button.
+export function useFlash(): [boolean, () => void] {
+  const [on, setOn] = useState(false);
   useEffect(() => {
-    if (word === "Copy") return;
-    const timer = setTimeout(() => setWord("Copy"), 2000);
+    if (!on) return;
+    const timer = setTimeout(() => setOn(false), 2000);
     return () => clearTimeout(timer);
-  }, [word]);
+  }, [on]);
+  return [on, () => setOn(true)];
+}
+
+export function CopyBlock({ text, label, name = "command" }: { text: string; label: string; name?: string }) {
+  const [copied, flash] = useFlash();
+  const word = copied ? "Copied" : "Copy";
+  const [hint, setHint] = useState("");
   let pre: HTMLPreElement | null = null;
   const select = () => {
     const selection = window.getSelection();
@@ -146,7 +160,7 @@ export function CopyBlock({ text, label, name = "command" }: { text: string; lab
     logAction("copy", { what: name, copied });
     if (copied) {
       setHint("");
-      setWord("Copied");
+      flash();
     } else {
       select();
       setHint("Selected. Press Ctrl+C (Cmd+C on a Mac).");
@@ -219,6 +233,19 @@ export function Paths({ paths }: { paths?: string[] }) {
           onClick={() => { logAction("paths.more", { n: paths.length }); setOpen(true); }}>{paths.length - 3} more</button></li>
       )}
     </ul>
+  );
+}
+
+// A centred empty card: an icon, a title and what to do next.
+export function Blank({ icon: Icon, title, state, children }: {
+  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; title: ReactNode; state?: string; children?: ReactNode;
+}) {
+  return (
+    <div className="sh-card p-10 text-center" data-state={state}>
+      <Icon className="mx-auto size-6 text-muted-foreground" aria-hidden />
+      <p className="mt-2 font-display font-bold">{title}</p>
+      {children}
+    </div>
   );
 }
 

@@ -10,7 +10,7 @@ import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
 import { AddSource } from "../app/add-source";
-import { type Any, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
+import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
 
 type Row = {
   id: string; name: string; description: string; verdict: string; rank: number; runs: number; bodySize: number;
@@ -102,24 +102,18 @@ export function SkillsView() {
       </div>
       <p role="status" aria-live="polite" data-count="skills-list" className="sr-only">{shown.length} of {M.countOf(base.length, "skill")} shown</p>
       {base.length > 0 && shown.length === 0 ? (
-        <div className="sh-card p-10 text-center" data-state="no-match">
-          <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-2 font-display font-bold">No skill matches</p>
+        <Blank icon={Boxes} title="No skill matches" state="no-match">
           <p className="mt-1 text-sm"><button type="button" className="sh-link" onClick={() => { logAction("skills.clear"); setQuick("all"); ctx.go({ view: "skills" }); }}>Clear search and filters</button></p>
-        </div>
+        </Blank>
       ) : none ? (
-        <div className="sh-card p-10 text-center" data-state="no-skills">
-          <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-2 font-display font-bold">No skills found yet</p>
+        <Blank icon={Boxes} title="No skills found yet" state="no-skills">
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">skill-hall found no SKILL.md in the agent tools' folders. Add the folder where your skills live; the scan then runs again.</p>
           <div className="mt-4 flex justify-center"><AddSource label="Add your skills folder" /></div>
-        </div>
+        </Blank>
       ) : base.length === 0 ? (
-        <div className="sh-card p-10 text-center" data-state="no-match">
-          <Boxes className="mx-auto size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-2 font-display font-bold">No skill here</p>
+        <Blank icon={Boxes} title="No skill here" state="no-match">
           <p className="text-sm text-muted-foreground">Try another agent tool with the switch at the top.</p>
-        </div>
+        </Blank>
       ) : (
         <DataTable name="skills" title={`${shown.length} ${shown.length === 1 ? "skill" : "skills"}`} rows={shown} columns={columns}
           filterOn={["name", "description", "tools", "tiers"]} onOpen={(r) => ctx.go({ view: "skill", name: r.name })} />

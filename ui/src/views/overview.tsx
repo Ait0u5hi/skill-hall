@@ -1,7 +1,6 @@
 // The overview: harm first. A skill whose with/without test says it makes answers worse leads the page in red, then
 // the verdicts across the catalog, the numbers at a glance, the next step, and everything that needs attention.
 
-import { useState } from "react";
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, Copy, FlaskConical, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Breakdown, type BreakdownPart } from "@/components/workbench/breakdown";
@@ -14,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/frame";
 import {
-  type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
+  type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp, useFlash,
 } from "../app/core";
 
 // The verdicts across the catalog as one share bar: harm on the destructive role, "not tested" muted.
@@ -224,10 +223,10 @@ const WORD: Record<string, string> = { HURTS: "makes answers worse", DUPLICATE: 
 
 // The fix as a command to copy: skill-hall only reads, so the page hands it over and the next scan shows it worked.
 function CopyFix({ label, text }: { label: string; text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, flash] = useFlash();
   return (
     <Button type="button" size="sm" variant="outline" className="wb-press rounded-full" title={text} data-fix="copy"
-      onClick={async () => { logAction("attention.copy-fix", { label }); if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 2000); } }}>
+      onClick={async () => { logAction("attention.copy-fix", { label }); if (await copyText(text)) flash(); }}>
       {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}{copied ? "Copied" : label}
       <span className="sr-only" aria-live="polite">{copied ? "Copied to the clipboard" : ""}</span>
     </Button>
