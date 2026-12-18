@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, Copy, FlaskConical, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Breakdown, type BreakdownPart } from "@/components/workbench/breakdown";
 import { StatGrid, type Stat } from "@/components/workbench/stat-card";
 import { EmptyState } from "@/components/workbench/empty-state";
 import { copyText } from "@/components/workbench/copy";
@@ -16,9 +17,9 @@ import {
   type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
 } from "../app/core";
 
-const PARTS: Array<[string, string, string]> = [["hurts", "hurt", "bg-hurts"], ["helps", "help", "bg-helps"],
-  ["none", "no detectable effect", "bg-muted-foreground/40"], ["noverdict", "no verdict", "bg-caution/60"],
-  ["unmeasured", "not tested", "bg-muted"]];
+// The verdicts across the catalog as one share bar: harm on the destructive role, "not tested" muted.
+const PARTS: Array<[string, string, BreakdownPart["tone"]]> = [["hurts", "hurt", "danger"], ["helps", "help", undefined],
+  ["none", "no detectable effect", undefined], ["noverdict", "no verdict", undefined], ["unmeasured", "not tested", "muted"]];
 
 export function shownNames(ctx: Any): string[] {
   return ctx.idx.catalog.skills.filter((s: Any) => !ctx.tool || s.agent_tools.includes(ctx.tool)).map((s: Any) => s.name);
@@ -84,7 +85,6 @@ function Verdicts({ names, v }: { names: string[]; v: Any }) {
       </Card>
     );
   }
-  const total = Math.max(1, names.length);
   const latest = (m.judge_checks || [])[0];
   const said = M.labelsText(latest);
   const ranked = names.map((name) => ({ name, ww: (M.own(m.skills, name) || {}).with_without }))
@@ -93,20 +93,8 @@ function Verdicts({ names, v }: { names: string[]; v: Any }) {
       || a.name.localeCompare(b.name));
   return (
     <Card title="Does each skill help?" id="helps" eyebrow={`${names.length - v.unmeasured} of ${names.length} tested`}>
-      <div role="img" aria-label={PARTS.map(([k, w]) => `${v[k]} ${w}`).join(", ")} className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
-        {PARTS.filter(([k]) => v[k] > 0).map(([k, , cls]) => (
-          <span key={k} className={cn("h-full", cls)} style={{ width: `${(v[k] / total) * 100}%` }} />
-        ))}
-      </div>
-      <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        {PARTS.map(([k, w, cls]) => (
-          <li key={k} data-verdict={k} className="inline-flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2.5 rounded-full", cls)} />
-            <strong className={cn("wb-num", k === "hurts" && v[k] > 0 && "text-hurts")}>{v[k]}</strong>
-            <span className="text-muted-foreground">{w}</span>
-          </li>
-        ))}
-      </ul>
+      <Breakdown title="Skills by their latest verdict" className="!shadow-none bg-transparent p-0"
+        parts={PARTS.map(([k, w, tone]) => ({ id: k, label: w, value: v[k], tone }))} />
       {ranked.length > 0 && (
         <ul className="mt-4 divide-y">
           {ranked.slice(0, 6).map((r) => {

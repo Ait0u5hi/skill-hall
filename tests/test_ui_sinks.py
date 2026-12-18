@@ -117,6 +117,12 @@ VENDORED_FALSE_HITS = {
     ("code-block.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
         {"style={{ counterReset: `line ${startLine - 1}`, ...style }}"},
     ("heatmap.tsx", "a property set by a computed name"): {"export const COUNT_BINS: HeatBin[] = ["},
+    # wb-range, wb-tracker: typed literal arrays (the day ranges, the beat order) read as node[k] = v. wb-sections, the
+    # marketing sections Skill Hall does not render: a section's call to action links to the caller's own href.
+    ("range.tsx", "a property set by a computed name"): {"export const DAY_RANGES: RangeOption[] = ["},
+    ("tracker.tsx", "a property set by a computed name"): {'const ORDER: BeatState[] = ["ok", "degraded", "down", "none"];'},
+    ("sections.tsx", "a handler, style or URL property inside brackets or braces, as a destructuring target is written"):
+        {"? <a href={action.href} onClick={run} className={cn(buttonVariants({ variant, size }), cls)}>{inner}</a>"},
     # wb-copy, the copy fallback where the Clipboard API is missing (plain http on a LAN address): a hidden, read-only
     # textarea holding the text, selected for execCommand("copy"), then removed. No markup is parsed.
     ("copy.ts", "createElement"): {'const area = document.createElement("textarea");'},

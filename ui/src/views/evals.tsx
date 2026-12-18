@@ -4,9 +4,10 @@
 
 import { ArrowLeft, Check, CircleHelp, Info, Plus, X } from "lucide-react";
 import { EmptyState } from "@/components/workbench/empty-state";
+import { IntervalList, type IntervalRow } from "@/components/workbench/interval";
 import { cn } from "@/lib/utils";
 import { Page } from "../app/frame";
-import { type Any, Card, Chip, Link, LinkSegments, M, Note, Track, Verdict, When, useApp } from "../app/core";
+import { type Any, Card, Chip, Link, LinkSegments, M, Note, Track, Verdict, When, intervalVerdict, useApp, verdictTone } from "../app/core";
 
 const NO_RECORDS = "This page was made without the local evaluation records (a published site leaves them out). Run skill-hall ui on this machine to see them.";
 
@@ -25,6 +26,27 @@ export function NewEvalButton({ skill, candidate }: { skill?: string; candidate?
 
 function kindWord(r: Any) {
   return r.kind === "new-version" ? "new version" : "with/without";
+}
+
+// One record as a row of the kit's interval list: the skill links to its result; the verdict is the record's own word
+// (helps, hurts, no detectable effect, or why there is none yet), so a result that is not reportable never reads as
+// "no effect"; the kind, the prompts and the time sit after it.
+function evalRow(r: Any): IntervalRow {
+  const st = M.recordState(r);
+  const iv = Array.isArray(r.result.interval) && r.result.interval.length === 2 ? r.result.interval : null;
+  return {
+    id: `${r.skill}/${r.id}`,
+    label: <Link to={{ view: "result", name: r.skill, id: r.id }} className="font-semibold hover:underline">{r.skill}</Link>,
+    value: typeof r.result.win_rate === "number" ? r.result.win_rate : null, low: iv ? iv[0] : null, high: iv ? iv[1] : null,
+    verdict: intervalVerdict(st.kind), tone: verdictTone(st.kind), badge: <Verdict kind={st.kind} word={st.word} />,
+    meta: (
+      <span data-record={`${r.skill}/${r.id}`} className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Chip>{kindWord(r)}</Chip>
+        {r.method.judge_current === false && <Chip><span data-fact="older-judge" title="judged with an older judge prompt: judge it again or run it again">older judge</span></Chip>}
+        <span>{r.result.prompts ?? "-"} prompts · <When iso={r.generated_at} /></span>
+      </span>
+    ),
+  };
 }
 
 export function EvalsView() {
@@ -52,28 +74,11 @@ export function EvalsView() {
           <LinkSegments label="Show" value={show} options={filters} />
           <p role="status" aria-live="polite" data-count="evals-list" className="sr-only">{rows.length} of {M.countOf(records.length, "result")} shown</p>
           {rows.length === 0 ? <Note><span data-state="filtered-empty">No result of this kind. <Link to={{ view: "evals" }}>Show all</Link></span></Note> : (
-            <ul className="sh-card divide-y overflow-hidden" aria-label="Eval records">
-              {rows.map((r: Any) => {
-                const st = M.recordState(r);
-                return (
-                  <li key={`${r.skill}/${r.id}`} data-record={`${r.skill}/${r.id}`} className={cn("grid gap-x-4 gap-y-2 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(9rem,1fr)_8rem_10rem] md:items-center", st.kind === "hurts" && "bg-hurts-bg/40")}>
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Verdict kind={st.kind} word={st.word} />
-                      <Link to={{ view: "result", name: r.skill, id: r.id }} className="min-w-0 truncate font-semibold hover:underline">{r.skill}</Link>
-                      <Chip>{kindWord(r)}</Chip>
-                      {r.method.judge_current === false && <Chip><span data-fact="older-judge" title="judged with an older judge prompt: judge it again or run it again">older judge</span></Chip>}
-                    </div>
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Track interval={r.result.interval} rate={r.result.win_rate} kind={st.kind} />
-                    </div>
-                    <span className="font-mono text-xs text-muted-foreground">{typeof r.result.win_rate === "number" ? `${M.pctText(r.result.win_rate)} · ${M.rangeText(r.result.interval)}` : "-"}</span>
-                    <span className="font-mono text-xs text-muted-foreground md:text-right">{r.result.prompts ?? "-"} prompts · <When iso={r.generated_at} /></span>
-                  </li>
-                );
-              })}
-            </ul>
+            <section className="sh-card px-5 py-2" aria-label="Eval records">
+              <IntervalList rows={rows.map((r: Any) => evalRow(r))}
+                note="Each track runs from 0 to 100%: the bar is the 95% interval of the win rate, the dot its value, the dashed line 50%." />
+            </section>
           )}
-          <Note>Each track runs from 0 to 100%: the bar is the 95% interval of the win rate, the dot its value, the dashed line 50%.</Note>
         </>
       )}
     </Page>

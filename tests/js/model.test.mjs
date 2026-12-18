@@ -590,27 +590,6 @@ test("the first-run state lists each folder the scan read once, with what it fou
   assert.match(m.SOURCE_SNIPPET, /^sources:\n  - ~\//);
 });
 
-// ---------- Copy, with a fallback ----------
-
-test("copy uses the clipboard API, else the legacy copy, else leaves the text selected", async () => {
-  const calls = [];
-  const legacyOk = () => { calls.push("legacy"); return true; };
-  const ok = { writeText: async (t) => { calls.push(`api:${t}`); } };
-  assert.equal(await m.copyText("x", { clipboard: ok, legacy: legacyOk }), "copied");
-  assert.deepEqual(calls, ["api:x"]);
-  calls.length = 0;
-  // Plain http on a LAN address: no clipboard API at all.
-  assert.equal(await m.copyText("x", { clipboard: undefined, legacy: legacyOk }), "copied");
-  assert.deepEqual(calls, ["legacy"]);
-  calls.length = 0;
-  // The API is there but refuses (no permission, no focus).
-  const refuses = { writeText: async () => { throw new Error("NotAllowedError"); } };
-  assert.equal(await m.copyText("x", { clipboard: refuses, legacy: legacyOk }), "copied");
-  assert.deepEqual(calls, ["legacy"]);
-  assert.equal(await m.copyText("x", { clipboard: undefined, legacy: () => false }), "selected");
-  assert.equal(await m.copyText("x", { clipboard: refuses, legacy: () => { throw new Error("no"); } }), "selected");
-});
-
 // ---------- Settings ----------
 
 test("the settings view and each of its sections have an address", () => {

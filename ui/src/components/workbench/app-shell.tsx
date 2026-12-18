@@ -76,7 +76,8 @@ export function AppShell({ brand, status, groups, active, onNavigate, actions, n
         {footer && <SidebarFooter className="p-3">{footer}</SidebarFooter>}
       </Sidebar>
       <SidebarInset className="wb-wash min-w-0">
-        <div className="flex-1 px-4 pb-8 md:px-8">
+        {/* --wb-fab-clear: room under the page for a floating button (QuickChat sets it while mounted). */}
+        <div className="flex-1 px-4 pb-[max(2rem,var(--wb-fab-clear,0px))] md:px-8">
           {trigger === "shell" && <div className="pt-3 md:hidden"><NavTrigger /></div>}
           {header}
           <div className={cn("grid grid-cols-1 gap-6 pt-4", aside && "xl:grid-cols-[minmax(0,1fr)_360px]")}>

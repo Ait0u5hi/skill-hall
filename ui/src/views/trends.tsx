@@ -7,12 +7,15 @@ import { useState, type ReactNode } from "react";
 import { Chart, type ChartSeries } from "@/components/workbench/chart";
 import { DataTable, type Column } from "@/components/workbench/data-table";
 import { Heatmap, type HeatBin } from "@/components/workbench/heatmap";
+import { IntervalList } from "@/components/workbench/interval";
+import { RangeSwitch } from "@/components/workbench/range";
 import { Sparkline } from "@/components/workbench/sparkline";
 import { StatGrid } from "@/components/workbench/stat-card";
+import { Tracker, type BeatState } from "@/components/workbench/tracker";
 import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/frame";
 import {
-  type Any, Card, CopyBlock, Link, LinkSegments, M, NO_MEASURES, Note, Segments, Track, Verdict, When, useApp,
+  type Any, Card, CopyBlock, Link, LinkSegments, M, NO_MEASURES, Note, Segments, Verdict, When, intervalVerdict, useApp, verdictTone,
 } from "../app/core";
 import { versionText } from "./skill";
 
@@ -124,16 +127,17 @@ function WinRates({ names }: { names: Set<string> }) {
   const head = helps || hurts ? `${say(helps, "skill clearly helps", "skills clearly help")}; ${say(hurts, "clearly hurts", "clearly hurt")}` : "No evaluated skill has a clear effect yet";
   return (
     <Card eyebrow="Latest with/without result: blind win rate and its 95% interval" title={head[0].toUpperCase() + head.slice(1)} id="t-win">
-      <ul className="divide-y" data-chart="win-rate">
-        {rows.map((r) => (
-          <li key={r.name} className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2.5 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto]", r.help.kind === "hurts" && "text-hurts")}>
-            <Link to={{ view: "skill", name: r.name, tab: "evals" }} className="truncate font-medium hover:underline">{r.name}</Link>
-            <Track interval={r.ww.interval} rate={r.ww.win_rate} kind={M.verdictKind(r.ww.verdict)} className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto" />
-            <Verdict kind={r.help.kind} word={r.help.word} />
-          </li>
-        ))}
-      </ul>
-      <Note className="mt-3">Each track runs from 0 to 100%: the bar is the 95% interval, the dot the win rate, the dashed line 50%.</Note>
+      <div data-chart="win-rate">
+        <IntervalList note="Each track runs from 0 to 100%: the bar is the 95% interval, the dot the win rate, the dashed line 50%."
+          rows={rows.map((r) => {
+            const iv = Array.isArray(r.ww.interval) && r.ww.interval.length === 2 ? r.ww.interval : null;
+            return {
+              id: r.name, label: <Link to={{ view: "skill", name: r.name, tab: "evals" }} className="font-medium hover:underline">{r.name}</Link>,
+              value: typeof r.ww.win_rate === "number" ? r.ww.win_rate : null, low: iv ? iv[0] : null, high: iv ? iv[1] : null,
+              verdict: intervalVerdict(r.help.kind), tone: verdictTone(M.verdictKind(r.ww.verdict)), badge: <Verdict kind={r.help.kind} word={r.help.word} />,
+            };
+          })} />
+      </div>
     </Card>
   );
 }
@@ -186,6 +190,9 @@ function Rising({ rows }: { rows: Any[] }) {
   );
 }
 
+// A week's state in the ends tracker: up when no ended run hit a failed tool call, down when half or more did.
+const END_WORDS: Record<BeatState, string> = { ok: "no failed tool call", degraded: "some runs failed a tool call", down: "half or more failed a tool call", none: "no run ended" };
+
 function Ends({ t, names, n, picked }: { t: Any; names: Set<string>; n: number; picked: string | null }) {
   const e = t.ends;
   const ended = e.ended.slice(-n).reduce((a: number, v: number) => a + v, 0);
@@ -218,10 +225,10 @@ function Ends({ t, names, n, picked }: { t: Any; names: Set<string>; n: number; 
           <Note className="mt-2 text-xs">Tallest: {M.durationText(Math.max(...weeks.map((w: Any) => w.median || 0)) || null)}.</Note>
         </div>
         <div className="min-w-0">
-          <h3 className="sh-mono-label mb-2">Ended runs, and those with a failed tool call</h3>
-          <Chart bare kind="stacked" x="week" xLabel="Week" height={180} title="Ended runs per week, with a failed tool call"
-            series={[{ key: "ok", label: "no failed tool call", tone: "muted" }, { key: "failed", label: "a failed tool call", tone: "danger" }]}
-            data={weeks.map((w: Any) => ({ week: M.weekLabel(w.week, ""), ok: w.ok, failed: w.failed }))} />
+          <h3 className="sh-mono-label mb-2">Each week: did a run hit a failed tool call?</h3>
+          <Tracker title="Weeks without a failed tool call" span={M.countOf(n, "week")} words={END_WORDS} className="!shadow-none bg-transparent p-0"
+            beats={weeks.map((w: Any) => ({ id: w.week, label: `${M.weekLabel(w.week, "")}: ${w.ended} ended, ${w.failed} with a failed tool call`,
+              state: !w.ended ? "none" : !w.failed ? "ok" : w.failed * 2 >= w.ended ? "down" : "degraded" }))} />
         </div>
       </div>
       {perSkill.length > 0 && (
@@ -265,7 +272,8 @@ export function TrendsView() {
       lede={<>Usage from the agent tool's hook, run time and failures from its end hooks, verdicts from with/without tests. Made <When iso={m.generated_at} />.</>}>
       <div className="flex flex-wrap items-center gap-3">
         <ScoreTabs current="trends" />
-        <LinkSegments label="Time range" value={String(n)} options={M.TREND_RANGES.map(([k, w]: [number, string]) => [String(k), w, { view: "trends", weeks: k, model: ctx.route.model }])} />
+        <RangeSwitch label="Time range" name="trends.weeks" value={String(n)} onChange={(id) => ctx.go({ view: "trends", weeks: Number(id), model: ctx.route.model })}
+          options={M.TREND_RANGES.map(([k, w]: [number, string]) => ({ id: String(k), label: w, short: `${k}w` }))} />
       </div>
       <div className="space-y-1.5" data-models={String(Object.keys(by).length)}>
         <LinkSegments label="Model" value={picked || ""} options={[["", "All models", { view: "trends", weeks: n }],
@@ -287,7 +295,8 @@ export function TrendsView() {
       ) : (
         <>
           <RunsCard t={t} names={names} n={n} />
-          <div className="grid gap-6 xl:grid-cols-2"><WinRates names={names} /><Rising rows={rows} /></div>
+          <WinRates names={names} />
+          <Rising rows={rows} />
           <Heat t={t} rows={rows} n={n} />
           <Ends t={all} names={names} n={n} picked={picked} />
         </>
