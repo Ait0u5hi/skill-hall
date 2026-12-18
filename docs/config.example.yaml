@@ -14,6 +14,11 @@ sources:
       claude-code: [claude-code]
   - path: ~/src/internal-skills/skills
     private: true                     # its skills (and every copy of them) stay out of `skill-hall site`
+  - path: ~/library/team-skills
+    from:                             # optional: where these skills come from, shown on the page, never published
+      machine: workstation
+      path: ~/src/team-skills/skills
+      how: copied every hour
 
 # Copies that are meant to differ from the reference, registered by location: the copy stays registered when its
 # content changes again, and the difference still shows in the catalog.

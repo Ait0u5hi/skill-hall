@@ -241,7 +241,7 @@ def _release_signals(held) -> None:
 
 
 def settings_view(cfg: Config, home: Path, served_host: str | None = None, served_port: int | None = None,
-                  password_set: bool | None = None) -> dict:
+                  password_set: bool | None = None, state: Path | None = None) -> dict:
     """What the configuration file says, section by section, for the local view's Settings page: the file's own
     values (paths from ~), not what the scan made of them. Page access says whether a page password is set, never the
     password or its hash. The local view only: `site` and `ui --as-published` leave it out."""
@@ -256,14 +256,60 @@ def settings_view(cfg: Config, home: Path, served_host: str | None = None, serve
     return {
         "path": scrub.path(cfg.path),
         "found": cfg.found,
-        "sources": [{"path": scrub.path(s.path), "layout": s.layout} for s in cfg.sources],
+        "sources": [{"path": scrub.path(s.path), "layout": s.layout, "from": dict(s.origin) or None}
+                    for s in cfg.sources],
         "known_forks": [{"path": scrub.path(f.path), "reason": f.reason} for f in cfg.known_forks],
         "agents": agents,
         "ignore": list(cfg.ignore),
         "ui": {"host": cfg.ui_host, "port": cfg.ui_port, "served_host": served_host, "served_port": served_port,
                "password_set": password_set},
         "usage": {"window_days": cfg.usage_window_days, "in_use": cfg.usage_window},
+        "start": start_state(cfg, home, state),
+        "added": added_skills(home, state),
     }
+
+
+def _state(home: Path, state: Path | None) -> Path:
+    from .usage import state_dir
+    return state if state is not None else state_dir(os.environ, home)
+
+
+def start_state(cfg: Config, home: Path, state: Path | None = None) -> dict:
+    """What the page's Get started checklist reads besides the catalog and the hub's machines: whether any usage event
+    was ever recorded here (by this machine's hooks or pushed by another machine), and whether this machine joined a
+    hub. Facts on disk only; the page ticks each step from them."""
+    from .hub import join_files
+    from .usage import usage_dir
+    folder = usage_dir(_state(home, state))
+    try:
+        recorded = any(p.stat().st_size > 0 for p in folder.glob("*.jsonl")) if folder.is_dir() else False
+    except OSError:
+        recorded = False
+    return {"usage_recorded": recorded, "joined_hub": join_files(cfg.path)[0].is_file()}
+
+
+ADDED_SHOWN = 500  # the newest adds the page lists; older ones are still in added.jsonl
+
+
+def added_skills(home: Path, state: Path | None = None) -> list[dict]:
+    """The skills added from a link or a file (addskill.py writes one line per add to added.jsonl), newest last: when,
+    the name, the folder (from ~) and where it came from. A broken line is skipped."""
+    path = _state(home, state) / "added.jsonl"
+    out: list[dict] = []
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and isinstance(row.get("name"), str) and isinstance(row.get("folder"), str):
+                    origin = row.get("origin") if isinstance(row.get("origin"), dict) else None
+                    out.append({"at": row.get("at") if isinstance(row.get("at"), str) else None,
+                                "name": row["name"], "folder": row["folder"], "origin": origin})
+    except OSError:
+        return []
+    return out[-ADDED_SHOWN:]
 
 
 def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: bool = True,
