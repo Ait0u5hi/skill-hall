@@ -8,7 +8,9 @@ import signal
 import sys
 
 from ..bundle import BundleError, build_bundle
+from ..agents import agent_tools
 from ..catalog import build_catalog
+from ..link import apply as apply_links, plan_links
 from ..library import LibraryError, find_skills_ref, skills_ref_version
 from ..lint import lint_catalog
 from ..skillscan import DEFAULT_MIN_SEVERITY, INSTALL, SEVERITIES, at_least, find_tool, scan_catalog
@@ -33,6 +35,36 @@ def cmd_catalog(args: argparse.Namespace) -> int:
         print(line)
     if args.check and catalog["summary"]["check"] == "fail":
         return 1
+    return 0
+
+
+def cmd_link(args: argparse.Namespace) -> int:
+    home, scrub, cfg = load(args)
+    if cfg is None:
+        return 2
+    if not any(src.reach for src in cfg.sources):
+        print("skill-hall link: no source has reach: set, so there is nothing to link. Add `reach: all` (or a list of "
+              "agent tools, or a mapping by tier) to a source in the configuration; docs/catalog.md shows how.")
+        return 0
+    catalog = build_catalog(cfg, home)
+    tools = agent_tools(home, cfg.agents)
+    names = {t.id: t.name for t in tools}
+    plan = plan_links(cfg, catalog, tools)
+    for link in plan.links:
+        print(f"{'link' if args.apply else 'would link'} {scrub.path(link.path)} -> {scrub.path(link.target)} "
+              f"(for {', '.join(names[t] for t in link.tools)})")
+    for skill, why in plan.skipped:
+        print(f"skip {skill}: {scrub.text(why)}")
+    if not args.apply:
+        print(f"skill-hall link: {len(plan.links)} to make; run again with --apply to make them"
+              if plan.links else "skill-hall link: every skill already reaches the agent tools its source names")
+        return 0
+    try:
+        made = apply_links(plan)
+    except OSError as exc:
+        print(f"skill-hall link: cannot make a link: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    print(f"skill-hall link: made {len(made)}; a running skill-hall ui shows them after a rescan")
     return 0
 
 

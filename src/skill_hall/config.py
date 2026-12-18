@@ -7,6 +7,8 @@ file is an empty configuration; a missing file named with --config, or any inval
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -63,6 +65,9 @@ class Source:
     path: Path
     layout: str = "flat"
     private: bool = False  # its skills are left out of everything published (`site`, `ui --as-published`)
+    # Which agent tools `skill-hall link` makes this source's skills reach, as (tier, tool ids) pairs: tier None means
+    # every tier, and ("all",) every agent tool. Empty: link leaves the source alone.
+    reach: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -99,6 +104,35 @@ class Config:
         return self.usage_window_days if self.usage_window_days is not None else DEFAULT_USAGE_WINDOW
 
 
+_TOOL_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+
+
+def _tools(value, where: str) -> tuple[str, ...]:
+    if value == "all":
+        return ("all",)
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and _TOOL_ID.match(v) for v in value):
+        raise ConfigError(f"{where}: all, or a list of agent tool ids such as claude-code, codex, copilot")
+    return tuple(dict.fromkeys(value))
+
+
+def _reach(value, layout: str, where: str) -> tuple:
+    """reach: all | [tool ids] for every skill of the source; with layout tiers, also {tier: all | [tool ids]}."""
+    if value is None:
+        return ()
+    if isinstance(value, dict):
+        if layout != "tiers":
+            raise ConfigError(f"{where}: a mapping by tier needs layout: tiers")
+        out = {}
+        for tier, tools in value.items():
+            if not isinstance(tier, str) or not tier:
+                raise ConfigError(f"{where}: each key is a tier folder name")
+            out[tier] = _tools(tools, f"{where}.{tier}")
+        return tuple(out.items())
+    return ((None, _tools(value, where)),)
+
+
 def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
     shown = HomeScrubber(home).path(path)
     if not path.is_file():
@@ -131,14 +165,15 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
             continue
         if not isinstance(item, dict):
             raise ConfigError(f"{where}: a path, or a mapping with 'path' and optional 'layout' and 'private'")
-        _no_extra(item, ("path", "layout", "private"), where)
+        _no_extra(item, ("path", "layout", "private", "reach"), where)
         layout = item.get("layout", "flat")
         if layout not in LAYOUTS:
             raise ConfigError(f"{where}.layout: {layout!r} is not one of {', '.join(LAYOUTS)}")
         private = item.get("private", False)
         if not isinstance(private, bool):
             raise ConfigError(f"{where}.private: true or false")
-        cfg.sources.append(Source(_path(item.get("path"), home, where + ".path"), layout, private))
+        cfg.sources.append(Source(_path(item.get("path"), home, where + ".path"), layout, private,
+                                  _reach(item.get("reach"), layout, where + ".reach")))
     seen_sources: set[Path] = set()
     for i, src in enumerate(cfg.sources):
         if src.path in seen_sources:

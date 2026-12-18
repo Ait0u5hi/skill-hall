@@ -15,7 +15,7 @@ from .library import cmd_check, cmd_init, cmd_publish
 from .parser import build_parser
 from .settings import cmd_config, cmd_skill, cmd_source
 from .sharing import cmd_hub, cmd_serve
-from .skills import cmd_catalog, cmd_lint, cmd_scan, cmd_site
+from .skills import cmd_catalog, cmd_link, cmd_lint, cmd_scan, cmd_site
 from .ui import cmd_ui
 from .usage import cmd_scorecard, cmd_usage
 
@@ -24,7 +24,7 @@ COMMANDS = {"catalog": cmd_catalog, "ui": cmd_ui, "config": cmd_config, "site": 
             "scorecard": cmd_scorecard, "lint": cmd_lint, "scan": cmd_scan, "eval": cmd_eval,
             "judge-check": cmd_judge_check, "init": cmd_init, "check": cmd_check, "publish": cmd_publish,
             "improve": cmd_improve, "hub": cmd_hub, "serve": cmd_serve, "harvest": cmd_harvest, "snag": cmd_snag,
-            "source": cmd_source, "skill": cmd_skill}
+            "source": cmd_source, "skill": cmd_skill, "link": cmd_link}
 
 
 def main(argv: list[str] | None = None) -> int:

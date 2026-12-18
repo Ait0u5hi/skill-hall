@@ -39,6 +39,24 @@ Exit codes:
 PARSE and UNREADABLE findings are reported but never change the exit code: a broken skill should
 not hide the rest of the catalog.
 
+## Making skills reach every agent tool
+
+A skill in a source loads only in the agent tools whose folders hold it. `skill-hall link` closes
+that gap for each source with `reach:`. It finds the agent tools on this machine that do not load
+one of the source's skills yet and links the skill's reference copy, by its folder name, into the
+personal folder they read (`~/.claude/skills` for Claude Code, `~/.agents/skills` for Codex, Pi,
+Zed and GitHub Copilot, `~/.gemini/config/skills` for Antigravity). One link serves every tool that
+reads its folder, and the folder that serves the most is picked first.
+
+```
+skill-hall link            # prints what it would link; writes nothing
+skill-hall link --apply    # makes the links
+```
+
+It only makes links, so the source stays the one place a skill is edited and removing a link undoes
+it. A path that already exists is never replaced: it is reported as taken. A skill whose front
+matter does not parse is skipped. Run it from a timer to pick up new skills as they land.
+
 ## The configuration
 
 ```yaml
@@ -46,6 +64,9 @@ sources:                      # skills folders, in order of precedence (the firs
   - ~/team-skills/skills      # flat: <name>/SKILL.md
   - path: ~/library/skills
     layout: tiers             # tiers: <tier>/<name>/SKILL.md
+    reach:                    # optional: which agent tools `skill-hall link` makes its skills reach
+      shared: all             #   every agent tool on this machine
+      claude-code: [claude-code]
 known_forks:                  # copies meant to differ from the reference, registered by location
   - path: ~/.agents/skills/release-notes
     reason: generated for another team's tools
@@ -69,6 +90,8 @@ usage:
 - A pattern in `ignore` that matches every file leaves nothing to hash, so no two copies can differ.
 - `agents.<id>.folders` replaces the folders a tool reads for its own and shared skills. Claude
   Code's synced and plugin folders are kept.
+- `reach` is read only by `skill-hall link` (below): `all`, a list of agent tool ids, or, with
+  `layout: tiers`, a mapping from tier folder to either. With no `reach`, link leaves the source alone.
 - `usage.window_days` is how many days of use the web view's Overview, each skill's measures and
   `skill-hall scorecard` count: 30, 60, 90 or 180, and 30 when it is not set. `scorecard --days` still
   wins. A short window calls a skill used once a season unused. `skill-hall config set
