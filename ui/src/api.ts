@@ -161,3 +161,24 @@ export interface SourceCheck {
 export const checkSource = (path: string) => postJSON<{ check?: SourceCheck; problem?: string }>("api/sources/check", { path });
 export const addSource = (path: string, layout?: string) =>
   postJSON<{ added: SourceCheck; job: Job | null; note?: string }>("api/sources/add", layout ? { path, layout } : { path });
+
+// Add a skill (addskill.py): a check reads a GitHub link or an uploaded SKILL.md or .zip into a staged copy and writes
+// nothing in a skills folder; an add copies that staged copy, as checked, into one of the folders the check listed.
+export interface SkillCheck {
+  id: string;
+  name: string;
+  description: string;
+  files: string[];
+  bytes: number;
+  license: string | null;
+  origin: { kind: "github"; repo: string; ref: string; commit: string; path: string; url: string } | { kind: "file" | "folder"; file: string };
+  validator: { passed: boolean; problems: string[]; total: number } | null;
+  warnings: string[];
+  destinations: { value: string; label: string }[];
+  suggested: string;
+}
+export type SkillFrom = { link: string } | { file: { name: string; data: string } };
+/** The check, or the reason it cannot be added (an answer, not a failure). */
+export const checkSkill = (from: SkillFrom) => postJSON<{ check?: SkillCheck; problem?: string }>("api/skills/check", from);
+export const addSkill = (id: string, to: string) =>
+  postJSON<{ added: { name: string; folder: string }; job: Job | null; note?: string }>("api/skills/add", { id, to });
