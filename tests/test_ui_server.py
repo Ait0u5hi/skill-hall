@@ -379,13 +379,14 @@ class SettingsSection(unittest.TestCase):
         self.assertNotIn("settings", json.loads(data))
         self.assertNotIn("measures", json.loads(data))
 
-    def test_a_set_page_password_shows_as_on_and_never_as_its_hash(self):
+    def test_an_account_shows_as_on_and_never_its_hash(self):
         h = Home(self)
         h.skill("src", "alpha")
         cfg = h.config({"sources": ["~/src"]})
-        srv.write_password(srv.password_file(cfg), "correct horse battery")
-        stored = srv.read_password(srv.password_file(cfg))
-        self.assertIsNotNone(stored)
+        accounts = srv.open_accounts(srv.password_file(cfg))
+        accounts.set_up(accounts.open_setup(), "admin", "correct horse battery")  # `skill-hall ui password set`
+        stored = accounts._one("SELECT password FROM accounts WHERE name = 'admin'")[0]
+        self.assertTrue(stored.startswith("$argon2id$"))
         run = UiRun(self, h, "--cache", str(h.root / "cache"))
         status, data = run.get("bundle.json")
         self.assertEqual(status, 200)

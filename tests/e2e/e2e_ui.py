@@ -650,11 +650,9 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
     """The sign-in page of `ui --host`: a wrong page password reads as a sentence, the right one brings the page, and
     its Settings say the page password is on. 127.0.0.2 is a loopback address other than 127.0.0.1, so a browser there
     signs in as any other machine would."""
-    python = Path(skill_hall).parent / "python"
     config = home / ".config" / "skill-hall" / "config.yaml"
-    subprocess.run([str(python), "-c", "import sys; from pathlib import Path; from skill_hall import server as s; "
-                    "s.write_password(s.password_file(Path(sys.argv[1])), sys.argv[2])", str(config), SIGN_IN_WORD],
-                   check=True, env=clean_env(home))
+    subprocess.run([skill_hall, "ui", "password", "set", "--config", str(config)], input=SIGN_IN_WORD + "\n",
+                   text=True, check=True, env=clean_env(home), capture_output=True)  # the first account, admin
     env = {**clean_env(home), "PYTHONUNBUFFERED": "1"}
     proc = subprocess.Popen([skill_hall, "ui", "--host", "127.0.0.2", "--port", "0", "--cache", str(cache)], cwd=str(home),
                             env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -674,11 +672,13 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
         p.goto(url, wait_until="load")
         p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
         r.check(p.locator("h1.brand .logo").count() == 1, "sign-in: the page shows the app's mark")
+        p.fill("#name", "admin")
         p.fill("#current", "not the right one at all")
         p.click("#signin button")
         p.wait_for_function("() => document.getElementById('signin-error').textContent !== ''", timeout=10000)
         said = p.locator("#signin-error").text_content()
-        r.check(said == "That isn't the page password.", "sign-in: a wrong password reads as a sentence", said)
+        r.check(said == "That name and password don't match.", "sign-in: a wrong password reads as a sentence", said)
+        p.fill("#name", "admin")
         p.fill("#current", SIGN_IN_WORD)
         with p.expect_navigation(wait_until="load", timeout=20000):
             p.click("#signin button")
@@ -728,9 +728,8 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
     state = hub.home / ".local" / "state" / "skill-hall"
     config = hub.home / ".config" / "skill-hall" / "config.yaml"
     python = Path(skill_hall).parent / "python"
-    subprocess.run([str(python), "-c", "import sys; from pathlib import Path; from skill_hall import server as s; "
-                    "s.write_password(s.password_file(Path(sys.argv[1])), sys.argv[2])", str(config), SIGN_IN_WORD],
-                   check=True, env=clean_env(hub.home))
+    subprocess.run([skill_hall, "ui", "password", "set", "--config", str(config)], input=SIGN_IN_WORD + "\n",
+                   text=True, check=True, env=clean_env(hub.home), capture_output=True)  # the first account, admin
     keys = {}
     for name in ("laptop-1", "laptop-2"):
         done = _cli(skill_hall, hub.home, "hub", "keys", "add", name)
@@ -786,6 +785,7 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
         p = w.page
         p.goto(url, wait_until="load")
         p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        p.fill("#name", "admin")
         p.fill("#current", SIGN_IN_WORD)
         with p.expect_navigation(wait_until="load", timeout=20000):
             p.click("#signin button")
@@ -865,10 +865,8 @@ def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
                                                        "commit": "a" * 40, "path": "from-link",
                                                        "url": "https://github.com/example/skills"}}) + "\n",
                                        encoding="utf-8")
-    python = Path(skill_hall).parent / "python"
-    subprocess.run([str(python), "-c", "import sys; from pathlib import Path; from skill_hall import server as s; "
-                    "s.write_password(s.password_file(Path(sys.argv[1])), sys.argv[2])", str(config), SIGN_IN_WORD],
-                   check=True, env=clean_env(hub.home))
+    subprocess.run([skill_hall, "ui", "password", "set", "--config", str(config)], input=SIGN_IN_WORD + "\n",
+                   text=True, check=True, env=clean_env(hub.home), capture_output=True)  # the first account, admin
     done = _cli(skill_hall, hub.home, "hub", "keys", "add", "laptop")
     found = re.search(r"\b(shk_[0-9a-f]{64})\b", done.stdout)
     r.check(found is not None, "populated: keys add prints a key", done.stderr[:300])
@@ -900,6 +898,7 @@ def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
         p = w.page
         p.goto(url, wait_until="load")
         p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        p.fill("#name", "admin")
         p.fill("#current", SIGN_IN_WORD)
         with p.expect_navigation(wait_until="load", timeout=20000):
             p.click("#signin button")

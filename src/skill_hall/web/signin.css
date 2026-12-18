@@ -81,3 +81,6 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); ou
 .note { margin: 16px 0 0; font-size: 13px; color: var(--text-2); }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
 [hidden] { display: none !important; }
+button.link { margin: 0; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 400; font-size: 13px; }
+button.link:hover { background: none; color: var(--accent-strong); text-decoration: underline; }
+.codes { margin: 0 0 16px; padding-left: 1.6em; font-family: ui-monospace, Menlo, Consolas, monospace; }

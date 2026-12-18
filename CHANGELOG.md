@@ -10,6 +10,15 @@ change commands or file formats.
   records only whether it loaded the skill: the trigger and false-trigger rates with 95% intervals and the prompts it
   missed. No judge runs. The record (kind `triggers`) holds counts and labels, never the prompts; the scorecard and the
   web view's measures carry the latest per skill under `triggers` (docs/eval.md, Trigger test).
+- `skill-hall ui --host` has accounts in place of the one page password: each person signs in with a name and a
+  password, and has a role (reader, editor or admin) that says what they may do. The first account, made through the
+  setup link or `skill-hall ui password set`, is an admin who invites the others (`skill-hall ui accounts invite
+  ROLE`, or the page's API). Each account gets ten backup codes, shown once, and an admin can make a one-time reset
+  link for someone locked out. An existing page password is retired at the first start (renamed
+  `page-password.retired`): it was shared, so it would have made everyone who knew it an admin; make the first
+  account as for a new install. Passwords now need at least 15 characters. POSTs with `Sec-Fetch-Site: none`, or an
+  Origin whose scheme is not the one the browser used, are refused (403). Sign-ins and account changes go to an audit log beside the
+  accounts (docs/ui.md, Accounts and roles).
 - `skill-hall listing` adds one row per source (your own skills, synced claude.ai copies, each plugin): skills listed,
   skills run in the window, skills never run and the characters they take, with the fix for that kind of source
   (`skillOverrides` for your own, `/plugin` for a plugin's, which cannot be turned off one skill at a time). "Never

@@ -1,8 +1,10 @@
-"""`skill-hall ui --host` (ADR 0008, amended 2026-12-13, after agent-workroom's decisions.md entry 12): any address but
-127.0.0.1 is behind a page password, kept only as an Argon2id hash in agent-workroom's format. With none set yet the start prints a one-time setup
-link, and the browser that opens it chooses one. Other browsers get a sign-in page and a session cookie; this user's
-own browser on this machine needs none. Wrong passwords and setup codes: 5 a minute or 30 an hour. POST is taken only
-on the three sign-in endpoints, as small JSON from the page's own origin; the page itself stays read-only."""
+"""`skill-hall ui --host` (ADR 0008, amended 2026-12-13, after agent-workroom's decisions.md entry 12; accounts from
+the shared sign-in gate since 2026-12-18): any address but 127.0.0.1 is behind accounts, each password kept only as an
+Argon2id hash in agent-workroom's format. With none yet the start prints a one-time setup link, and the browser that
+opens it makes the first account, an admin. A page password set before accounts becomes that admin. Other browsers get
+a sign-in page and a session cookie; this user's own browser on this machine needs none. Wrong passwords and codes: 5 a
+minute or 30 an hour. POST is taken only on the sign-in endpoints, the write actions and the admin's account changes,
+as small JSON from the page's own origin."""
 
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -25,8 +28,24 @@ from catalog_fixtures import Home, clean_env
 from skill_hall.cli import ui as cli_ui
 from skill_hall import server as srv
 from skill_hall.config import ConfigError, load_config
-from skill_hall.server import (UiServer, check_password, hash_password, password_problem, peer_kind, same_user_peer, socket_owner,
-                               write_password)
+from skill_hall.gate import app_gate as gate
+from skill_hall.gate.app_gate import check_password, hash_password, password_problem
+from skill_hall.server import UiServer, peer_kind, same_user_peer, socket_owner
+
+
+def write_password(path: Path, typed: str) -> None:
+    """A page password as skill-hall kept it before accounts: one Argon2id hash in a 0600 file. The server makes it
+    the first admin account, named admin."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.write_text(hash_password(typed) + "\n", encoding="ascii")
+    path.chmod(0o600)
+
+
+def stored_of(path: Path, name: str = "admin") -> str:
+    """The hash an account keeps, read from the accounts file beside the old page password's."""
+    import sqlite3
+    with sqlite3.connect(path.parent / srv.ACCOUNTS_DB) as db:
+        return db.execute("SELECT password FROM accounts WHERE name = ?", (name,)).fetchone()[0]
 
 PASSWORD = "correct horse battery"
 ELSEWHERE = "skills.example"
@@ -86,13 +105,18 @@ def post(port: int, path: str, value, host: str | None = None, headers: dict | N
 
 
 def chosen(code: str, typed: str) -> dict:
-    """The body of a setup request."""
-    return dict(code=code, password=typed)
+    """The body of a setup request: the first account, named admin."""
+    return dict(code=code, name="admin", password=typed)
 
 
 def given(typed: str) -> dict:
-    """The body of a sign-in request."""
-    return dict(password=typed)
+    """The body of a sign-in request, as the admin."""
+    return dict(name="admin", password=typed)
+
+
+def as_account(name: str, typed: str = PASSWORD) -> dict:
+    """A name and a password, as the sign-in and invite bodies carry them."""
+    return dict(name=name, password=typed)
 
 
 def session_of(headers) -> str:
@@ -123,14 +147,10 @@ class Passwords(unittest.TestCase):
                        good.replace("t=2", "t=99"), good[:-6] + "!!!!!!"):
             with self.subTest(stored=stored):
                 self.assertFalse(check_password(stored, PASSWORD))
-        folder = Path(tempfile.mkdtemp(prefix="skill-hall-pw-"))
-        self.addCleanup(lambda: [q.unlink() for q in folder.iterdir()] and None or folder.rmdir())
-        (folder / "page-password").write_text(scrypt + "\n")
-        self.assertIsNone(srv.read_password(folder / "page-password"), "an old scrypt file is no password")
 
     def test_a_short_or_multi_line_password_is_refused(self):
         self.assertIsNone(password_problem(PASSWORD))
-        self.assertIn("at least 12", password_problem("short"))
+        self.assertIn("at least 15", password_problem("short"))
         self.assertIn("one line", password_problem("twelve chars\nmore"))
 
     def test_a_server_without_a_password_file_is_refused(self):
@@ -149,15 +169,16 @@ class _Served(unittest.TestCase):
 
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="skill-hall-pw-"))
-        self.addCleanup(lambda: [p.unlink() for p in self.folder.iterdir()] and None or self.folder.rmdir())
+        self.addCleanup(shutil.rmtree, self.folder, True)
         self.file = self.folder / "page-password"
         self.clock = Clock()
 
     def serve(self, protected: bool, **kwargs) -> UiServer:
-        if protected:
-            write_password(self.file, PASSWORD)
         server = UiServer(self.out, self.manifest, port=0, host="localhost", password_path=self.file,
                           clock=self.clock, **kwargs)
+        if protected and not server.accounts.has_accounts():  # the first admin, as `ui password set` makes it
+            server.accounts.set_up(server.accounts.open_setup(), "admin", PASSWORD)
+            server.setup_code = None
         server.peer_kind = lambda peer, here: "away"
         server.start()
         self.addCleanup(server.server_close)
@@ -183,7 +204,7 @@ class SetupLink(_Served):
         for path in ("/signin.js", "/signin.css"):
             self.assertEqual(request(server.port, "GET", path)[0], 200)
         status, _, body = request(server.port, "GET", "/api/signin")
-        self.assertEqual(json.loads(body), {"password_set": False, "signed_in": False})
+        self.assertEqual(json.loads(body), {"password_set": False, "signed_in": False, "name": None, "role": None})
         for path in ("/catalog.json", "/app.js", "/api/anything"):
             with self.subTest(path=path):
                 status, _, body = request(server.port, "GET", path)
@@ -197,31 +218,35 @@ class SetupLink(_Served):
         code = server.setup_code
         status, _, body = post(server.port, "/api/setup", chosen(code, "short"))
         self.assertEqual(status, 400, "a short password keeps the code")
-        self.assertIn(b"at least 12", body)
-        self.assertFalse(self.file.exists())
-        status, headers, _ = post(server.port, "/api/setup", chosen(code, PASSWORD))
+        self.assertIn(b"at least 15", body)
+        self.assertFalse(server.accounts.has_accounts())
+        status, headers, body = post(server.port, "/api/setup", chosen(code, PASSWORD))
         self.assertEqual(status, 200)
-        self.assertTrue(check_password(self.file.read_text(), PASSWORD))
-        self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
+        self.assertEqual(len(json.loads(body)["backup_codes"]), 10, "the first account's backup codes, shown once")
+        self.assertTrue(check_password(stored_of(self.file), PASSWORD))
+        self.assertNotIn(PASSWORD.encode(), (self.folder / srv.ACCOUNTS_DB).read_bytes())
+        self.assertEqual(stat.S_IMODE((self.folder / srv.ACCOUNTS_DB).stat().st_mode), 0o600)
         session = session_of(headers)
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=session)[0], 200)
+        self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", cookie=session)[2])["role"], "admin")
         self.assertEqual(post(server.port, "/api/setup", chosen(code, "another one, longer"))[0], 409)
-        self.file.unlink()  # cleared while running: the code stays used, and nothing is served
-        self.assertEqual(post(server.port, "/api/setup", chosen(code, PASSWORD))[0], 403)
-        self.assertEqual(request(server.port, "GET", "/")[0], 403)
 
     def test_a_wrong_code_is_refused_and_counted(self):
         server = self.serve(protected=False)
-        other = self.serve(protected=False)
+        elsewhere = Path(tempfile.mkdtemp(prefix="skill-hall-pw-"))
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        other_file = elsewhere / "page-password"
+        other = UiServer(self.out, self.manifest, 0, "localhost", other_file)
+        self.addCleanup(other.server_close)
         self.assertNotEqual(server.setup_code, other.setup_code, "each start makes its own code")
         for code in (other.setup_code, "", "0" * 32):
             self.assertEqual(post(server.port, "/api/setup", chosen(code, PASSWORD))[0], 403)
-        self.assertEqual(len(server.gate.wrong), 3)
-        for _ in range(srv.TRIES_PER_MINUTE - 3):
+        self.assertEqual(len(server.accounts.limiter.tries), 3)
+        for _ in range(gate.TRIES_PER_MINUTE - 3):
             post(server.port, "/api/setup", chosen("nope", PASSWORD))
         status, _, _ = post(server.port, "/api/setup", chosen(server.setup_code, PASSWORD))
         self.assertEqual(status, 429, "too many wrong codes: not even the right one is checked")
-        self.assertFalse(self.file.exists())
+        self.assertFalse(server.accounts.has_accounts())
 
 
 class SignIn(_Served):
@@ -232,7 +257,7 @@ class SignIn(_Served):
         self.assertIn(b'id="signin"', body)
         self.assertNotIn(b"alpha", body)
         self.assertEqual(json.loads(request(server.port, "GET", "/api/signin")[2]),
-                         {"password_set": True, "signed_in": False})
+                         {"password_set": True, "signed_in": False, "name": None, "role": None})
         for path in ("/catalog.json", "/index.html/x", "/bundle.json"):
             self.assertEqual(request(server.port, "GET", path)[0], 401)
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie="0" * 64)[0], 401, "a made-up session")
@@ -250,8 +275,8 @@ class SignIn(_Served):
             self.assertEqual(request(server.port, "GET", path, cookie=session)[0], 200)
         self.assertIn(b"app.js", request(server.port, "GET", "/", cookie=session)[2], "the page itself, not sign-in")
         self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", cookie=session)[2]),
-                         {"password_set": True, "signed_in": True})
-        _, headers, _ = self.sign_in(server, headers={"X-Forwarded-Proto": "https"})
+                         {"password_set": True, "signed_in": True, "name": "admin", "role": "admin"})
+        _, headers, _ = self.sign_in(server, headers={"X-Forwarded-Proto": "https", "Origin": f"https://{ELSEWHERE}"})
         self.assertTrue(headers["Set-Cookie"].endswith("; Secure"), "HTTPS at the proxy: Secure")
 
     def test_sign_out_ends_the_session(self):
@@ -263,15 +288,26 @@ class SignIn(_Served):
         self.assertIn("Max-Age=0", headers["Set-Cookie"])
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=session)[0], 401)
 
-    def test_a_new_password_or_none_ends_every_session(self):
+    def test_a_new_password_ends_every_session_of_that_account(self):
         server = self.serve(protected=True)
         sessions = [session_of(self.sign_in(server)[1]) for _ in range(2)]
-        write_password(self.file, "a different page password")
+        accounts = server.accounts
+        accounts.use_reset(accounts.offline_reset("admin"), "a different page password")  # `ui password set`
         for session in sessions:
             self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=session)[0], 401)
-        session = session_of(self.sign_in(server, "a different page password")[1])
-        self.file.unlink()
-        self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=session)[0], 403)
+        self.assertEqual(self.sign_in(server)[0], 401, "the old password no longer works")
+        self.assertEqual(self.sign_in(server, "a different page password")[0], 200)
+
+    def test_a_page_password_set_before_accounts_is_retired_not_adopted(self):
+        # A shared page password could be shorter than an account's and had no backup codes: it makes no admin.
+        write_password(self.file, "twelve chars")
+        server = self.serve(protected=False)
+        self.assertTrue(server.retired_password)
+        self.assertFalse(self.file.exists())
+        self.assertTrue(self.file.with_name("page-password.retired").exists(), "kept, to undo by renaming back")
+        self.assertFalse(server.accounts.has_accounts())
+        self.assertIsNotNone(server.setup_url, "the first account is made as for a new install")
+        self.assertEqual(post(server.port, "/api/signin", as_account("admin", "twelve chars"))[0], 409)
 
     def test_a_session_lasts_a_week(self):
         server = self.serve(protected=True)
@@ -290,17 +326,17 @@ class SignIn(_Served):
             thread.start()
         for thread in threads:
             thread.join()
-        self.assertEqual(statuses.count(401), srv.TRIES_PER_MINUTE, "only five are checked, however they arrive")
-        self.assertEqual(statuses.count(429), 20 - srv.TRIES_PER_MINUTE)
+        self.assertEqual(statuses.count(401), gate.TRIES_PER_MINUTE, "only five are checked, however they arrive")
+        self.assertEqual(statuses.count(429), 20 - gate.TRIES_PER_MINUTE)
 
     def test_five_wrong_a_minute_or_thirty_an_hour_stop_the_checking_for_a_while(self):
         server = self.serve(protected=True)
-        for _ in range(srv.TRIES_PER_MINUTE):
+        for _ in range(gate.TRIES_PER_MINUTE):
             self.assertEqual(self.sign_in(server, "wrong password!")[0], 401)
         self.assertEqual(self.sign_in(server)[0], 429, "not even the right one is checked")
         self.clock.now += 61
         self.assertEqual(self.sign_in(server)[0], 200)
-        for _ in range(srv.TRIES_PER_HOUR - srv.TRIES_PER_MINUTE):
+        for _ in range(gate.TRIES_PER_HOUR - gate.TRIES_PER_MINUTE):
             self.clock.now += 13  # under five a minute
             self.assertEqual(self.sign_in(server, "wrong password!")[0], 401)
         self.assertEqual(self.sign_in(server)[0], 429, "thirty in the hour")
@@ -308,7 +344,100 @@ class SignIn(_Served):
         self.assertEqual(self.sign_in(server)[0], 200)
 
 
+class Roles(_Served):
+    """Each account has a role: a reader sees the catalog, an editor also starts jobs and makes changes, an admin also
+    manages accounts and the hub's machines. Invites, reset links and backup codes over HTTP."""
+
+    def admin(self, server: UiServer) -> str:
+        return session_of(self.sign_in(server)[1])
+
+    def invite(self, server: UiServer, admin: str, role: str, name: str) -> str:
+        status, _, body = request(server.port, "POST", "/api/accounts/invite", cookie=admin,
+                                  body=json.dumps({"role": role}).encode(), headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 200, body)
+        code = re.fullmatch(r"/#invite=([0-9a-f]{32})", json.loads(body)["link"]).group(1)
+        status, headers, body = post(server.port, "/api/accept", dict(code=code, **as_account(name)))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(json.loads(body)["backup_codes"]), 10)
+        return session_of(headers)
+
+    def write(self, server: UiServer, path: str, session: str, value: dict | None = None) -> int:
+        return request(server.port, "POST", path, cookie=session, body=json.dumps(value or {}).encode(),
+                       headers={"Content-Type": "application/json"})[0]
+
+    def test_a_reader_reads_but_never_writes(self):
+        server = self.serve(protected=True)
+        reader = self.invite(server, self.admin(server), "reader", "rita")
+        self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=reader)[0], 200)
+        for path in ("/api/rescan", "/api/evals", "/api/sources/add", "/api/machines/revoke",
+                     "/api/accounts/invite"):
+            with self.subTest(path=path):
+                self.assertEqual(self.write(server, path, reader, {"role": "admin"}), 403)
+        self.assertEqual(request(server.port, "GET", "/api/accounts", cookie=reader)[0], 403)
+
+    def test_an_editor_writes_but_does_not_manage(self):
+        server = self.serve(protected=True)
+        editor = self.invite(server, self.admin(server), "editor", "eve")
+        self.assertEqual(self.write(server, "/api/rescan", editor), 503, "past the role check: no jobs here")
+        self.assertEqual(self.write(server, "/api/machines/revoke", editor), 403)
+        self.assertEqual(self.write(server, "/api/accounts/invite", editor, {"role": "reader"}), 403)
+
+    def test_an_admin_manages_accounts(self):
+        server = self.serve(protected=True)
+        admin = self.admin(server)
+        self.invite(server, admin, "reader", "rita")
+        status, _, body = request(server.port, "GET", "/api/accounts", cookie=admin)
+        listed = {a["name"]: a for a in json.loads(body)["accounts"]}
+        self.assertEqual({n: a["role"] for n, a in listed.items()}, {"admin": "admin", "rita": "reader"})
+        self.assertNotIn(b"argon2", body)
+        rita = listed["rita"]["id"]
+        self.assertEqual(self.write(server, "/api/accounts/role", admin, {"account": rita, "role": "editor"}), 200)
+        status, _, body = request(server.port, "POST", "/api/accounts/reset", cookie=admin,
+                                  body=json.dumps({"account": rita}).encode(),
+                                  headers={"Content-Type": "application/json"})
+        code = re.fullmatch(r"/#reset=([0-9a-f]{32})", json.loads(body)["link"]).group(1)
+        status, headers, body = post(server.port, "/api/reset", dict(code=code, password="rita's brand new password"))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(post(server.port, "/api/signin", as_account("rita"))[0], 401)
+        rita_session = session_of(headers)
+        self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", cookie=rita_session)[2])["role"],
+                         "editor")
+        self.assertEqual(self.write(server, "/api/accounts/delete", admin, {"account": rita}), 200)
+        self.assertEqual(request(server.port, "GET", "/catalog.json", cookie=rita_session)[0], 401)
+
+    def test_a_backup_code_signs_in_once(self):
+        server = self.serve(protected=False)
+        status, _, body = post(server.port, "/api/setup", chosen(server.setup_code, PASSWORD))
+        codes = json.loads(body)["backup_codes"]
+        status, headers, _ = post(server.port, "/api/signin", dict(name="admin", backup_code=codes[0]))
+        self.assertEqual(status, 200)
+        self.assertEqual(post(server.port, "/api/signin", dict(name="admin", backup_code=codes[0]))[0], 401)
+
+    def test_account_changes_are_in_the_audit_log_without_secrets(self):
+        server = self.serve(protected=True)
+        admin = self.admin(server)
+        self.invite(server, admin, "reader", "rita")
+        self.sign_in(server, "wrong password!")
+        log = (self.folder / srv.AUDIT_LOG).read_text()
+        self.assertEqual(stat.S_IMODE((self.folder / srv.AUDIT_LOG).stat().st_mode), 0o600)
+        for secret in (PASSWORD, admin, "rita"):
+            self.assertNotIn(secret, log)
+        actions = [json.loads(line)["action"] for line in log.splitlines()]
+        for action in ("account.create", "invite.create", "signin"):
+            self.assertIn(action, actions)
+
+
 class Posting(_Served):
+    def test_a_post_the_browser_did_not_make_from_this_page_is_refused(self):
+        server = self.serve(protected=True)
+        for headers in ({"Sec-Fetch-Site": "none"}, {"Sec-Fetch-Site": "same-site"},
+                        {"Origin": f"http://{ELSEWHERE}", "X-Forwarded-Proto": "https"},
+                        {"Origin": f"https://{ELSEWHERE}"}):
+            with self.subTest(headers=headers):
+                self.assertEqual(post(server.port, "/api/signin", given(PASSWORD), headers=headers)[0], 403)
+        self.assertEqual(post(server.port, "/api/signin", given(PASSWORD),
+                              headers={"Origin": f"https://{ELSEWHERE}", "X-Forwarded-Proto": "https"})[0], 200)
+
     def test_a_post_from_another_origin_or_not_small_json_is_refused(self):
         server = self.serve(protected=True)
         typed = json.dumps(given(PASSWORD)).encode()
@@ -326,7 +455,7 @@ class Posting(_Served):
                 self.assertEqual(request(server.port, "POST", "/api/signin", headers=headers, body=body)[0], want)
         self.assertEqual(request(server.port, "POST", "/api/signin", headers={"Content-Type": "application/json"},
                                  body=typed)[0], 200, "no Origin, as from curl: taken")
-        self.assertEqual(len(server.gate.wrong), 0, "a refused post is not a wrong guess")
+        self.assertEqual(len(server.accounts.limiter.tries), 0, "a refused post is not a wrong guess")
 
     def test_post_is_taken_only_on_the_sign_in_endpoints_and_other_methods_never(self):
         server = self.serve(protected=True)
@@ -358,7 +487,7 @@ class OwnBrowser(_Served):
                 self.assertEqual(status, 200)
                 self.assertIn(b"alpha", body)
                 self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", host=host)[2]),
-                                 {"password_set": True, "signed_in": False})
+                                 {"password_set": True, "signed_in": False, "name": None, "role": "admin"})
         for host, headers in ((ELSEWHERE, {}), (f"localhost:{server.port + 1}", {}),
                               (f"localhost:{server.port}", {"X-Forwarded-For": "192.0.2.1"}),
                               (f"localhost:{server.port}", {"Forwarded": "for=192.0.2.1"}),
@@ -377,7 +506,7 @@ class OwnBrowser(_Served):
         status, _, body = request(loop.port, "GET", "/catalog.json", host=here)
         self.assertEqual(status, 403)
         self.assertIn(b"another user", body)
-        write_password(self.file, PASSWORD)
+        loop.accounts.set_up(loop.accounts.open_setup(), "admin", PASSWORD)  # `skill-hall ui password set`
         self.assertEqual(request(loop.port, "GET", "/catalog.json", host=here)[0], 401)
         session = session_of(post(loop.port, "/api/signin", given(PASSWORD), host=here)[1])
         self.assertEqual(request(loop.port, "GET", "/catalog.json", host=here, cookie=session)[0], 200)
@@ -414,7 +543,7 @@ class ServesLoopback(unittest.TestCase):
 
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="skill-hall-lo-"))
-        self.addCleanup(self.folder.rmdir)
+        self.addCleanup(shutil.rmtree, self.folder, True)
 
     def served(self, host: str) -> bool:
         try:
@@ -574,35 +703,47 @@ class Command(unittest.TestCase):
         return subprocess.run([sys.executable, "-m", "skill_hall", "ui", "password", *what], input=text, text=True,
                               env=clean_env(self.h.home), capture_output=True, timeout=60)
 
-    def test_set_keeps_only_a_hash_readable_by_this_user_and_bare_password_is_set(self):
+    def accounts(self, *what: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-m", "skill_hall", "ui", "accounts", *what], text=True,
+                              env=clean_env(self.h.home), capture_output=True, timeout=60)
+
+    def test_set_makes_the_first_admin_then_resets_and_keeps_only_hashes(self):
         for what in ((), ("set",)):
             with self.subTest(what=what):
                 done = self.password(*what, text=PASSWORD + "\n")
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertNotIn(str(self.h.home), done.stdout)
-                stored = self.file.read_text()
-                self.assertNotIn(PASSWORD, stored)
+                self.assertEqual(len(re.findall(r"^  [a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$", done.stdout, re.M)), 10,
+                                 "ten backup codes, shown once")
+                stored = stored_of(self.file)
                 self.assertTrue(check_password(stored, PASSWORD))
-                self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
-                self.assertEqual(sorted(p.name for p in self.file.parent.iterdir() if p.name.startswith(".")), [])
+                db = self.file.parent / srv.ACCOUNTS_DB
+                self.assertNotIn(PASSWORD.encode(), db.read_bytes())
+                self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
 
     def test_a_short_password_changes_nothing(self):
         self.assertEqual(self.password("set", text=PASSWORD + "\n").returncode, 0)
-        before = self.file.read_text()
+        before = stored_of(self.file)
         done = self.password("set", text="short\n")
         self.assertEqual(done.returncode, 2)
-        self.assertIn("at least 12", done.stderr)
-        self.assertEqual(self.file.read_text(), before)
+        self.assertIn("at least 15", done.stderr)
+        self.assertEqual(stored_of(self.file), before)
 
-    def test_status_and_clear(self):
-        self.assertIn("no page password is set", self.password("status").stdout)
+    def test_status_clear_and_accounts(self):
+        self.assertIn("no account yet", self.password("status").stdout)
         self.password("set", text=PASSWORD + "\n")
-        self.assertIn("a page password is set", self.password("status").stdout)
+        self.assertIn("admin\tadmin\tperson", self.password("status").stdout)
         done = self.password("clear")
+        self.assertEqual(done.returncode, 2, "there is no single page password to clear")
+        self.assertIn("accounts delete", done.stderr)
+        done = self.accounts("invite", "editor")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertFalse(self.file.exists())
-        self.assertIn("no page password is set", self.password("status").stdout)
-        self.assertEqual(self.password("clear").returncode, 0, "clearing twice is fine")
+        self.assertRegex(done.stdout, r"/#invite=[0-9a-f]{32}")
+        self.assertEqual(self.accounts("role", "nobody", "reader").returncode, 2)
+        self.assertEqual(self.accounts("delete", "admin").returncode, 2, "the last admin stays")
+        self.assertEqual(self.accounts("invite", "superuser").returncode, 2)
+        self.assertEqual(self.accounts("frobnicate").returncode, 2)
+        self.assertIn("admin\tadmin", self.accounts().stdout)
 
     def start(self, *args: str, env: dict | None = None):
         proc = subprocess.Popen([sys.executable, "-m", "skill_hall", "ui", *args, "--port", "0", "--cache",
@@ -636,11 +777,10 @@ class Command(unittest.TestCase):
         port = int(re.search(r"^Open http://localhost:(\d+)/$", "\n".join(lines), re.M).group(1))
         link = re.search(rf"^  http://localhost:{port}/#setup=([0-9a-f]{{32}})$", "\n".join(lines), re.M)
         self.assertIsNotNone(link, lines)
-        self.assertFalse(self.file.exists())
         self.assertEqual(request(port, "GET", "/catalog.json")[0], 401)
         status, headers, _ = post(port, "/api/setup", chosen(link.group(1), PASSWORD))
         self.assertEqual(status, 200)
-        self.assertTrue(check_password(self.file.read_text(), PASSWORD))
+        self.assertTrue(check_password(stored_of(self.file), PASSWORD))
         self.assertEqual(request(port, "GET", "/catalog.json", cookie=session_of(headers))[0], 200)
         bundle = json.loads(request(port, "GET", "/bundle.json", cookie=session_of(headers))[2])
         self.assertIs(bundle.get("signin"), True, "the page offers a sign-out")

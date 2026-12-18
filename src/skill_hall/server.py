@@ -3,12 +3,13 @@
 The page sits at / and is reached as agent-workroom's page is (its decisions.md, entry 12; ADR 0008, amended
 2026-12-13). A request is this user's own when it comes over loopback from a socket the kernel says this user owns
 (/proc/net/tcp; where that table cannot be read, no request is), is addressed to 127.0.0.1:<port> or localhost:<port>,
-and carries no forwarding header: it needs no sign-in. Any other needs a session cookie made under the page password
-set now, kept only as an Argon2id hash and read from its file at each request, so `skill-hall ui password set` or
-`clear` ends every session at once. With no password set, any other request is refused (403), except that on an
-address other than 127.0.0.1 the start prints a one-time setup link (/#setup=<code>, the code never in a request line),
-and the browser that opens it chooses the password. Wrong passwords and setup codes: 5 a minute or 30 an hour, then
-nothing is checked for a while (429). HTTPS and single sign-on are left to whatever the user puts in front.
+and carries no forwarding header: it needs no sign-in, and acts as an admin. Any other needs a session cookie of an
+account (the shared sign-in gate's local accounts, in src/skill_hall/gate/, each password kept only as an Argon2id
+hash), whose role says what it may do: a reader reads, an editor also writes, an admin also manages accounts and the
+hub's machines. With no account, any other request is refused (403), except that on an address other than 127.0.0.1
+the start prints a one-time setup link (/#setup=<code>, the code never in a request line), and the browser that opens
+it makes the first account, an admin. Wrong passwords and codes: 5 a minute or 30 an hour, then nothing is checked for
+a while (429). HTTPS is left to whatever the user puts in front.
 
 Every request is checked in this order: the method is GET or HEAD, or POST to one of the three sign-in endpoints or
 the write actions, /api/rescan, /api/evals, /api/machines/revoke, /api/improve/apply,
@@ -25,42 +26,40 @@ user only, and removes it when it stops; a run folder whose process has ended is
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import ipaddress
 import json
 import os
 import re
-import secrets
 import socket
 import sys
 import threading
 import time
-from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from argon2 import PasswordHasher, Type
-from argon2.exceptions import Argon2Error, InvalidHashError
 
 from .bundle import header_policy, is_marked_folder, marked_folder, remove_marked_folder
+from .gate.accounts import Accounts, Who
+from .gate.app_gate import Refused as GateRefused
+from .gate.audit import AuditLog
 from .hub import EVENTS_BODY_LIMIT, EVENTS_PER_POST
 from .jobs import JobRefused
 
 LOOPBACK = "127.0.0.1"
-PASSWORD_MIN = 12
-# Argon2id with the defaults of the Rust argon2 crate 0.6.0, as agent-workroom hashes its page password: 19 MiB, two
-# passes, one lane, a 32-byte hash and a 16-byte salt, kept as a PHC string ($argon2id$v=19$m=19456,t=2,p=1$...).
-HASHER = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1, hash_len=32, salt_len=16, type=Type.ID)
-STORED = re.compile(r"^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$")
 HASH_FILE = "page-password"
-TRIES_PER_MINUTE, TRIES_PER_HOUR = 5, 30  # wrong passwords or setup codes before nothing is checked for a while
 COOKIE = "skill_hall_session"
 SESSION_SECONDS = 7 * 24 * 3600  # how long a sign-in lasts; every session also ends at the stop or a new password
 BODY_LIMIT = 4096  # bytes in a POST body
 FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
-SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup")
+SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup", "/api/accept", "/api/reset")
+# The page's roles, lowest first (the shared gate's SI-21): a reader sees the catalog, an editor also starts jobs and
+# makes changes, an admin also manages accounts and the hub's machines.
+ROLES = ("reader", "editor", "admin")
+ADMIN_PATHS = ("/api/machines/revoke",)  # write actions only an admin takes
+ACCOUNT_POSTS = ("/api/accounts/invite", "/api/accounts/role", "/api/accounts/delete", "/api/accounts/reset")
+ACCOUNTS_DB, AUDIT_LOG = "accounts.db", "audit.log"  # beside the page password's old file
+OWNER = Who("owner", "owner", "person", "admin", "owner")  # this user's own browser on this machine (SI-1)
 JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
 ACT_PATHS = ("/api/machines/revoke", "/api/improve/apply",  # the quick changes it can ask for, done at once
              "/api/sources/check", "/api/sources/add", "/api/skills/check", "/api/skills/add")
@@ -68,12 +67,12 @@ UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger bod
 UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
 WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
-POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + (EVENTS_PATH,)
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + (EVENTS_PATH,)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
                 "/signin.css": ("signin.css", "text/css; charset=utf-8")}
-NO_PASSWORD_YET = "no page password yet: open the one-time setup link printed where skill-hall ui was started"
+NO_PASSWORD_YET = "no account yet: open the one-time setup link printed where skill-hall ui was started"
 RUN_FOLDER = re.compile(r"^run-([1-9][0-9]*)-[a-z0-9_]{8}$")  # run-<process id>-<mkdtemp's 8 characters>
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -102,129 +101,19 @@ class Refused(Exception):
         self.extra = extra or {}  # more fields for the JSON answer
 
 
-def _digest(text: str) -> bytes:
-    return hashlib.sha256(text.encode("utf-8", "replace")).digest()
-
-
-def cookie_of(header: str | None) -> str | None:
-    """The session cookie's value in a Cookie header, if there is one."""
-    for pair in (header or "").split(";"):
-        name, sep, value = pair.strip().partition("=")
-        if sep and name == COOKIE:
-            return value
-    return None
-
-
-class Gate:
-    """The page password's side of the server, as in agent-workroom (decisions.md, entry 12): who has signed in, the
-    recent wrong guesses, and the one-time setup code. Sessions are random tokens kept in memory only, each made under
-    the hash that was set then; the password file is read at each check, so a new password or none ends them all."""
-
-    def __init__(self, password_path: Path, clock=time.time) -> None:
-        self.path = password_path
-        self.clock = clock
-        self.sessions: dict[bytes, tuple[float, bytes]] = {}  # digest of the token -> (expires, digest of the hash)
-        self.wrong: deque[float] = deque()
-        self.setup: bytes | None = None  # digest of the setup code while one waits to be used
-        self.lock = threading.Lock()
-        self.setup_lock = threading.Lock()  # held through a whole setup, so two browsers cannot both choose
-        # Held through each password check, so guesses sent at once are counted one after another (each sees the
-        # wrong ones before it) and only one Argon2 hash, with its 19 MiB, is worked out at a time.
-        self.check_lock = threading.Lock()
-
-    def stored(self) -> str | None:
-        return read_password(self.path)
-
-    def open_setup(self) -> str:
-        """Make the one-time setup code, in place of any earlier one; it is shown in the terminal alone."""
-        code = secrets.token_hex(16)
-        with self.lock:
-            self.setup = _digest(code)
-        return code
-
-    def in_setup(self) -> bool:
-        with self.lock:
-            return self.setup is not None
-
-    def too_many(self, at: float) -> bool:
-        with self.lock:
-            while self.wrong and self.wrong[0] <= at - 3600:
-                self.wrong.popleft()
-            last_minute = sum(1 for t in self.wrong if t > at - 60)
-            return last_minute >= TRIES_PER_MINUTE or len(self.wrong) >= TRIES_PER_HOUR
-
-    def guessed_wrong(self, at: float) -> None:
-        with self.lock:
-            self.wrong.append(at)
-
-    def new_session(self, stored: str, at: float) -> str:
-        session = secrets.token_hex(32)
-        with self.lock:
-            self.sessions = {k: v for k, v in self.sessions.items() if v[0] > at}
-            self.sessions[_digest(session)] = (at + SESSION_SECONDS, _digest(stored))
-        return session
-
-    def signed_in(self, cookie_header: str | None, stored: str) -> bool:
-        session = cookie_of(cookie_header)
-        if not session:
-            return False
-        with self.lock:
-            found = self.sessions.get(_digest(session))
-        return found is not None and found[0] > self.clock() and hmac.compare_digest(found[1], _digest(stored))
-
-    def sign_in(self, given: str, stored: str) -> str:
-        with self.check_lock:
-            at = self.clock()
-            if self.too_many(at):
-                raise Refused(429, "too many wrong passwords: wait a minute and try again")
-            if not check_password(stored, given):
-                self.guessed_wrong(at)
-                raise Refused(401, "that is not the page password")
-        return self.new_session(stored, at)
-
-    def set_up(self, code: str, chosen: str) -> str:
-        """Choose the first password with the setup code: the right code, unused, and an acceptable password keep a
-        hash of it, use the code up and sign this browser in. Returns the session for the cookie."""
-        with self.setup_lock:
-            at = self.clock()
-            if self.stored() is not None:
-                raise Refused(409, "a page password is already set: sign in with it")
-            with self.lock:
-                expected = self.setup
-            if expected is None:
-                raise Refused(403, "the setup link was used already, or there is none: start skill-hall ui again "
-                                   "for a new one")
-            if self.too_many(at):
-                raise Refused(429, "too many wrong tries: wait a minute and try again")
-            if not hmac.compare_digest(_digest(code), expected):
-                self.guessed_wrong(at)
-                raise Refused(403, "that is not this start's setup link: use the one printed in the terminal")
-            problem = password_problem(chosen)
-            if problem:
-                raise Refused(400, problem)
-            try:
-                write_password(self.path, chosen)
-            except OSError as exc:
-                raise Refused(500, f"the new page password could not be kept: {exc.strerror or exc}") from None
-            stored = self.stored()
-            if stored is None:
-                raise Refused(500, "the new page password could not be read back")
-            with self.lock:
-                self.setup = None
-            return self.new_session(stored, at)
-
-    def sign_out(self, cookie_header: str | None) -> None:
-        session = cookie_of(cookie_header)
-        if session:
-            with self.lock:
-                self.sessions.pop(_digest(session), None)
-
-
-def session_cookie(session: str, secure: bool) -> str:
-    """The Set-Cookie value for a new session, or for ending one (session empty). Secure when a proxy in front says the
-    browser reached it over HTTPS (X-Forwarded-Proto), as agent-workroom does."""
-    age = SESSION_SECONDS if session else 0
-    return f"{COOKIE}={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}" + ("; Secure" if secure else "")
+def open_accounts(password_path: Path, clock=time.time) -> Accounts:
+    """The page's accounts (the shared gate's local accounts), kept beside the page password's old file. A page
+    password set before accounts is not carried over: it was shared, could be shorter than an account's password
+    must be, and had no backup codes, so it would make everyone who knew it an admin. Its file is renamed
+    page-password.retired (rename it back, with an older skill-hall, to undo), and the first account is made as for a
+    new install: the setup link, or `skill-hall ui password set`."""
+    private_folder(password_path.parent)
+    accounts = Accounts(password_path.parent / ACCOUNTS_DB, AuditLog(password_path.parent / AUDIT_LOG, clock=clock),
+                        roles=ROLES, cookie=COOKIE, clock=clock)
+    if password_path.exists() and not accounts.has_accounts():
+        os.replace(password_path, password_path.with_name(password_path.name + ".retired"))
+        accounts.audit.record("owner", "page-password.retire", None)
+    return accounts
 
 
 def socket_owner(table: str, local: tuple[str, int], remote: tuple[str, int]) -> int | None:
@@ -287,16 +176,19 @@ class UiServer(ThreadingHTTPServer):
                  host: str = LOOPBACK, password_path: Path | None = None, clock=time.time) -> None:
         """Listens at once (so a busy port fails before any work); serves the files given here or to load().
 
-        password_path is the file that holds (or will hold) the page password's hash. On any host but 127.0.0.1 with
-        no password in it yet, setup_code is the one-time code to print."""
+        password_path is the page password's old file: the accounts are kept beside it, and the old file is retired
+        (open_accounts). On any host but 127.0.0.1 with no account yet, setup_code is the one-time code to
+        print."""
         self.bundle_dir = bundle_dir
         self.manifest = manifest or {}
         self.host = host
         self.network = host != LOOPBACK
         if password_path is None:
             raise ValueError("the page password's file is needed, even when it holds no password")
-        self.gate = Gate(password_path, clock)
-        self.setup_code = self.gate.open_setup() if self.network and self.gate.stored() is None else None
+        self.retired_password = password_path.exists()  # a page password from before accounts, retired at this start
+        self.accounts = open_accounts(password_path, clock)
+        self.retired_password = self.retired_password and not password_path.exists()
+        self.setup_code = self.accounts.open_setup() if self.network and not self.accounts.has_accounts() else None
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
@@ -325,7 +217,7 @@ class UiServer(ThreadingHTTPServer):
 
     @property
     def setup_url(self) -> str | None:
-        """The one-time setup link, while no page password is set. The code rides in the fragment, which a browser
+        """The one-time setup link, while there is no account. The code rides in the fragment, which a browser
         never sends: it stays out of request lines and proxy logs."""
         return f"{self.url}#setup={self.setup_code}" if self.setup_code else None
 
@@ -376,8 +268,8 @@ class Handler(BaseHTTPRequestHandler):
         self.replied = False
         try:
             self._gated(body)
-        except Refused as no:
-            self._json(no.status, {"error": no.reason, **no.extra}, close=self.command == "POST")
+        except (Refused, GateRefused) as no:
+            self._json(no.status, {"error": no.reason, **getattr(no, "extra", {})}, close=self.command == "POST")
         except Exception as exc:  # noqa: BLE001 - a failure of this server's own still gets an answer
             # Without this the connection closed with no answer at all, which a browser shows as a network failure.
             # Only the kind is printed: a message can hold a path, and nothing of a request is kept.
@@ -398,92 +290,147 @@ class Handler(BaseHTTPRequestHandler):
         return any(h in self.headers for h in FORWARDING_HEADERS)
 
     def _without_password(self, peer: str) -> str:
-        """Why a request that is not this user's own is refused when there is no page password (agent-workroom's
+        """Why a request that is not this user's own is refused when there is no account yet (agent-workroom's
         reasons)."""
         if peer == "me" and not self._addressed_here():
             return "skill-hall ui answers only requests addressed to 127.0.0.1"
         if peer == "me":
-            return ("a request passed on by a proxy needs a page password: run `skill-hall ui password set` on the "
+            return ("a request passed on by a proxy needs an account: run `skill-hall ui password set` on the "
                     "machine")
         if peer == "here":
             return ("this skill-hall ui belongs to another user of this machine, or this system cannot say whose "
                     "browser asks: run `skill-hall ui password set` and sign in")
-        return ("this skill-hall ui has no page password, so it answers only its own user on its own machine: run "
+        return ("this skill-hall ui has no account yet, so it answers only its own user on its own machine: run "
                 "`skill-hall ui password set` there, or start it again with --host for a new setup link")
 
+    def _who(self, peer: str) -> Who | None:
+        """This user's own browser (an admin, SI-1), or the account signed in with this request's cookie."""
+        if peer == "me" and self._addressed_here() and not self._forwarded():
+            return OWNER
+        return self.server.accounts.who(self.headers.get("Cookie"))
+
+    def _state(self, who: Who | None) -> dict:
+        accounts = self.server.accounts
+        return {"password_set": accounts.has_accounts(), "signed_in": who is not None and who is not OWNER,
+                "name": who.name if who and who is not OWNER else None, "role": who.role if who else None}
+
     def _gated(self, body: bool) -> None:
-        gate = self.server.gate
+        accounts = self.server.accounts
         path = self._path()
         if path == EVENTS_PATH:
             self._events(body)  # a machine's key, never a browser's cookie
             return
         peer = self.server.peer_kind(self.client_address, self.connection.getsockname())
-        own = peer == "me" and self._addressed_here() and not self._forwarded()
-        stored = gate.stored()
-        signed = stored is not None and gate.signed_in(self.headers.get("Cookie"), stored)
-        if not (own or signed):
-            if stored is None:
-                if not gate.in_setup():
-                    raise Refused(403, self._without_password(peer))
-                self._outside(path, body, stored=None)
-            else:
-                self._outside(path, body, stored=stored)
+        who = self._who(peer)
+        if who is None:
+            if not accounts.has_accounts() and self.server.setup_code is None:
+                raise Refused(403, self._without_password(peer))
+            self._outside(path, body)
             return
         if self.command == "POST":
             if path in WRITE_PATHS:
+                accounts.require(who, "admin" if path in ADMIN_PATHS else "editor")
                 self._write(path)
+            elif path in ACCOUNT_POSTS:
+                self._account_post(path, who)
             else:
-                self._post(path, stored)
+                self._post(path)
             return
+        accounts.require(who, "reader")
         if path == "/api/machines":
             self._json(200, {"machines": self.server.hub.keys.listing() if self.server.hub else []}, body=body)
         elif path == "/api/jobs" or JOB_PATH.match(path):
             self._job_view(path, body)
         elif path == "/api/signin":
-            self._json(200, {"password_set": stored is not None, "signed_in": signed}, body=body)
+            self._json(200, self._state(who), body=body)
+        elif path == "/api/accounts":
+            self._json(200, {"accounts": accounts.list(accounts.require_person_admin(who))}, body=body)
         elif path in SIGNIN_FILES:
             self._signin_file(path, body)
         else:
             self._serve(body)
 
-    def _outside(self, path: str, body: bool, stored: str | None) -> None:
-        """A request that needs the password and has not signed in: the sign-in (or setup) page and what it needs,
-        the sign-in or setup itself, and nothing else."""
-        if self.command == "POST" and path in WRITE_PATHS:
+    def _outside(self, path: str, body: bool) -> None:
+        """A request that has not signed in: the sign-in (or setup) page and what it needs, the sign-in, setup,
+        invite and reset posts themselves, and nothing else."""
+        has = self.server.accounts.has_accounts()
+        if self.command == "POST" and (path in WRITE_PATHS or path in ACCOUNT_POSTS):
             self._admit()  # read the body whole, so the connection stays in step
-            raise Refused(401, "sign in first" if stored else NO_PASSWORD_YET)
+            raise Refused(401, "sign in first" if has else NO_PASSWORD_YET)
         if self.command == "POST":
-            self._post(path, stored)
+            self._post(path)
         elif path in ("/", "/index.html"):
             self._reply(200, (WEB / "signin.html").read_bytes(), content_type="text/html; charset=utf-8", body=body)
         elif path in SIGNIN_FILES:
             self._signin_file(path, body)
         elif path == "/api/signin":
-            self._json(200, {"password_set": stored is not None, "signed_in": False}, body=body)
+            self._json(200, self._state(None), body=body)
         elif path.startswith("/api/"):
-            self._json(401, {"error": "sign in first" if stored else NO_PASSWORD_YET}, body=body)
+            self._json(401, {"error": "sign in first" if has else NO_PASSWORD_YET}, body=body)
         else:
-            self._reply(401, f"{'sign in first' if stored else NO_PASSWORD_YET}\n", body=body)
+            self._reply(401, f"{'sign in first' if has else NO_PASSWORD_YET}\n", body=body)
 
-    def _post(self, path: str, stored: str | None) -> None:
+    def _post(self, path: str) -> None:
+        """The sign-in posts: sign out; sign in with a name and a password or a backup code; make the first account
+        with the setup link; take an invite; choose a new password with a reset link. Each but sign-out signs this
+        browser in; setup, invite and reset also answer the account's backup codes, shown once."""
         given = self._admit()
-        gate = self.server.gate
+        accounts = self.server.accounts
         secure = self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+
+        def text(name: str) -> str:
+            value = given.get(name)
+            if not isinstance(value, str):
+                raise Refused(400, f"send {name} as a string")
+            return value
+
         if path == "/api/signout":
-            gate.sign_out(self.headers.get("Cookie"))
-            self._json(200, {"signed_in": False}, cookie=session_cookie("", secure))
+            accounts.sign_out(self.headers.get("Cookie"))
+            self._json(200, {"signed_in": False}, cookie=accounts.cookie_header("", secure))
             return
-        typed = given.get("password")
-        if not isinstance(typed, str):
-            raise Refused(400, "send the page password as a string")
+        codes = None
         if path == "/api/signin":
-            if stored is None:
+            if not accounts.has_accounts():
                 raise Refused(409, NO_PASSWORD_YET)
-            session = gate.sign_in(typed, stored)
+            if "backup_code" in given:
+                session = accounts.sign_in_backup(text("name"), text("backup_code"))
+            else:
+                session = accounts.sign_in(text("name"), text("password"))
+        elif path == "/api/setup":
+            if accounts.has_accounts():
+                raise Refused(409, "there is an account already: sign in with it")
+            session, codes = accounts.set_up(text("code"), text("name"), text("password"))
+            self.server.setup_code = None
+        elif path == "/api/accept":
+            session, codes = accounts.accept_invite(text("code"), text("name"), text("password"))
         else:
-            code = given.get("code")
-            session = gate.set_up(code if isinstance(code, str) else "", typed)
-        self._json(200, {"signed_in": True}, cookie=session_cookie(session, secure))
+            session, codes = accounts.use_reset(text("code"), text("password"))
+        answer = {"signed_in": True} if codes is None else {"signed_in": True, "backup_codes": codes}
+        self._json(200, answer, cookie=accounts.cookie_header(session, secure))
+
+    def _account_post(self, path: str, who: Who) -> None:
+        """An admin's changes to accounts: invite (a link for a new person with a role), role, delete, and a reset
+        link for someone locked out. The links ride in the fragment: /#invite=<code>, /#reset=<code>."""
+        given = self._admit()
+        accounts = self.server.accounts
+        accounts.require_person_admin(who)
+
+        def text(name: str) -> str:
+            value = given.get(name)
+            if not isinstance(value, str):
+                raise Refused(400, f"send {name} as a string")
+            return value
+
+        if path == "/api/accounts/invite":
+            self._json(200, {"link": f"/#invite={accounts.invite(who, text('role'))}"})
+        elif path == "/api/accounts/reset":
+            self._json(200, {"link": f"/#reset={accounts.reset_link(who, text('account'))}"})
+        elif path == "/api/accounts/role":
+            accounts.set_role(who, text("account"), text("role"))
+            self._json(200, {"ok": True})
+        else:
+            accounts.delete(who, text("account"))
+            self._json(200, {"ok": True})
 
     def _admit(self, limit: int = BODY_LIMIT) -> dict:
         """A POST is taken only as a small JSON object from the page's own origin (a page on another site cannot post
@@ -501,9 +448,11 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(415, "send JSON (content-type: application/json)")
         origin = self.headers.get("Origin")
         host = self.headers.get("Host", "")
-        if origin is not None and (not host or origin not in (f"http://{host}", f"https://{host}")):
+        # The origin's scheme is the one the browser used (SI-12): https when a proxy says so, else http.
+        scheme = "https" if self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https" else "http"
+        if origin is not None and (not host or origin != f"{scheme}://{host}"):
             raise Refused(403, "changes are taken only from this page's own origin")
-        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+        if self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             raise Refused(403, "changes are taken only from this page's own origin")
         try:
             given = json.loads(data.decode("utf-8")) if data else {}
@@ -612,61 +561,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
 
-def hash_password(typed: str) -> str:
-    """An Argon2id hash of typed with a fresh salt, as one PHC string (agent-workroom's format and settings)."""
-    return HASHER.hash(typed)
-
-
-def password_problem(chosen: str) -> str | None:
-    """Why a new page password cannot be used, or None: at least PASSWORD_MIN characters, on one line."""
-    if len(chosen) < PASSWORD_MIN:
-        return f"a page password needs at least {PASSWORD_MIN} characters"
-    if any(ord(c) < 32 or ord(c) == 127 for c in chosen):
-        return "a page password is one line of printable characters"
-    return None
-
-
-def check_password(stored: str, typed: str) -> bool:
-    """Does typed match the stored hash? A hash that cannot be read, or that asks for more than 256 MiB, matches
-    nothing."""
-    m = STORED.match(stored.strip())
-    if not m:
-        return False
-    memory, passes, lanes = (int(m.group(i)) for i in (1, 2, 3))
-    if not (8 <= memory <= 256 * 1024 and 1 <= passes <= 16 and 1 <= lanes <= 16):
-        return False
-    try:
-        return HASHER.verify(stored.strip(), typed)
-    except (Argon2Error, InvalidHashError, ValueError):
-        return False
-
-
 def password_file(config_file: Path) -> Path:
     """The page password's file, beside the configuration file in use (agent-workroom keeps it beside its settings)."""
     return config_file.parent / HASH_FILE
-
-
-def read_password(path: Path) -> str | None:
-    """The stored hash, or None when there is no password file or it does not hold one hash."""
-    try:
-        text = path.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    return text if STORED.match(text) else None
-
-
-def write_password(path: Path, password: str) -> None:
-    """Store a hash of password at path, readable by this user only; the folder is made 0700 if missing."""
-    private_folder(path.parent)
-    temp = path.with_name(f".{path.name}-{secrets.token_hex(4)}")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="ascii") as f:
-            f.write(hash_password(password) + "\n")
-        os.replace(temp, path)
-    except BaseException:
-        temp.unlink(missing_ok=True)
-        raise
 
 
 def private_folder(path: Path) -> None:
