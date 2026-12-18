@@ -1,0 +1,100 @@
+// node --test: the first run's pure logic: the Get started steps tick from real state, and each skill's origin.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import * as m from "../../src/skill_hall/web/model.js";
+
+function catalog(withSkills = true) {
+  const inst = (id, path, name, sources, reached = []) => ({ id, path, name, variant: `v-${id}`, sources, reached_by: reached });
+  const instances = withSkills ? [
+    inst("i1", "~/library/team/core/alpha", "alpha", [{ source: 1, tier: "core", in_layout: true }]),
+    inst("i2", "~/library/team/core/beta", "beta", [{ source: 1, tier: "core", in_layout: true }]),
+    inst("i3", "~/notes/pdf-tables", "pdf-tables", [{ source: 2, tier: null, in_layout: true }]),
+    inst("i4", "~/notes/house", "house", [{ source: 2, tier: null, in_layout: true }]),
+    inst("i5", "~/.claude/skills/solo", "solo", [], [{ agent_tool: "claude-code", loaded: true }]),
+  ] : [];
+  return {
+    sources: [{ index: 1, path: "~/library/team" }, { index: 2, path: "~/notes" }],
+    agent_tools: [{ id: "claude-code", name: "Claude Code" }],
+    instances,
+    skills: instances.map((i) => ({ name: i.name, instances: [i.id], reference_variant: i.variant, agent_tools: [] })),
+    findings: [],
+  };
+}
+
+const SETTINGS = {
+  sources: [{ path: "~/library/team", from: { machine: "workstation", path: "~/src/team", how: "copied every hour" } },
+    { path: "~/notes", from: null }],
+  start: { usage_recorded: false, joined_hub: false },
+  added: [{ at: "2026-12-18T13:40:00Z", name: "pdf-tables", folder: "~/notes/pdf-tables",
+    origin: { kind: "github", repo: "acme/skills", commit: "a".repeat(40) } }],
+};
+
+const done = (steps) => Object.fromEntries(steps.map((s) => [s.id, s.done]));
+
+test("a fresh home ticks nothing and the first step is next", () => {
+  const steps = m.startSteps(catalog(false), { start: { usage_recorded: false, joined_hub: false } }, null, null);
+  assert.deepEqual(done(steps), { skills: false, usage: false, machines: false, see: false });
+  assert.equal(m.startFinished(steps), false);
+  assert.equal(m.startNext(steps).id, "skills");
+  assert.equal(steps.find((s) => s.id === "machines").optional, true);
+});
+
+test("each step ticks from its own fact", () => {
+  const c = catalog();
+  let steps = m.startSteps(c, SETTINGS, [], null);
+  assert.deepEqual(done(steps), { skills: true, usage: false, machines: false, see: false });
+  assert.match(steps[0].detail, /^5 skills found in 2 sources\.$/);
+  steps = m.startSteps(c, { ...SETTINGS, start: { usage_recorded: true } }, [], null);
+  assert.deepEqual(done(steps), { skills: true, usage: true, machines: false, see: false }, "a hook wrote, no run in the window");
+  steps = m.startSteps(c, SETTINGS, [], { skills: { alpha: { runs: 3 }, beta: { runs: 0 } } });
+  assert.deepEqual(done(steps), { skills: true, usage: true, machines: false, see: true });
+  assert.equal(m.startFinished(steps), true, "the optional step does not hold the guide open");
+  assert.equal(m.startNext(steps).id, "machines");
+});
+
+test("a machine counts once it has pushed; a key alone does not", () => {
+  const c = catalog();
+  assert.equal(done(m.startSteps(c, SETTINGS, [{ name: "laptop", last_push: null, events: 0 }], null)).machines, false);
+  const steps = m.startSteps(c, SETTINGS, [{ name: "laptop", last_push: "2026-12-18T14:00:00Z", events: 12 }], null);
+  assert.equal(done(steps).machines, true);
+  assert.equal(done(steps).usage, true, "pushed events are recorded usage");
+  assert.equal(steps.find((s) => s.id === "machines").detail, "laptop sends usage here.");
+  assert.equal(done(m.startSteps(c, { ...SETTINGS, start: { joined_hub: true } }, null, null)).machines, true);
+});
+
+test("each skill's origin names the real record it came from", () => {
+  const c = catalog();
+  const idx = m.indexCatalog(c);
+  const of = (name) => m.skillOrigin(idx, SETTINGS, idx.skills.get(name));
+  assert.deepEqual(of("alpha"), { path: "~/library/team/core/alpha", source: "~/library/team", sourceIndex: 1,
+    kind: "from", machine: "workstation", there: "~/src/team", how: "copied every hour" });
+  assert.equal(of("pdf-tables").kind, "added");
+  assert.equal(m.originText(of("pdf-tables")), "added from github.com/acme/skills");
+  assert.equal(of("house").kind, "source");
+  assert.equal(of("solo").kind, "tool");
+  assert.deepEqual(of("solo").tools, ["claude-code"]);
+  assert.equal(m.originText(of("alpha")), "from workstation");
+  assert.equal(m.skillOrigin(idx, null, idx.skills.get("alpha")).kind, "source", "no settings: no note to read");
+});
+
+test("origin groups put machines first and count skills", () => {
+  const idx = m.indexCatalog(catalog());
+  const groups = m.originGroups(idx, SETTINGS);
+  assert.deepEqual(groups.map((g) => [g.kind, g.machine, g.skills]),
+    [["from", "workstation", 2], ["added", null, 1], ["source", null, 1], ["tool", null, 1]]);
+  assert.deepEqual(groups[0].folders, ["~/src/team"]);
+  assert.deepEqual(groups[0].hows, ["copied every hour"]);
+});
+
+test("the join command uses this page's origin, or a placeholder for anything odd", () => {
+  assert.equal(m.joinCommand("http://hub.example:8765"), "skill-hall hub join http://hub.example:8765\nskill-hall hub push --every 300");
+  for (const bad of ["javascript:alert(1)", "http://x/$(rm)", "", null]) {
+    assert.match(m.joinCommand(bad), /^skill-hall hub join http:\/\/HUB:8765\n/);
+  }
+});
+
+test("Get started is a settings section", () => {
+  assert.deepEqual(m.parseRoute("#/settings/start"), { view: "settings", section: "start" });
+});

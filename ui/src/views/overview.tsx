@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { AddSkill } from "../app/add-skill";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/page";
+import { GetStarted, HIDE_STEPS, OriginWelcome, useFlag, useSteps, Welcome } from "../app/get-started";
 import { Attention } from "./attention";
 import {
   type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
@@ -230,9 +231,25 @@ function FirstRun() {
   );
 }
 
+// The Get started steps over the overview until every required step is done or they are hidden in this browser.
+function Steps() {
+  const ctx = useApp();
+  const { finished } = useSteps();
+  const [hidden] = useFlag(HIDE_STEPS);
+  if (!ctx.bundle.settings || finished || hidden) return null;
+  return <GetStarted place="overview" />;
+}
+
+// On a page with no skills the steps show unless hidden in this browser.
+function EmptySteps() {
+  const ctx = useApp();
+  const [hidden] = useFlag(HIDE_STEPS);
+  return ctx.bundle.settings && !hidden ? <GetStarted place="overview" /> : null;
+}
+
 export function Overview() {
   const ctx = useApp();
-  if (ctx.idx.catalog.skills.length === 0) return <Page title="Overview" crumbs={["skill-hall"]}><FirstRun /></Page>;
+  if (ctx.idx.catalog.skills.length === 0) return <Page title="Overview" crumbs={["skill-hall"]}><Welcome /><EmptySteps /><FirstRun /></Page>;
   const m = ctx.bundle.measures;
   const names = shownNames(ctx);
   const c = M.counts(ctx.idx, ctx.tool);
@@ -258,6 +275,8 @@ export function Overview() {
           <CheckCircle2 className="size-4" aria-hidden /> No tested skill makes answers worse. {v.unmeasured} still have no test.
         </p>
       ) : null}
+      <OriginWelcome />
+      <Steps />
       <StatGrid stats={stats} />
       <Attention />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

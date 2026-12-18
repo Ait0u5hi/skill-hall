@@ -15,7 +15,7 @@ import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText,
 
 type Row = {
   id: string; name: string; description: string; verdict: string; rank: number; runs: number; bodySize: number;
-  tools: string; problems: string; tiers: string; raw: Any; help: Any;
+  tools: string; problems: string; tiers: string; from: string; raw: Any; help: Any;
 };
 
 const QUICK: Array<[string, string]> = [["all", "All"], ["hurts", "Hurts"], ["untested", "No test"], ["problems", "Problems"], ["unused", "Unused"]];
@@ -36,9 +36,9 @@ export function SkillsView() {
       id: r.name, name: r.name, description: r.description || "", verdict: help.word, rank: RANK[help.kind] ?? 5,
       runs: cell && typeof cell.runs === "number" ? cell.runs : 0, bodySize: r.bodyTokens,
       tools: r.tools.map((id: string) => M.toolName(ctx.idx, id)).join(", "), problems: r.findings.join(" "),
-      tiers: r.tiers.join(", "), raw: r, help,
+      tiers: r.tiers.join(", "), from: M.originText(M.skillOrigin(ctx.idx, ctx.bundle.settings, ctx.idx.skills.get(r.name))), raw: r, help,
     };
-  }), [filtered, m, ctx.idx]);
+  }), [filtered, m, ctx.idx, ctx.bundle.settings]);
   const counts: Record<string, number> = {
     all: rows.length, hurts: rows.filter((r) => r.help.kind === "hurts").length,
     untested: rows.filter((r) => r.help.kind === "untested").length, problems: rows.filter((r) => r.raw.findings.length).length,
@@ -71,6 +71,7 @@ export function SkillsView() {
     ) },
     { key: "rank", label: "Does it help", sort: true, render: (r) => <Verdict kind={r.help.kind} word={r.help.word} /> },
     { key: "runs", label: m ? `Runs, ${m.days} d` : "Runs", sort: true, align: "right", mono: true, wide: true, render: (r) => (usageRead ? String(r.runs) : "-") },
+    { key: "from", label: "From", sort: true, wide: true, render: (r) => <span data-from="" className="text-xs text-muted-foreground">{r.from || "-"}</span> },
     { key: "tools", label: "Agent tools", wide: true, render: tools },
     { key: "bodySize", label: "Body", sort: true, align: "right", mono: true, wide: true, render: (r) => `~${tokensText(r.bodySize)}` },
   ];
@@ -117,7 +118,7 @@ export function SkillsView() {
         </Blank>
       ) : (
         <DataTable name="skills" title={`${shown.length} ${shown.length === 1 ? "skill" : "skills"}`} rows={shown} columns={columns}
-          filterOn={["name", "description", "tools", "tiers"]} onOpen={(r) => ctx.go({ view: "skill", name: r.name })} />
+          filterOn={["name", "description", "tools", "tiers", "from"]} onOpen={(r) => ctx.go({ view: "skill", name: r.name })} />
       )}
     </Page>
   );

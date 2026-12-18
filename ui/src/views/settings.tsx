@@ -12,6 +12,7 @@ import { listMachines, type Machine, revokeMachine } from "../api";
 import { AddSource } from "../app/add-source";
 import { Page } from "../app/page";
 import { type Any, Card, Chip, CopyBlock, Facts, hashHref, M, Note, useApp } from "../app/core";
+import { GetStarted, OriginWelcome, useFlag, WELCOMED } from "../app/get-started";
 
 const TOOL_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", zed: "Zed", opencode: "OpenCode", antigravity: "Antigravity", copilot: "GitHub Copilot" };
 const LAYOUT_WORDS: Record<string, string> = { flat: "flat: <name>/SKILL.md", tiers: "tiers: <tier>/<name>/SKILL.md" };
@@ -220,6 +221,24 @@ function Other({ s }: { s: Any }) {
   );
 }
 
+// Get started: the steps, always shown here (hidden or not on the Overview), and the welcome that says where the
+// skills came from, which a click shows again on the Overview.
+function Start() {
+  const ctx = useApp();
+  const [welcomed, setWelcomed] = useFlag(WELCOMED);
+  return (
+    <>
+      <Note>What a first run walks through. Each step ticks from what Skill Hall finds, not from what was clicked.</Note>
+      <GetStarted place="settings" />
+      {ctx.catalog.skills.length > 0 && <OriginWelcome force />}
+      {welcomed && ctx.catalog.skills.length > 0 && (
+        <button type="button" data-welcome="show" onClick={() => { logAction("welcome.show"); setWelcomed(false); }}
+          className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Show the welcome on the Overview again</button>
+      )}
+    </>
+  );
+}
+
 export function SettingsView() {
   const ctx = useApp();
   const s = ctx.bundle.settings;
@@ -228,7 +247,7 @@ export function SettingsView() {
   const label = (M.SETTINGS_SECTIONS.find(([k]: [string]) => k === current) || M.SETTINGS_SECTIONS[0])[1];
   const body: Record<string, () => ReactNode> = {
     sources: () => <Sources s={s} />, ignore: () => <Ignore s={s} />, forks: () => <Forks s={s} />, agents: () => <Agents s={s} />,
-    access: () => <Access s={s} />, other: () => <Other s={s} />,
+    access: () => <Access s={s} />, other: () => <Other s={s} />, start: () => <Start />,
   };
   return (
     <Page tabTitle={`Settings: ${label}`} title="Settings" crumbs={["skill-hall", "settings", label.toLowerCase()]}
