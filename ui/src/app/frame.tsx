@@ -150,7 +150,7 @@ export function Frame() {
   return (
     <AppShell
       brand="skill-hall"
-      status={`${catalog.summary.skills} skills · ${catalog.agent_tools.length} agent tools`}
+      status={`${M.countOf(catalog.summary.skills, "skill")} · ${M.countOf(catalog.agent_tools.length, "agent tool")}`}
       groups={groups}
       active={section}
       onNavigate={(id) => go({ view: id })}
