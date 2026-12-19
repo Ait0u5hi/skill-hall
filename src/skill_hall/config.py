@@ -330,6 +330,8 @@ def public_url(value: object) -> str:
     if (parts.scheme not in ("https", "http") or not parts.hostname or parts.path or parts.query or parts.fragment
             or parts.username is not None or parts.password is not None or "[" in parts.netloc):
         raise refused
+    if any(c in parts.hostname for c in "\u00df\u03c2\u200c\u200d"):  # spelled one way by Python's IDNA 2003, another by browsers
+        raise refused
     try:
         host = parts.hostname.encode("idna").decode("ascii").lower()
     except UnicodeError:
@@ -341,6 +343,8 @@ def public_url(value: object) -> str:
     if is_address:  # WebAuthn takes a domain name only
         raise refused
     labels = host.split(".")
+    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[-1]):  # a browser reads 2130706433 or 0x7f.1 as an IP address
+        raise refused
     if not all(re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels) or len(host) > 253:
         raise refused
     if parts.scheme == "http" and host != "localhost":

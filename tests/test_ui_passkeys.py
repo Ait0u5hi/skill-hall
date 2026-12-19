@@ -48,7 +48,7 @@ class PublicAddress(unittest.TestCase):
         for bad in ("http://a.example", "http://127.0.0.1", "https://192.0.2.7", "https://[::1]:8443", "https://.example",
                     "https://x..example", "https://a b.example", "https://exa%6dple.com", "https://skills.example.com.",
                     "https://good.com\n.evil", "https://u:p@a.example", "https://a.example/x", "https://a.example:99999",
-                    "https://-a.example", "", 5, None):
+                    "https://-a.example", "https://2130706433", "https://0x7f.1", "https://fa\u00df.de", "", 5, None):
             with self.assertRaises(ConfigError, msg=repr(bad)):
                 public_url(bad)
 
