@@ -36,7 +36,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 
 from .bundle import header_policy, is_marked_folder, marked_folder, remove_marked_folder
@@ -69,7 +69,10 @@ UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger bod
 UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
 WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
-POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH,)
+ORG_START, ORG_CALLBACK = "/api/oidc/start", "/api/oidc/callback"  # the browser's trip to the organization's server
+ORG_LOGOUT = "/api/oidc/backchannel"  # the organization's server ends a person's sessions here (form-encoded)
+ORG_COOKIE = "skill_hall_oidc"  # binds a sign-in to the browser that started it: 10 minutes, Lax, this path only
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH, ORG_LOGOUT)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
@@ -138,6 +141,28 @@ class PasskeyAsks:
                 return False
             self.times.append(at)
             return True
+
+
+def open_org_login(accounts: Accounts, settings: dict | None, public_url: str | None, fetch=None):
+    """Sign-in through the organization's login server (the shared gate's oidc, on Authlib and joserfc) when
+    ui.org_login is set: (OrgLogin or None, why not; why is None when it is not asked for at all)."""
+    if not settings:
+        return None, None
+    if not public_url:
+        return None, "set ui.public_url to the https:// address people open (the login server sends them back there)"
+    try:
+        from .gate.oidc import OrgLogin, read_secret
+    except ImportError:
+        return None, 'install the sign-in libraries: pip install "skill-hall[org-login]"'
+    try:
+        secret = read_secret("SKILL_HALL_OIDC_SECRET")
+        extra = {k: settings[k] for k in ("groups_claim", "scope") if k in settings}
+        if fetch is not None:
+            extra["fetch"] = fetch
+        return OrgLogin(accounts, issuer=settings["issuer"], client_id=settings["client_id"], client_secret=secret,
+                        redirect_uri=public_url + ORG_CALLBACK, roles=settings["roles"], **extra), None
+    except (OSError, ValueError) as exc:
+        return None, str(exc)
 
 
 def open_passkeys(accounts: Accounts, public_url: str | None):
@@ -214,7 +239,7 @@ class UiServer(ThreadingHTTPServer):
 
     def __init__(self, bundle_dir: Path | None = None, manifest: dict[str, dict] | None = None, port: int = 0,
                  host: str = LOOPBACK, password_path: Path | None = None, clock=time.time,
-                 public_url: str | None = None) -> None:
+                 public_url: str | None = None, org_login: dict | None = None, org_fetch=None) -> None:
         """Listens at once (so a busy port fails before any work); serves the files given here or to load().
 
         password_path is the page password's old file: the accounts are kept beside it, and the old file is retired
@@ -232,6 +257,8 @@ class UiServer(ThreadingHTTPServer):
         self.setup_code = self.accounts.open_setup() if self.network and not self.accounts.has_accounts() else None
         self.passkeys, self.passkeys_off = open_passkeys(self.accounts, public_url)
         self.passkey_asks = PasskeyAsks()
+        self.org, self.org_off = open_org_login(self.accounts, org_login, public_url, org_fetch)
+        self.public_url = public_url
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
@@ -356,13 +383,16 @@ class Handler(BaseHTTPRequestHandler):
         accounts = self.server.accounts
         return {"password_set": accounts.has_accounts(), "signed_in": who is not None and who is not OWNER,
                 "name": who.name if who and who is not OWNER else None, "role": who.role if who else None,
-                "passkeys": self.server.passkeys is not None}
+                "passkeys": self.server.passkeys is not None, "org_login": self.server.org is not None}
 
     def _gated(self, body: bool) -> None:
         accounts = self.server.accounts
         path = self._path()
         if path == EVENTS_PATH:
             self._events(body)  # a machine's key, never a browser's cookie
+            return
+        if path in (ORG_START, ORG_CALLBACK, ORG_LOGOUT):
+            self._org(path, body)  # the organization's login server: the browser's trip there and back, its logout
             return
         peer = self.server.peer_kind(self.client_address, self.connection.getsockname())
         who = self._who(peer)
@@ -490,6 +520,74 @@ class Handler(BaseHTTPRequestHandler):
         else:
             accounts.delete(who, text("account"))
             self._json(200, {"ok": True})
+
+    def _org(self, path: str, body: bool) -> None:
+        """The organization's login server (the shared gate's oidc). start sends the browser there with a short
+        cookie that binds the sign-in to it; callback checks the answer and signs the browser in; backchannel is the
+        server's own POST that ends a person's sessions. The browser's two get a small page that goes on to / (or to
+        the sign-in page with the reason) by itself: a redirect would carry on the login server's cross-site trip,
+        on which the browser leaves out the session cookie (SameSite=Strict)."""
+        org = self.server.org
+        if path == ORG_LOGOUT:
+            self._org_logout(org)
+            return
+        secure = (self.server.public_url or "").startswith("https://") or \
+            self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+        flags = "; HttpOnly; SameSite=Lax; Path=/api/oidc/" + ("; Secure" if secure else "")
+        clear = f"{ORG_COOKIE}=; Max-Age=0{flags}"
+        if self.command != "GET" and self.command != "HEAD":
+            raise Refused(405, "only GET is answered here")
+        if org is None:
+            self._onward("/#org-error=404", body, (("Set-Cookie", clear),))
+            return
+        try:
+            if path == ORG_START:
+                url, binding = org.begin()
+                self._reply(302, "", body=body, extra=(("Location", url),
+                                                       ("Set-Cookie", f"{ORG_COOKIE}={binding}; Max-Age=600{flags}")))
+                return
+            query = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2], keep_blank_values=True).items()
+                     if k in ("code", "state", "error")}
+            session = org.finish(query, self._cookie(ORG_COOKIE))
+        except (Refused, GateRefused) as no:
+            self._onward(f"/#org-error={no.status}", body, (("Set-Cookie", clear),))
+            return
+        self._onward("/", body, (("Set-Cookie", clear),
+                                 ("Set-Cookie", self.server.accounts.cookie_header(session, secure))))
+
+    def _onward(self, to: str, body: bool, extra: tuple) -> None:
+        """A page that goes on to `to` by itself, from this site, so the session cookie goes with it."""
+        page = (f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={to}">'
+                f'<title>Signing in - skill-hall</title><p>Signing in... <a href="{to}">Go on</a></p>\n')
+        self._reply(200, page, content_type="text/html; charset=utf-8", body=body, extra=extra)
+
+    def _cookie(self, name: str) -> str | None:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == name and value:
+                return value
+        return None
+
+    def _org_logout(self, org) -> None:
+        """OpenID Connect Back-Channel Logout: a form POST from the login server with logout_token; never a browser."""
+        if self.headers.get("Transfer-Encoding"):
+            raise Refused(411, "send the body with a Content-Length")
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            raise Refused(411, "send the body with a Content-Length") from None
+        if not 0 <= length <= BODY_LIMIT:
+            raise Refused(413, f"a body here is at most {BODY_LIMIT} bytes")
+        data = self.rfile.read(length)
+        if org is None:
+            raise Refused(404, "sign-in through an organization's login server is off here")
+        if self.headers.get("Origin") is not None or self.headers.get("Cookie") is not None:
+            raise Refused(403, "a logout comes from the login server, not from a browser")
+        if not self.headers.get("Content-Type", "").lower().startswith("application/x-www-form-urlencoded"):
+            raise Refused(415, "send logout_token form-encoded")
+        tokens = parse_qs(data.decode("ascii", "replace")).get("logout_token") or [""]
+        org.backchannel_logout(tokens[0])
+        self._reply(200, "", body=True)
 
     def _keys(self):
         """The passkeys, or 404 with what turns them on."""

@@ -43,6 +43,7 @@ export interface SigninState {
   name: string | null; // the account's name; null for this machine's own browser
   role: Role | null; // what this browser may do: this machine's own browser is an admin
   passkeys: boolean; // whether passkey sign-in is on (ui.public_url set and the library installed)
+  org_login: boolean; // whether sign-in through the organization's login server is on (ui.org_login)
 }
 
 export interface Passkey {

@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- Organization sign-in: with `pip install "skill-hall[org-login]"`, `ui.public_url` and a `ui.org_login` block (issuer,
+  client_id, and a role for each group), the sign-in page has Sign in with your organization: any OpenID Connect
+  login server, the code flow with PKCE bound to the browser, the role from the groups at every sign-in, and the
+  server's back-channel logout at /api/oidc/backchannel. The client secret comes from `SKILL_HALL_OIDC_SECRET` or
+  `SKILL_HALL_OIDC_SECRET_FILE`, never the file (docs/ui.md, Organization sign-in).
 - `make test` runs each test module in its own process, several at once (`scripts/run_tests.py`), slowest first;
   `TEST_JOBS=1` runs them one by one. On four cores the suite takes about a third of the time it did.
 - Passkeys: with `pip install "skill-hall[passkeys]"` and `ui.public_url` set to the https:// address people open

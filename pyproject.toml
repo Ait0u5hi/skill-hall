@@ -28,6 +28,9 @@ classifiers = [
 [project.optional-dependencies]
 # Sign in with a passkey (WebAuthn): the library the shared sign-in gate is written for (docs/ui.md, Passkeys).
 passkeys = ["webauthn>=3.1.0,<4"]
+# Sign in through your organization's login server (OpenID Connect): Authlib and joserfc, the libraries the shared
+# sign-in gate is written for (docs/ui.md, Organization sign-in).
+org-login = ["authlib>=1.9.12,<2", "joserfc>=1.8.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/Ait0u5hi/skill-hall"

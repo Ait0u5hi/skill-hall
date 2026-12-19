@@ -77,6 +77,11 @@ def _ui_password(home: Path, what: str, config_file: Path, rest: list[str]) -> i
         print("skill-hall ui: password set takes at most one account name", file=sys.stderr)
         return 2
     name = rest[0] if rest else "admin"
+    found = accounts._one("SELECT id FROM accounts WHERE name = ?", name) if accounts.has_accounts() else None
+    if found and accounts.linked(found[0]):
+        print(f"skill-hall ui: {name} signs in through your organization's login server, so a password here would "
+              "never be used; reset them there. This machine's own browser needs no sign-in.", file=sys.stderr)
+        return 2
     typed = _read_new_password(f"New password for {name} on skill-hall ui: ")
     if typed is None:
         return 2
@@ -373,7 +378,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
     host, port = place
     try:
         # listen first: a busy port stops the run before anything is written
-        server = UiServer(port=port, host=host, password_path=password_file(cfg.path), public_url=cfg.ui_public_url)
+        server = UiServer(port=port, host=host, password_path=password_file(cfg.path), public_url=cfg.ui_public_url,
+                          org_login=cfg.ui_org_login)
     except OSError as exc:
         print(f"skill-hall ui: cannot listen on {host}:{port} ({exc.strerror or exc}); try --port 0 "
               "or another --host", file=sys.stderr)
@@ -419,6 +425,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
                   "first account with `skill-hall ui password set`.", file=sys.stderr)
         if cfg.ui_public_url and server.passkeys is None:
             print(f"Passkeys are off: {server.passkeys_off}.", file=sys.stderr)
+        if server.org_off:
+            print(f"Sign-in through the organization's login server is off: {server.org_off}.", file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:

@@ -19,7 +19,9 @@ from .paths import HomeScrubber, encodable, expand_user_path
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot")
 LAYOUTS = ("flat", "tiers")
 TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage", "hub", "scan")
-UI_KEYS = ("host", "port", "public_url")
+UI_KEYS = ("host", "port", "public_url", "org_login")
+ORG_LOGIN_KEYS = ("issuer", "client_id", "roles", "groups_claim", "scope")
+ROLES = ("reader", "editor", "admin")
 USAGE_KEYS = ("window_days",)
 HUB_KEYS = ("send_snags",)
 SCAN_KEYS = ("min_severity",)
@@ -119,6 +121,7 @@ class Config:
     ignore: list[str] = field(default_factory=list)
     ui_host: str | None = None  # `ui: host:`, the address `skill-hall ui` listens on
     ui_public_url: str | None = None  # `ui: public_url:`, the https:// address people open (passkeys need it)
+    ui_org_login: dict | None = None  # `ui: org_login:`, the organization's OpenID Connect login server
     ui_port: int | None = None  # `ui: port:`
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
     hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
@@ -259,6 +262,8 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         cfg.ui_host = ui["host"].strip()
     if "public_url" in ui:
         cfg.ui_public_url = public_url(ui["public_url"])
+    if "org_login" in ui:
+        cfg.ui_org_login = org_login(ui["org_login"])
     if "port" in ui:
         port = ui["port"]
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
@@ -308,6 +313,34 @@ def _list(data: dict, key: str) -> list:
     if not isinstance(value, list):
         raise ConfigError(f"{key}: a list")
     return value
+
+
+def org_login(value: object) -> dict:
+    """ui.org_login: the organization's login server (OpenID Connect): issuer (https://), client_id, and roles, which
+    group of the token's groups claim gets which role. groups_claim and scope are optional. The client secret is never
+    in the file: SKILL_HALL_OIDC_SECRET, or a file named by SKILL_HALL_OIDC_SECRET_FILE."""
+    if not isinstance(value, dict):
+        raise ConfigError("ui.org_login: a mapping with issuer, client_id and roles")
+    _no_extra(value, ORG_LOGIN_KEYS, "ui.org_login")
+    issuer = value.get("issuer")
+    if not isinstance(issuer, str) or not re.fullmatch(r"https://[^\s/?#]+(/[^\s?#]*)?", issuer.strip()):
+        raise ConfigError("ui.org_login.issuer: the login server's https:// address, as its "
+                          "/.well-known/openid-configuration names it")
+    client = value.get("client_id")
+    if not isinstance(client, str) or not client.strip():
+        raise ConfigError("ui.org_login.client_id: the id the login server gave skill-hall")
+    roles = value.get("roles")
+    if (not isinstance(roles, dict) or not roles
+            or not all(isinstance(g, str) and g.strip() and r in ROLES for g, r in roles.items())):
+        raise ConfigError("ui.org_login.roles: each group the login server sends, with its role here: "
+                          "reader, editor or admin")
+    out = {"issuer": issuer.strip(), "client_id": client.strip(), "roles": {g.strip(): r for g, r in roles.items()}}
+    for key in ("groups_claim", "scope"):
+        if key in value:
+            if not isinstance(value[key], str) or not value[key].strip():
+                raise ConfigError(f"ui.org_login.{key}: a non-empty string")
+            out[key] = value[key].strip()
+    return out
 
 
 def public_url(value: object) -> str:

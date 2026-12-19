@@ -1,13 +1,23 @@
 // The sign-in page of `skill-hall ui --host` (accounts from the shared sign-in gate). With accounts, a name and a
 // password (or a backup code) go to /api/signin. With none yet, the one-time setup link (#setup=CODE) makes the
 // first account at /api/setup. An invite (#invite=CODE) makes an account at /api/accept; a reset link (#reset=CODE)
-// chooses a new password at /api/reset. Where passkeys are on, a passkey signs in with no name (/api/passkeys/signin,
+// chooses a new password at /api/reset. Where the organization's login server is set, its button goes there
+// (/api/oidc/start) and comes back signed in, or with #org-error=STATUS. Where passkeys are on, a passkey signs in with no name (/api/passkeys/signin,
 // after the server's options). The browser never sends the fragment to a server. Setup, invite and reset
 // answer the account's backup codes, shown once before the page itself. Every text goes in through textContent;
 // nothing here builds markup.
 "use strict";
 
 const link = /^#(setup|invite|reset)=([0-9a-f]{32})$/.exec(window.location.hash);
+// The organization's login server sent the browser back without a sign-in: the reason, by the status the server gave.
+const orgError = (/^#org-error=([0-9]{3})$/.exec(window.location.hash) || ["", ""])[1];
+const ORG_WORDS = {
+  "401": "Your organization's login server did not sign you in.",
+  "403": "That sign-in was refused: it took too long, started in another browser, or your organization gives you no role here.",
+  "404": "Sign-in through your organization is off here.",
+  "409": "Your account is the last admin here, and your organization no longer makes it one: an admin must be made first.",
+  "502": "Your organization's login server could not be reached, or its answer could not be checked.",
+};
 const kind = link ? link[1] : "";
 const code = link ? link[2] : "";
 let backup = false;
@@ -183,7 +193,12 @@ fetch("/api/signin", { credentials: "same-origin", cache: "no-store" })
     else if (kind === "reset") setUp("Choose a new password for your account.", "Keep it and sign in", false);
     else if (state.password_set) {
       part("passkey-row").hidden = !(state.passkeys && window.PublicKeyCredential);
+      part("org-row").hidden = !state.org_login;
       show("signin-part");
+      if (orgError) {
+        part("signin-error").textContent = ORG_WORDS[orgError] || "The sign-in through your organization did not work.";
+        window.history.replaceState(null, "", "/");
+      }
     }
     else if (kind === "setup") setUp("Make the first account. It is an admin: it invites the others.", "Make it and sign in", true);
     else show("waiting-part");

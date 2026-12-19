@@ -742,6 +742,16 @@ def passkeys(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> No
         p.goto(url, wait_until="load")
         p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
         r.check(p.locator("#passkey-row:not([hidden])").count() == 1, "passkeys: the sign-in page offers a passkey")
+        r.check(p.locator("#org-row[hidden]").count() == 1, "org sign-in: off, so the sign-in page has no organization button")
+        p.goto("about:blank")
+        p.goto(url + "#org-error=403", wait_until="load")
+        p.wait_for_function("() => document.getElementById('signin-error').textContent !== ''", timeout=10000)
+        said = p.locator("#signin-error").text_content() or ""
+        r.check(said.startswith("That sign-in was refused") and p.url == url,
+                "org sign-in: a refusal from the login server reads as a sentence, and leaves the address", said)
+        p.goto("about:blank")
+        p.goto(url, wait_until="load")
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
         p.fill("#name", "admin")
         p.fill("#current", SIGN_IN_WORD)
         with p.expect_navigation(wait_until="load", timeout=20000):

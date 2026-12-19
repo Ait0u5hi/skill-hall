@@ -23979,6 +23979,17 @@ function yL() {
 					children: lL[n.role]
 				}) : "-"],
 				["Accounts", n.password_set ? "on" : "none yet"],
+				["Your organization", C.jsx("span", {
+					"data-org-on": String(n.org_login),
+					children: n.org_login ? "on: people sign in through its login server, and its groups set their roles" : C.jsxs(C.Fragment, { children: [
+						"off: set ",
+						C.jsx("code", {
+							className: "sh-code",
+							children: "ui.org_login"
+						}),
+						" (docs/ui.md, Organization sign-in)"
+					] })
+				})],
 				["Passkeys", C.jsx("span", {
 					"data-passkeys-on": String(n.passkeys),
 					children: n.passkeys ? "on" : C.jsxs(C.Fragment, { children: [

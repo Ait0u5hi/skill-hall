@@ -56,6 +56,7 @@ git clone https://github.com/Ait0u5hi/skill-hall
 cd skill-hall
 pipx install .                 # or: uv tool install .
                                # with passkey sign-in (docs/ui.md): pipx install ".[passkeys]"
+                               # with organization sign-in: pipx install ".[org-login]"
 skill-hall --version
 ```
 

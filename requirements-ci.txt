@@ -3,7 +3,8 @@
 # The run-time dependencies are PyYAML and argon2-cffi (with argon2-cffi-bindings, cffi and pycparser under it;
 # ADR 0003, amended 2026-12-13). The optional passkey sign-in adds webauthn and what it needs (cbor2, cryptography,
 # pyOpenSSL, pyasn1, pyasn1-modules, typing-extensions): the WebAuthn library the shared sign-in gate is written for,
-# pinned here so CI tests it. It stays an optional extra (pip install "skill-hall[passkeys]").
+# pinned here so CI tests it. It stays an optional extra (pip install "skill-hall[passkeys]"). The optional
+# organization sign-in adds Authlib and joserfc ("skill-hall[org-login]"; cryptography is pinned above).
 # Wheels pinned: CPython 3.11-3.13 on Linux x86_64 and aarch64 and macOS x86_64 and
 # arm64.
 PyYAML==6.0.5 \
@@ -219,3 +220,11 @@ typing-extensions==4.16.0 ; python_full_version < '3.13' \
 webauthn==3.1.0 \
     --hash=sha256:257daec7a08ec0afb3207616b6f681f58ec6eb283b5694da773a05c6c7a79222 \
     --hash=sha256:e1a709c4d209a6f109830eb51e3b56a3c24f35a6d856ea89d93d208d865bd65f
+authlib==1.9.12 \
+    --hash=sha256:a280b16ca395aedf037c8e0137349f2302369a8f0b07b66cf184c9b10f7108e0 \
+    --hash=sha256:b963a6dec9d0412ec1566432083d2772c7b06e6fc617192043381a031386b44e
+joserfc==1.8.0 \
+    --hash=sha256:176b836ac7ed9a46a88629e24076314b475f33a75d0bad7f26146e572eed7c79 \
+    --hash=sha256:cbf03cb2c6db8cc5289f1ef8718842e53dba244b4c0de5fefa0c0eaee4bde8db
+    #   -r in.txt
+    #   authlib

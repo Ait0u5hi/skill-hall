@@ -5,9 +5,12 @@
 # gh-workflows scripts/check-public-text.py @ f497788
 676798971b3bd162a64bba1c026b3d2512153359ae7273aa99680070a6fa55a4  scripts/check_public_text.py
 #
-# app-gate (the shared sign-in gate: owner check, local accounts, audit log, passkeys; a test-only passkey) @ 1716e63
+# app-gate (the shared sign-in gate: owner check, local accounts, audit log, passkeys, organization sign-in; a test-only
+# passkey and login server) @ 1716e63
 ffa1f607ca42cd6881f848ede9a295beb59b988f542682683fee36e6f93cd1a1  src/skill_hall/gate/app_gate.py
 9ba467dccb78e02045a3675ec94763fdd24052f3447df551cb595a133e474484  src/skill_hall/gate/accounts.py
 c532e74a9565b52b7e0c04dce09cddafc59b8978e827296a4aa6137336ad7794  src/skill_hall/gate/audit.py
 f98870e3fbfb3f639d82f83cfb48ef7f6b22c8d1df95a257bee78a0017e1c24f  src/skill_hall/gate/passkeys.py
 e636edda16d49f8c9c8458564f79c9d13d6f6aac1538ba791f3804779da95b74  tests/soft_authenticator.py
+3559ae3dc15cbec91e74e986bea16e815d9464377bf4ec958f45b2c42cec5c20  src/skill_hall/gate/oidc.py
+66ec9f184cda448ee867983114cf930001dd298a95a5f55ef66286e2091b0073  tests/fake_issuer.py
