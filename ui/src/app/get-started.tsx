@@ -53,10 +53,51 @@ export function useSteps() {
   return { steps, machines, finished: M.startFinished(steps) as boolean, next: M.startNext(steps) };
 }
 
+// Well-known public skills to start with, each checked before it is added. Anthropic's own collection: open
+// source, kept up to date, and each one a folder with a SKILL.md, which is what Add takes.
+const COLLECTION = "https://github.com/anthropics/skills";
+export const STARTER_SKILLS: { name: string; what: string }[] = [
+  { name: "skill-creator", what: "Make and improve your own skills" },
+  { name: "mcp-builder", what: "Build MCP servers" },
+  { name: "webapp-testing", what: "Test web apps with Playwright" },
+  { name: "frontend-design", what: "Distinctive front-end design" },
+  { name: "pdf", what: "Read, fill and make PDFs" },
+  { name: "docx", what: "Word documents" },
+  { name: "xlsx", what: "Spreadsheets" },
+  { name: "pptx", what: "Slide decks" },
+];
+
+/** A short list of well-known skills, each one Add away: Add opens the check, with its files, first. */
+export function FindSkills() {
+  const { catalog } = useApp();
+  const have = new Set((catalog.skills ?? []).map((s: Any) => s.name));
+  return (
+    <div data-part="find-skills" className="space-y-2">
+      <p className="text-xs text-muted-foreground">Start with a few well-known skills from Anthropic&apos;s open collection:</p>
+      <ul className="divide-y divide-border rounded-lg ring-1 ring-border">
+        {STARTER_SKILLS.map((s) => (
+          <li key={s.name} data-skill={s.name} className="flex items-center gap-3 px-3 py-2">
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">{s.name}</span>
+              <span className="block text-xs text-muted-foreground">{s.what}</span>
+            </span>
+            {have.has(s.name)
+              ? <StateBadge tone="positive" label="added" icon={Check} />
+              : <AddSkill variant="outline" size="sm" label="Add" title={`Add ${s.name}`}
+                  link={`${COLLECTION}/tree/main/skills/${s.name}`} />}
+          </li>
+        ))}
+      </ul>
+      <a href={COLLECTION} target="_blank" rel="noreferrer" className="text-xs underline">Browse the whole collection on GitHub</a>
+    </div>
+  );
+}
+
 function StepBody({ id, hub }: { id: string; hub: boolean }) {
   if (id === "skills") return (
     <>
-      <p>Paste a GitHub link, upload a SKILL.md or a .zip of a skill folder, or add a folder you keep skills in (a git
+      <FindSkills />
+      <p>Or paste any GitHub link, upload a SKILL.md or a .zip of a skill folder, or add a folder you keep skills in (a git
         library you cloned) as a source. Skill Hall reads skills where they live; it never moves them. With no source
         yet, the first skill you add goes into a new ~/skills folder, which becomes your first source.</p>
       <div className="flex flex-wrap gap-2"><AddSkill /><AddSource variant="outline" label="Add a source folder" /></div>
