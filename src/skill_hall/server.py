@@ -111,8 +111,12 @@ def open_accounts(password_path: Path, clock=time.time) -> Accounts:
     accounts = Accounts(password_path.parent / ACCOUNTS_DB, AuditLog(password_path.parent / AUDIT_LOG, clock=clock),
                         roles=ROLES, cookie=COOKIE, clock=clock)
     if password_path.exists() and not accounts.has_accounts():
-        os.replace(password_path, password_path.with_name(password_path.name + ".retired"))
-        accounts.audit.record("owner", "page-password.retire", None)
+        try:
+            os.replace(password_path, password_path.with_name(password_path.name + ".retired"))
+        except FileNotFoundError:  # another start on this folder retired it first
+            pass
+        else:
+            accounts.audit.record("owner", "page-password.retire", None)
     return accounts
 
 

@@ -160,6 +160,8 @@ your company's load balancer). skill-hall does not bring its own. Behind a proxy
   machine must add one of those headers (`X-Forwarded-For` will do); one that sets `Host` to
   127.0.0.1 and adds none is taken for your own browser.
 - Send `X-Forwarded-Proto: https` when the browser came over HTTPS, so the cookie is `Secure`.
+  It is required, not optional: without it the page takes the browser's `https://` Origin for
+  another site and refuses every POST (403).
 
 Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
 like), in front of the accounts; the next release signs in through your organization's own login server
