@@ -5,6 +5,8 @@ change commands or file formats.
 
 ## Unreleased
 
+- `make test` runs each test module in its own process, several at once (`scripts/run_tests.py`), slowest first;
+  `TEST_JOBS=1` runs them one by one. On four cores the suite takes about a third of the time it did.
 - Passkeys: with `pip install "skill-hall[passkeys]"` and `ui.public_url` set to the https:// address people open
   (`skill-hall config set ui.public_url https://...`), the sign-in page has Sign in with a passkey (no name typed), and
   Settings > Accounts lists, adds and removes your passkeys. Adding one needs a sign-in from the last ten minutes. The

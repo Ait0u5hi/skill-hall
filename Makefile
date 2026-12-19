@@ -31,9 +31,11 @@ $(VENV)/.ready: requirements-ci.txt pyproject.toml
 	$(VPY) -m pip install --quiet --disable-pip-version-check --no-deps --no-build-isolation --no-index -e .
 	touch $@
 
-# Every test under tests/ (the decision-record checker's and the package's), in the repo's environment.
+# Every test under tests/ (the decision-record checker's and the package's), in the repo's environment,
+# one process per module and several at once (scripts/run_tests.py). TEST_JOBS=1 runs them one by one.
+TEST_JOBS ?=
 test: venv
-	$(VPY) -m unittest discover -s tests -p 'test_*.py' -v
+	$(VPY) scripts/run_tests.py $(if $(TEST_JOBS),-j $(TEST_JOBS))
 
 selftest: test
 
