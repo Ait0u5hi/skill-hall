@@ -106,9 +106,12 @@ skill-hall ui accounts delete NAME     # ends that person's sessions and keys at
 ```
 
 (`skill-hall ui password` alone is `set`; it reads the password twice from the terminal, or once
-piped in, and prints new backup codes.) An admin does the same from the page's API:
-`/api/accounts/invite`, `/role`, `/delete` and `/reset`, which makes a one-time reset link
-(`/#reset=<code>`, a day) for someone locked out. An invite works once, for a week. A new password
+piped in, and prints new backup codes.) An admin does the same in the page, at **Settings >
+Accounts**: pick a role and make an invite link, change a role, make a one-time reset link
+(`/#reset=<code>`, a day) for someone locked out, or delete an account; each change but a new link
+asks first. Each link is shown once, whole, with Copy. Everyone else sees there who they are
+signed in as, with what role. The page calls `/api/accounts/invite`, `/role`, `/delete` and
+`/reset`, which a script may call too. An invite works once, for a week. A new password
 signs that account out everywhere and replaces its backup codes. The last admin cannot be demoted
 or deleted.
 
@@ -121,8 +124,9 @@ start its file is renamed `page-password.retired` (rename it back, with an older
 undo), the start says so, and the first account is made as for a new install. The accounts come
 from the shared sign-in gate, copied unchanged into `src/skill_hall/gate/`.
 
-An invite or reset link opened in a browser already signed in shows the page: sign out first, or
-open it in a private window.
+An invite or reset link opened in a browser already signed in shows the page, with a note that
+the link was not used and a button to sign out and use it; or open it in a private window. This
+machine's own browser never signs in, so it cannot use one: open it from the person's own browser.
 
 - **Where it listens.** `--host` (also `--bind`) and `--port`, else the variables
   `SKILL_HALL_HOST` and `SKILL_HALL_PORT`, else `ui.host` and `ui.port` in the configuration

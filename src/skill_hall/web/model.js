@@ -1084,8 +1084,34 @@ export function searchedFolders(catalog) {
 
 export const SETTINGS_SECTIONS = [
   ["sources", "Sources"], ["ignore", "Ignore list"], ["forks", "Known forks"], ["agents", "Agent tool folders"],
-  ["access", "Page access"], ["other", "Usage and checks"], ["start", "Get started"],
+  ["access", "Page access"], ["accounts", "Accounts"], ["other", "Usage and checks"], ["start", "Get started"],
 ];
+
+// The roles an account may have, least first, with what each may do (server.py ROLES).
+export const ROLES = [
+  ["reader", "Reader", "reads the page"],
+  ["editor", "Editor", "also rescans, runs evaluations and adds skills and sources"],
+  ["admin", "Admin", "also manages accounts and the hub's machines"],
+];
+
+// An invite or reset link in the address (#invite=CODE, #reset=CODE), which the sign-in page takes. The page itself
+// only shows it to a browser that is already signed in, so it can say to sign out first.
+export function accountLink(hash) {
+  const m = /^#(invite|reset)=([0-9a-f]{32})$/.exec(String(hash || ""));
+  return m ? { kind: m[1], code: m[2] } : null;
+}
+
+// Whether the page is open at an address only this machine reaches (a link made there works nowhere else).
+export function loopbackHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "::1" || /^127\./.test(h);
+}
+
+// The whole address of an invite or reset link the server answered as /#invite=CODE: this page's origin and path.
+export function linkAddress(location, link) {
+  const path = String(location.pathname || "/").replace(/[^/]*$/, "");
+  return `${location.origin}${path}${String(link).replace(/^\//, "")}`;
+}
 
 // A YAML scalar: plain when it holds only characters that read back as the same string, else double-quoted (a JSON
 // string is a valid YAML double-quoted scalar).

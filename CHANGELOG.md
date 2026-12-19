@@ -5,6 +5,11 @@ change commands or file formats.
 
 ## Unreleased
 
+- Settings has an Accounts section. An admin invites someone with a role (the link is shown once, whole, with Copy),
+  changes a role, makes a reset link for someone locked out and deletes an account, each change after a confirm;
+  everyone sees who they are signed in as, with what role. A browser already signed in that opens an invite or reset
+  link is told the link was not used, with a button to sign out and use it. The sidebar's shield says who is signed in
+  (docs/ui.md, Accounts and roles).
 - The web view shows the new skill data: Needs attention lists Claude Code's skill list when it is over budget
   ("about N of M descriptions get cut") and links to it; Agent tools, Claude Code has a Descriptions cut figure and a
   Listing budget section (the budget meter and its caveat, skills by source with how to turn each off, and the skills
