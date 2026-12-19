@@ -699,6 +699,11 @@ def accounts(r: Report, browser, p, url: str) -> None:
     p.goto(link, wait_until="load")
     p.wait_for_selector("[data-pending-link=invite]", timeout=20000)
     r.check(p.locator('[data-pending="signout"]').count() == 1, "accounts: a signed-in browser is told the invite link was not used")
+    r.check(p.locator("[data-link-local]").count() == 0, "accounts: no local-address warning on a network address")
+    with p.expect_navigation(wait_until="load", timeout=20000):
+        p.click('[data-pending="signout"]')
+    p.wait_for_selector("#setup-part:not([hidden])", timeout=10000)
+    r.check(re.search(r"#invite=[0-9a-f]{32}$", p.url) is not None, "accounts: Sign out and use it brings the invite to the sign-in page")
 
 
 def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> None:

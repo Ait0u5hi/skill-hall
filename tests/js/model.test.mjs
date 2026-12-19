@@ -1004,3 +1004,8 @@ test("settings has an accounts section after page access, and three roles least 
   assert.deepEqual(m.ROLES.map(([k]) => k), ["reader", "editor", "admin"]);
   assert.deepEqual(m.parseRoute("#/settings/accounts"), { view: "settings", section: "accounts" });
 });
+
+test("a local-only page address is told apart from a network one", () => {
+  for (const h of ["127.0.0.1", "127.0.0.2", "localhost", "[::1]", "::1"]) assert.equal(m.loopbackHost(h), true, h);
+  for (const h of ["hall.example", "192.0.2.7", "", undefined]) assert.equal(m.loopbackHost(h), false, String(h));
+});

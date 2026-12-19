@@ -15,7 +15,7 @@ import { Chip, CopyBlock, Facts, M, Note, useApp } from "../app/core";
 
 const ROLE_WORD: Record<string, string> = Object.fromEntries(M.ROLES.map(([k, w]: [string, string]) => [k, w]));
 const BUTTON = "h-8 rounded-full px-3 text-xs font-semibold ring-1 ring-border hover:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
-const aRole = (r: string) => (r === "admin" ? "an admin" : `a ${ROLE_WORD[r].toLowerCase()}`);
+const aRole = (r: string) => (r === "admin" ? "an admin" : `a ${(ROLE_WORD[r] || r).toLowerCase()}`);
 const asSentence = (text: string) => { const t = text.trim(); const f = t.charAt(0).toUpperCase() + t.slice(1); return /[.!?]$/.test(f) ? f : `${f}.`; };
 const DANGER = "h-8 rounded-full bg-hurts-bg px-3 text-xs font-semibold text-hurts hover:ring-1 hover:ring-hurts/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -42,10 +42,14 @@ function RolePick({ id, value, onChange, label, disabled }: { id: string; value:
 // A link the server made, whole, with Copy: shown once, here only.
 function Made({ link, what }: { link: { address: string; for: string; kind: "invite" | "reset" } | null; what: string }) {
   if (!link) return null;
+  const here = window.location.host;
   return (
     <div className="space-y-1" data-link={link.kind}>
       <p className="text-xs text-muted-foreground">{what}</p>
       <CopyBlock text={link.address} label={`${link.kind === "invite" ? "Invite" : "Reset"} link for ${link.for}`} name={`${link.kind}-link`} />
+      {M.loopbackHost(window.location.hostname) && <Note className="text-xs"><span data-link-local>This page is open at a
+        local-only address, so the link is too: replace {here} with this machine's address on the network
+        before you send it.</span></Note>}
       <Note className="text-xs">{link.kind === "invite" ? "Good once, for 7 days." : "Good once, for 24 hours."} Send it the way you would send a
         password. It has to be opened in a browser that is not signed in here (a private window will do).</Note>
     </div>
@@ -173,7 +177,7 @@ export function AccountsSection() {
 // A signed-in browser that opens an invite or reset link gets the page, not the sign-in page: say what the link is
 // for and offer to sign out with it kept, so the sign-in page takes it.
 export function PendingLink() {
-  const { bundle } = useApp();
+  const { bundle, go } = useApp();
   const me = useSignin(bundle.signin === true);
   const [link, setLink] = useState(() => M.accountLink(window.location.hash));
   useEffect(() => {
@@ -181,7 +185,7 @@ export function PendingLink() {
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
-  if (!link || bundle.signin !== true) return null;
+  if (!link || bundle.signin !== true || me === undefined) return null;
   const what = link.kind === "invite" ? "an invite to make a new account" : "a link to choose a new password";
   const signedIn = me?.signed_in === true;
   return (
@@ -192,7 +196,7 @@ export function PendingLink() {
         {signedIn && <button type="button" className={BUTTON} data-pending="signout"
           onClick={() => { logAction("signin.signout", { from: "link" }); signOut().finally(() => window.location.reload()); }}>Sign out and use it</button>}
         <button type="button" className={BUTTON} data-pending="dismiss"
-          onClick={() => { logAction("link.dismiss"); window.history.replaceState(null, "", "#/"); setLink(null); }}>Dismiss</button>
+          onClick={() => { logAction("link.dismiss"); go({ view: "overview" }, "replace"); setLink(null); }}>Dismiss</button>
       </span>
     </div>
   );

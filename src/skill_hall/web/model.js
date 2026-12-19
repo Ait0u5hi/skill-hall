@@ -1101,6 +1101,12 @@ export function accountLink(hash) {
   return m ? { kind: m[1], code: m[2] } : null;
 }
 
+// Whether the page is open at an address only this machine reaches (a link made there works nowhere else).
+export function loopbackHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "::1" || /^127\./.test(h);
+}
+
 // The whole address of an invite or reset link the server answered as /#invite=CODE: this page's origin and path.
 export function linkAddress(location, link) {
   const path = String(location.pathname || "/").replace(/[^/]*$/, "");
