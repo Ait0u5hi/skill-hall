@@ -55,6 +55,7 @@ Python 3.11 or newer, on Linux or macOS. skill-hall is **not on PyPI yet**, so i
 git clone https://github.com/Ait0u5hi/skill-hall
 cd skill-hall
 pipx install .                 # or: uv tool install .
+                               # with passkey sign-in (docs/ui.md): pipx install ".[passkeys]"
 skill-hall --version
 ```
 

@@ -36,7 +36,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 
 from .bundle import header_policy, is_marked_folder, marked_folder, remove_marked_folder
@@ -52,12 +52,14 @@ COOKIE = "skill_hall_session"
 SESSION_SECONDS = 7 * 24 * 3600  # how long a sign-in lasts; every session also ends at the stop or a new password
 BODY_LIMIT = 4096  # bytes in a POST body
 FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
-SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup", "/api/accept", "/api/reset")
+SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup", "/api/accept", "/api/reset", "/api/passkeys/signin-options",
+                "/api/passkeys/signin")
 # The page's roles, lowest first (the shared gate's SI-21): a reader sees the catalog, an editor also starts jobs and
 # makes changes, an admin also manages accounts and the hub's machines.
 ROLES = ("reader", "editor", "admin")
 ADMIN_PATHS = ("/api/machines/revoke",)  # write actions only an admin takes
 ACCOUNT_POSTS = ("/api/accounts/invite", "/api/accounts/role", "/api/accounts/delete", "/api/accounts/reset")
+PASSKEY_POSTS = ("/api/passkeys/add-options", "/api/passkeys/add", "/api/passkeys/remove")  # a person's own passkeys
 ACCOUNTS_DB, AUDIT_LOG = "accounts.db", "audit.log"  # beside the page password's old file
 OWNER = Who("owner", "owner", "person", "admin", "owner")  # this user's own browser on this machine (SI-1)
 JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
@@ -67,7 +69,7 @@ UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger bod
 UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
 WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
-POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + (EVENTS_PATH,)
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH,)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
@@ -118,6 +120,40 @@ def open_accounts(password_path: Path, clock=time.time) -> Accounts:
         else:
             accounts.audit.record("owner", "page-password.retire", None)
     return accounts
+
+
+class PasskeyAsks:
+    """Signed-out passkey sign-in requests: at most PER_MINUTE in any minute, from anyone (so at most 200 pending in
+    a request's 5 minutes)."""
+    PER_MINUTE = 40
+
+    def __init__(self) -> None:
+        self.times: list[float] = []
+        self.lock = threading.Lock()
+
+    def reserve(self, at: float) -> bool:
+        with self.lock:
+            self.times = [t for t in self.times if at - t < 60]
+            if len(self.times) >= self.PER_MINUTE:
+                return False
+            self.times.append(at)
+            return True
+
+
+def open_passkeys(accounts: Accounts, public_url: str | None):
+    """Passkey sign-in (the shared gate's passkeys, on the WebAuthn library) when ui.public_url names the address
+    people open and the library is installed (`pip install "skill-hall[passkeys]"`): (Passkeys or None, why not)."""
+    if not public_url:
+        return None, "set ui.public_url to the https:// address people open"
+    try:
+        from .gate.passkeys import Passkeys
+    except ImportError:
+        return None, 'install the passkey library: pip install "skill-hall[passkeys]"'
+    host = urlsplit(public_url).hostname or ""
+    try:
+        return Passkeys(accounts, rp_id=host, rp_name="Skill Hall", origins=[public_url]), None
+    except ValueError as exc:  # config.public_url refuses what the gate refuses; this keeps a bad edit from a crash
+        return None, f"ui.public_url is not one passkeys can use ({exc})"
 
 
 def socket_owner(table: str, local: tuple[str, int], remote: tuple[str, int]) -> int | None:
@@ -177,7 +213,8 @@ class UiServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, bundle_dir: Path | None = None, manifest: dict[str, dict] | None = None, port: int = 0,
-                 host: str = LOOPBACK, password_path: Path | None = None, clock=time.time) -> None:
+                 host: str = LOOPBACK, password_path: Path | None = None, clock=time.time,
+                 public_url: str | None = None) -> None:
         """Listens at once (so a busy port fails before any work); serves the files given here or to load().
 
         password_path is the page password's old file: the accounts are kept beside it, and the old file is retired
@@ -193,6 +230,8 @@ class UiServer(ThreadingHTTPServer):
         self.accounts = open_accounts(password_path, clock)
         self.retired_password = self.retired_password and not password_path.exists()
         self.setup_code = self.accounts.open_setup() if self.network and not self.accounts.has_accounts() else None
+        self.passkeys, self.passkeys_off = open_passkeys(self.accounts, public_url)
+        self.passkey_asks = PasskeyAsks()
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
@@ -316,7 +355,8 @@ class Handler(BaseHTTPRequestHandler):
     def _state(self, who: Who | None) -> dict:
         accounts = self.server.accounts
         return {"password_set": accounts.has_accounts(), "signed_in": who is not None and who is not OWNER,
-                "name": who.name if who and who is not OWNER else None, "role": who.role if who else None}
+                "name": who.name if who and who is not OWNER else None, "role": who.role if who else None,
+                "passkeys": self.server.passkeys is not None}
 
     def _gated(self, body: bool) -> None:
         accounts = self.server.accounts
@@ -337,6 +377,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._write(path)
             elif path in ACCOUNT_POSTS:
                 self._account_post(path, who)
+            elif path in PASSKEY_POSTS:
+                self._passkey_post(path, who)
             else:
                 self._post(path)
             return
@@ -347,6 +389,9 @@ class Handler(BaseHTTPRequestHandler):
             self._job_view(path, body)
         elif path == "/api/signin":
             self._json(200, self._state(who), body=body)
+        elif path == "/api/passkeys":
+            keys = self._keys()
+            self._json(200, {"passkeys": keys.list(who) if who is not OWNER else []}, body=body)
         elif path == "/api/accounts":
             self._json(200, {"accounts": accounts.list(accounts.require_person_admin(who)), "you": who.id}, body=body)
         elif path in SIGNIN_FILES:
@@ -358,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
         """A request that has not signed in: the sign-in (or setup) page and what it needs, the sign-in, setup,
         invite and reset posts themselves, and nothing else."""
         has = self.server.accounts.has_accounts()
-        if self.command == "POST" and (path in WRITE_PATHS or path in ACCOUNT_POSTS):
+        if self.command == "POST" and (path in WRITE_PATHS or path in ACCOUNT_POSTS or path in PASSKEY_POSTS):
             self._admit()  # read the body whole, so the connection stays in step
             raise Refused(401, "sign in first" if has else NO_PASSWORD_YET)
         if self.command == "POST":
@@ -392,8 +437,18 @@ class Handler(BaseHTTPRequestHandler):
             accounts.sign_out(self.headers.get("Cookie"))
             self._json(200, {"signed_in": False}, cookie=accounts.cookie_header("", secure))
             return
+        if path == "/api/passkeys/signin-options":
+            keys = self._keys()
+            # Pending requests share one store of 256 with the adds, the oldest pushed out first: kept under that
+            # in any 5 minutes (a request's life), a signed-out stream cannot push out a person's add.
+            if not self.server.passkey_asks.reserve(self.server.accounts.clock()):
+                raise Refused(429, "too many passkey requests: wait a minute and try again")
+            self._json(200, {"options": json.loads(keys.begin_signin())})
+            return
         codes = None
-        if path == "/api/signin":
+        if path == "/api/passkeys/signin":
+            session = self._keys().finish_signin(given.get("credential"))
+        elif path == "/api/signin":
             if not accounts.has_accounts():
                 raise Refused(409, NO_PASSWORD_YET)
             if "backup_code" in given:
@@ -434,6 +489,31 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True})
         else:
             accounts.delete(who, text("account"))
+            self._json(200, {"ok": True})
+
+    def _keys(self):
+        """The passkeys, or 404 with what turns them on."""
+        if self.server.passkeys is None:
+            raise Refused(404, f"passkeys are off here: {self.server.passkeys_off}")
+        return self.server.passkeys
+
+    def _passkey_post(self, path: str, who: Who) -> None:
+        """A person's own passkeys: options to add one (a sign-in in the last ten minutes), add it, remove one. An
+        admin may remove anyone's (the gate checks)."""
+        given = self._admit()
+        keys = self._keys()
+        if path == "/api/passkeys/add-options":
+            self._json(200, {"options": json.loads(keys.begin_register(who))})
+        elif path == "/api/passkeys/add":
+            label = given.get("label", "passkey")
+            if not isinstance(label, str):
+                raise Refused(400, "send label as a string")
+            self._json(200, {"added": keys.finish_register(who, given.get("credential"), label)})
+        else:
+            passkey = given.get("id")
+            if not isinstance(passkey, str):
+                raise Refused(400, "send id as a string")
+            keys.remove(who, passkey)
             self._json(200, {"ok": True})
 
     def _admit(self, limit: int = BODY_LIMIT) -> dict:

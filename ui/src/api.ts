@@ -42,6 +42,14 @@ export interface SigninState {
   signed_in: boolean; // signed in with an account (this machine's own browser needs none)
   name: string | null; // the account's name; null for this machine's own browser
   role: Role | null; // what this browser may do: this machine's own browser is an admin
+  passkeys: boolean; // whether passkey sign-in is on (ui.public_url set and the library installed)
+}
+
+export interface Passkey {
+  id: string;
+  label: string;
+  created: number;
+  used: number | null;
 }
 
 export interface Account {
@@ -147,6 +155,11 @@ export const inviteAccount = (role: Role) => postJSON<{ link: string }>("api/acc
 export const resetLink = (account: string) => postJSON<{ link: string }>("api/accounts/reset", { account }).then((r) => r.link);
 export const setRole = (account: string, role: Role) => postJSON<{ ok: boolean }>("api/accounts/role", { account, role });
 export const deleteAccount = (account: string) => postJSON<{ ok: boolean }>("api/accounts/delete", { account });
+// A person's own passkeys (server.py _passkey_post): adding one needs a sign-in from the last ten minutes.
+export const listPasskeys = () => getJSON<{ passkeys: Passkey[] }>("api/passkeys").then((r) => r.passkeys);
+export const passkeyOptions = () => postJSON<{ options: Record<string, unknown> }>("api/passkeys/add-options", {}).then((r) => r.options);
+export const addPasskey = (credential: object, label: string) => postJSON<{ added: string }>("api/passkeys/add", { credential, label });
+export const removePasskey = (id: string) => postJSON<{ ok: boolean }>("api/passkeys/remove", { id });
 export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
 export const applyProposal = (proposal: string) =>

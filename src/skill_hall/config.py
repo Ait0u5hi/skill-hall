@@ -19,7 +19,7 @@ from .paths import HomeScrubber, encodable, expand_user_path
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot")
 LAYOUTS = ("flat", "tiers")
 TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage", "hub", "scan")
-UI_KEYS = ("host", "port")
+UI_KEYS = ("host", "port", "public_url")
 USAGE_KEYS = ("window_days",)
 HUB_KEYS = ("send_snags",)
 SCAN_KEYS = ("min_severity",)
@@ -118,6 +118,7 @@ class Config:
     agents: dict[str, AgentOverride] = field(default_factory=dict)
     ignore: list[str] = field(default_factory=list)
     ui_host: str | None = None  # `ui: host:`, the address `skill-hall ui` listens on
+    ui_public_url: str | None = None  # `ui: public_url:`, the https:// address people open (passkeys need it)
     ui_port: int | None = None  # `ui: port:`
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
     hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
@@ -250,12 +251,14 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
     if ui is None:
         ui = {}
     if not isinstance(ui, dict):
-        raise ConfigError("ui: a mapping with 'host' and/or 'port'")
+        raise ConfigError("ui: a mapping with 'host', 'port' and/or 'public_url'")
     _no_extra(ui, UI_KEYS, "ui")
     if "host" in ui:
         if not isinstance(ui["host"], str) or not ui["host"].strip():
             raise ConfigError("ui.host: an address, such as 127.0.0.1 or 0.0.0.0")
         cfg.ui_host = ui["host"].strip()
+    if "public_url" in ui:
+        cfg.ui_public_url = public_url(ui["public_url"])
     if "port" in ui:
         port = ui["port"]
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
@@ -305,6 +308,50 @@ def _list(data: dict, key: str) -> list:
     if not isinstance(value, list):
         raise ConfigError(f"{key}: a list")
     return value
+
+
+def public_url(value: object) -> str:
+    """ui.public_url: the address people open the page at, as the browser shows it: https://host[:port], or
+    http://localhost[:port] to try passkeys on this machine. A passkey belongs to the host name, so the host is a
+    domain name (written as the browser writes it: lower case, IDNA for other scripts), never an IP address, and the
+    default port is left out as the browser leaves it out. No path, query or fragment."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    refused = ConfigError("ui.public_url: the https:// address people open, such as https://skills.example.com "
+                          "(or http://localhost:8765 on this machine); a domain name, not an IP address")
+    text = value.strip().rstrip("/") if isinstance(value, str) else ""
+    if not text or any(c.isspace() or not c.isprintable() or c in "%\\" for c in text):
+        raise refused
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise refused from None
+    if (parts.scheme not in ("https", "http") or not parts.hostname or parts.path or parts.query or parts.fragment
+            or parts.username is not None or parts.password is not None or "[" in parts.netloc):
+        raise refused
+    if any(c in parts.hostname for c in "\u00df\u03c2\u200c\u200d"):  # spelled one way by Python's IDNA 2003, another by browsers
+        raise refused
+    try:
+        host = parts.hostname.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        raise refused from None
+    try:
+        is_address = bool(ipaddress.ip_address(host))
+    except ValueError:
+        is_address = False
+    if is_address:  # WebAuthn takes a domain name only
+        raise refused
+    labels = host.split(".")
+    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[-1]):  # a browser reads 2130706433 or 0x7f.1 as an IP address
+        raise refused
+    if not all(re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels) or len(host) > 253:
+        raise refused
+    if parts.scheme == "http" and host != "localhost":
+        raise refused
+    if port == {"https": 443, "http": 80}[parts.scheme]:
+        port = None
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
 
 
 def _no_extra(item: dict, allowed: tuple[str, ...], where: str) -> None:

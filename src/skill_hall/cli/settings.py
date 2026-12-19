@@ -10,7 +10,7 @@ import re
 import sys
 
 from .. import addskill
-from ..config import USAGE_WINDOWS, ConfigError, load_config
+from ..config import USAGE_WINDOWS, ConfigError, load_config, public_url
 from ..library import LibraryError, find_skills_ref
 from ..usage import state_dir
 from ..sources import SourceRefused, add_source, check_source
@@ -21,6 +21,7 @@ from ._common import UI_PORT, config_path, home_dir
 
 # Each key `skill-hall config` reads and writes: (block, field, the variable that wins over the file, the default).
 CONFIG_KEYS = {"ui.host": ("ui", "host", "SKILL_HALL_HOST", LOOPBACK), "ui.port": ("ui", "port", "SKILL_HALL_PORT", UI_PORT),
+               "ui.public_url": ("ui", "public_url", None, "not set"),
                "usage.window_days": ("usage", "window_days", None, 30),
                "hub.send_snags": ("hub", "send_snags", None, False)}
 
@@ -109,6 +110,12 @@ def cmd_config(args: argparse.Namespace) -> int:
                 print("skill-hall config: hub.send_snags is true or false", file=sys.stderr)
                 return 2
             value = args.value.strip().lower()
+        elif field == "public_url":
+            try:
+                value = json.dumps(public_url(args.value))
+            except ConfigError as exc:
+                print(f"skill-hall config: {exc}", file=sys.stderr)
+                return 2
         elif field == "port":
             try:
                 number = int(args.value)
@@ -141,7 +148,8 @@ def cmd_config(args: argparse.Namespace) -> int:
             os.chmod(temp, path.stat().st_mode & 0o7777)
         check = load_config(temp, home, explicit=True)
         want = None if value is None else (int(value) if field in ("port", "window_days")
-                                           else value == "true" if field == "send_snags" else args.value.strip())
+                                           else value == "true" if field == "send_snags"
+                                           else json.loads(value) if field == "public_url" else args.value.strip())
         if getattr(check, f"{block}_{field}") != want:
             raise ConfigError("the edit did not read back as written")
         os.replace(temp, path)

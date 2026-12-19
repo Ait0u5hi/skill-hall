@@ -4,13 +4,14 @@
 // Also the note a signed-in browser sees when it opens an invite or reset link meant for someone else.
 
 import { useCallback, useEffect, useState } from "react";
-import { UserPlus } from "lucide-react";
+import { KeyRound, UserPlus } from "lucide-react";
 import { useConfirm } from "@/components/workbench/confirm";
 import { logAction } from "@/components/workbench/log";
 import {
-  type Account, deleteAccount, inviteAccount, listAccounts, Refused, resetLink, type Role, setRole, signinState,
-  type SigninState, signOut,
+  type Account, addPasskey, deleteAccount, inviteAccount, listAccounts, listPasskeys, type Passkey, passkeyOptions,
+  Refused, removePasskey, resetLink, type Role, setRole, signinState, type SigninState, signOut,
 } from "../api";
+import { answerOf, creationOptions, passkeysWork } from "../app/passkey";
 import { Chip, CopyBlock, Facts, M, Note, useApp } from "../app/core";
 
 const ROLE_WORD: Record<string, string> = Object.fromEntries(M.ROLES.map(([k, w]: [string, string]) => [k, w]));
@@ -135,6 +136,79 @@ function Manage({ me }: { me: SigninState }) {
   );
 }
 
+// A signed-in person's own passkeys: add one (the browser asks the device; a sign-in from the last ten minutes is
+// needed), see them, remove one.
+function Passkeys() {
+  const [keys, setKeys] = useState<Passkey[] | null | undefined>(undefined);
+  const [said, setSaid] = useState("");
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dialog, confirm] = useConfirm();
+  const read = useCallback(() => { listPasskeys().then(setKeys, () => setKeys(null)); }, []);
+  useEffect(read, [read]);
+  const add = async () => {
+    setBusy(true);
+    setSaid("");
+    try {
+      const options = await passkeyOptions();
+      const made = await navigator.credentials.create({ publicKey: creationOptions(options) });
+      if (!made) return;
+      await addPasskey(answerOf(made as PublicKeyCredential), label.trim() || "passkey");
+      logAction("passkey.add");
+      setLabel("");
+      setSaid("Added the passkey. Next time, sign in with it.");
+      read();
+    } catch (e) {
+      const name = (e as { name?: string }).name;
+      setSaid(e instanceof Refused ? asSentence(e.message) : name === "NotAllowedError" ? "No passkey was made."
+        : name === "InvalidStateError" ? "This device already holds a passkey for this account." : "The passkey could not be made.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (k: Passkey) => {
+    if (!(await confirm({ name: "passkey.remove", danger: true, yes: "Remove", title: `Remove the passkey ${k.label}?`,
+      body: "It signs in no more. The device may still list it; remove it there too." }))) return;
+    try {
+      await removePasskey(k.id);
+      logAction("passkey.remove");
+      setSaid(`Removed ${k.label}.`);
+      read();
+    } catch (e) {
+      setSaid(e instanceof Refused ? asSentence(e.message) : "The server could not be reached.");
+    }
+  };
+  return (
+    <div className="space-y-2 border-t pt-4" data-passkeys={keys === undefined ? "loading" : keys === null ? "unknown" : String(keys.length)}>
+      <h3 className="sh-mono-label">Your passkeys</h3>
+      <Note className="text-xs">A passkey signs you in with your device's lock (a fingerprint, a face or a PIN) instead of a name and a
+        password. Adding one needs a sign-in from the last ten minutes.</Note>
+      {keys && keys.length > 0 && (
+        <ul aria-label="Your passkeys" className="divide-y rounded-xl bg-muted/40">
+          {keys.map((k) => (
+            <li key={k.id} data-passkey={k.label} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <KeyRound className="size-4 text-muted-foreground" aria-hidden /><strong>{k.label}</strong>
+              <span className="font-mono text-xs text-muted-foreground">added {M.formatTime(new Date(k.created * 1000).toISOString())}
+                {k.used ? ` · last used ${M.formatTime(new Date(k.used * 1000).toISOString())}` : " · not used yet"}</span>
+              <button type="button" onClick={() => remove(k)} className={`${DANGER} ml-auto`}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {passkeysWork() ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input id="passkey-label" aria-label="Name for the new passkey" placeholder="laptop, phone..." value={label} maxLength={80}
+            onChange={(e) => setLabel(e.target.value)} className="h-8 rounded-full border bg-card px-3 text-xs" />
+          <button type="button" data-passkey-add onClick={add} disabled={busy} className={`${BUTTON} inline-flex items-center gap-1.5`}>
+            <KeyRound className="size-3.5" aria-hidden />Add a passkey</button>
+        </div>
+      ) : <Note className="text-xs">This browser has no passkey support.</Note>}
+      <p role="status" aria-live="polite" className="text-sm" data-passkeys-said>{said}</p>
+      {dialog}
+    </div>
+  );
+}
+
 export function AccountsSection() {
   const { bundle } = useApp();
   const live = bundle.signin === true;
@@ -150,6 +224,8 @@ export function AccountsSection() {
         ["Signed in as", who],
         ["Role", me.role ? <span data-my-role={me.role}>{ROLE_WORD[me.role]}</span> : "-"],
         ["Accounts", me.password_set ? "on" : "none yet"],
+        ["Passkeys", <span data-passkeys-on={String(me.passkeys)}>{me.passkeys ? "on" : <>off: set <code className="sh-code">ui.public_url</code> to
+          the https:// address people open, and install <code className="sh-code">skill-hall[passkeys]</code></>}</span>],
       ]} /></div>
       {me.signed_in && (
         <button type="button" data-signout="accounts" className={BUTTON}
@@ -162,6 +238,7 @@ export function AccountsSection() {
           <CopyBlock text="skill-hall ui password set" label="Make the first admin" name="config-command" />
         </div>
       )}
+      {me.signed_in && me.passkeys && <Passkeys />}
       {me.password_set && me.role === "admin" && <Manage me={me} />}
       {me.password_set && me.role !== "admin" && <Note className="text-xs">An admin manages the accounts. To change your password, ask an admin for a reset link.</Note>}
       {me.password_set && (

@@ -167,6 +167,23 @@ your company's load balancer). skill-hall does not bring its own. Behind a proxy
   It is required, not optional: without it the page takes the browser's `https://` Origin for
   another site and refuses every POST (403).
 
+**Passkeys.** Behind HTTPS, each person can also sign in with a passkey: the device's own lock (a
+fingerprint, a face or a PIN) in place of a name and a password. Two steps turn them on:
+
+```
+pipx install ".[passkeys]"                                     # the WebAuthn library, from the clone (or: uv tool install ".[passkeys]")
+skill-hall config set ui.public_url https://skills.example.com  # the address people open, as the browser shows it
+```
+
+A passkey belongs to that host name, so `ui.public_url` is the address in the browser's bar
+(`https://host` or `https://host:port`, no path); to try passkeys on this machine alone,
+`http://localhost:PORT` works too, since browsers allow passkeys there. The start says when one of the
+two is missing. Then the sign-in page has **Sign in with a passkey**, which needs no name, and
+**Settings > Accounts > Your passkeys** adds one (this needs a sign-in from the last ten minutes, so a
+borrowed session cannot plant one), lists them with when each was last used, and removes one. A new
+password removes the account's passkeys; deleting the account removes them too. This machine's own
+browser never signs in, so it has none.
+
 Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
 like), in front of the accounts; the next release signs in through your organization's own login server
 directly.

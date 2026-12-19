@@ -5,6 +5,10 @@ change commands or file formats.
 
 ## Unreleased
 
+- Passkeys: with `pip install "skill-hall[passkeys]"` and `ui.public_url` set to the https:// address people open
+  (`skill-hall config set ui.public_url https://...`), the sign-in page has Sign in with a passkey (no name typed), and
+  Settings > Accounts lists, adds and removes your passkeys. Adding one needs a sign-in from the last ten minutes. The
+  passkey code is the shared sign-in gate's, copied unchanged like the rest (docs/ui.md, Passkeys).
 - Settings has an Accounts section. An admin invites someone with a role (the link is shown once, whole, with Copy),
   changes a role, makes a reset link for someone locked out and deletes an account, each change after a confirm;
   everyone sees who they are signed in as, with what role. A browser already signed in that opens an invite or reset

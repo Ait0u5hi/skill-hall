@@ -373,7 +373,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
     host, port = place
     try:
         # listen first: a busy port stops the run before anything is written
-        server = UiServer(port=port, host=host, password_path=password_file(cfg.path))
+        server = UiServer(port=port, host=host, password_path=password_file(cfg.path), public_url=cfg.ui_public_url)
     except OSError as exc:
         print(f"skill-hall ui: cannot listen on {host}:{port} ({exc.strerror or exc}); try --port 0 "
               "or another --host", file=sys.stderr)
@@ -417,6 +417,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
         elif not os.path.exists("/proc/net/tcp"):
             print("This system does not say which user owns a connection, so every browser signs in: make the "
                   "first account with `skill-hall ui password set`.", file=sys.stderr)
+        if cfg.ui_public_url and server.passkeys is None:
+            print(f"Passkeys are off: {server.passkeys_off}.", file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
