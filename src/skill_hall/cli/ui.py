@@ -410,8 +410,6 @@ def cmd_ui(args: argparse.Namespace) -> int:
                 print("The page password is retired: skill-hall ui now has an account for each person. Make the first, "
                       "an admin, with the setup link below or `skill-hall ui password set`; it invites the others.",
                       file=sys.stderr)
-            if cfg.ui_public_url and server.passkeys is None:
-                print(f"Passkeys are off: {server.passkeys_off}.", file=sys.stderr)
             if server.setup_url:
                 print("No account yet: open this link once, in the browser you will use, to make the first one, "
                       "an admin\n(it works for a day, until it is used or a new start prints another; only this "
@@ -419,6 +417,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
         elif not os.path.exists("/proc/net/tcp"):
             print("This system does not say which user owns a connection, so every browser signs in: make the "
                   "first account with `skill-hall ui password set`.", file=sys.stderr)
+        if cfg.ui_public_url and server.passkeys is None:
+            print(f"Passkeys are off: {server.passkeys_off}.", file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:

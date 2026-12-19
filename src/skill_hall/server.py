@@ -122,6 +122,24 @@ def open_accounts(password_path: Path, clock=time.time) -> Accounts:
     return accounts
 
 
+class PasskeyAsks:
+    """Signed-out passkey sign-in requests: at most PER_MINUTE in any minute, from anyone (so at most 200 pending in
+    a request's 5 minutes)."""
+    PER_MINUTE = 40
+
+    def __init__(self) -> None:
+        self.times: list[float] = []
+        self.lock = threading.Lock()
+
+    def reserve(self, at: float) -> bool:
+        with self.lock:
+            self.times = [t for t in self.times if at - t < 60]
+            if len(self.times) >= self.PER_MINUTE:
+                return False
+            self.times.append(at)
+            return True
+
+
 def open_passkeys(accounts: Accounts, public_url: str | None):
     """Passkey sign-in (the shared gate's passkeys, on the WebAuthn library) when ui.public_url names the address
     people open and the library is installed (`pip install "skill-hall[passkeys]"`): (Passkeys or None, why not)."""
@@ -132,7 +150,10 @@ def open_passkeys(accounts: Accounts, public_url: str | None):
     except ImportError:
         return None, 'install the passkey library: pip install "skill-hall[passkeys]"'
     host = urlsplit(public_url).hostname or ""
-    return Passkeys(accounts, rp_id=host, rp_name="Skill Hall", origins=[public_url]), None
+    try:
+        return Passkeys(accounts, rp_id=host, rp_name="Skill Hall", origins=[public_url]), None
+    except ValueError as exc:  # config.public_url refuses what the gate refuses; this keeps a bad edit from a crash
+        return None, f"ui.public_url is not one passkeys can use ({exc})"
 
 
 def socket_owner(table: str, local: tuple[str, int], remote: tuple[str, int]) -> int | None:
@@ -210,6 +231,7 @@ class UiServer(ThreadingHTTPServer):
         self.retired_password = self.retired_password and not password_path.exists()
         self.setup_code = self.accounts.open_setup() if self.network and not self.accounts.has_accounts() else None
         self.passkeys, self.passkeys_off = open_passkeys(self.accounts, public_url)
+        self.passkey_asks = PasskeyAsks()
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
@@ -416,7 +438,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"signed_in": False}, cookie=accounts.cookie_header("", secure))
             return
         if path == "/api/passkeys/signin-options":
-            self._json(200, {"options": json.loads(self._keys().begin_signin())})
+            keys = self._keys()
+            # Pending requests share one store of 256 with the adds, the oldest pushed out first: kept under that
+            # in any 5 minutes (a request's life), a signed-out stream cannot push out a person's add.
+            if not self.server.passkey_asks.reserve(self.server.accounts.clock()):
+                raise Refused(429, "too many passkey requests: wait a minute and try again")
+            self._json(200, {"options": json.loads(keys.begin_signin())})
             return
         codes = None
         if path == "/api/passkeys/signin":

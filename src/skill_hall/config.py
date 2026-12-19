@@ -312,20 +312,41 @@ def _list(data: dict, key: str) -> list:
 
 def public_url(value: object) -> str:
     """ui.public_url: the address people open the page at, as the browser shows it: https://host[:port], or
-    http://localhost[:port] to try passkeys on this machine. No path, query or fragment: a passkey belongs to the host."""
+    http://localhost[:port] to try passkeys on this machine. A passkey belongs to the host name, so the host is a
+    domain name (written as the browser writes it: lower case, IDNA for other scripts), never an IP address, and the
+    default port is left out as the browser leaves it out. No path, query or fragment."""
+    import ipaddress
     from urllib.parse import urlsplit
+    refused = ConfigError("ui.public_url: the https:// address people open, such as https://skills.example.com "
+                          "(or http://localhost:8765 on this machine); a domain name, not an IP address")
     text = value.strip().rstrip("/") if isinstance(value, str) else ""
+    if not text or any(c.isspace() or not c.isprintable() or c in "%\\" for c in text):
+        raise refused
     try:
         parts = urlsplit(text)
         port = parts.port
     except ValueError:
-        parts, port = None, None
-    if (not parts or parts.scheme not in ("https", "http") or not parts.hostname or parts.path or parts.query
-            or parts.fragment or parts.username or parts.password
-            or (parts.scheme == "http" and parts.hostname != "localhost")):
-        raise ConfigError("ui.public_url: the https:// address people open, such as https://skills.example.com "
-                          "(or http://localhost:8765 on this machine)")
-    host = parts.hostname
+        raise refused from None
+    if (parts.scheme not in ("https", "http") or not parts.hostname or parts.path or parts.query or parts.fragment
+            or parts.username is not None or parts.password is not None or "[" in parts.netloc):
+        raise refused
+    try:
+        host = parts.hostname.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        raise refused from None
+    try:
+        is_address = bool(ipaddress.ip_address(host))
+    except ValueError:
+        is_address = False
+    if is_address:  # WebAuthn takes a domain name only
+        raise refused
+    labels = host.split(".")
+    if not all(re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels) or len(host) > 253:
+        raise refused
+    if parts.scheme == "http" and host != "localhost":
+        raise refused
+    if port == {"https": 443, "http": 80}[parts.scheme]:
+        port = None
     return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
 
 

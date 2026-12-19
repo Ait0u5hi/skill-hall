@@ -8,7 +8,8 @@ import json
 import unittest
 
 from test_ui_network import ELSEWHERE, _Served, as_account, given, request, session_of
-from skill_hall.server import open_passkeys
+from skill_hall.config import ConfigError, public_url
+from skill_hall.server import PasskeyAsks, open_passkeys
 
 try:
     import webauthn  # noqa: F401
@@ -29,6 +30,32 @@ def send(port: int, path: str, value: dict | None = None, cookie: str | None = N
     """A POST as the browser on the public https address sends it, through the proxy in front."""
     return request(port, "POST", path, cookie=cookie, body=json.dumps(value or {}).encode(),
                    headers={"Content-Type": "application/json", "Origin": origin, **PROXY})
+
+
+class PublicAddress(unittest.TestCase):
+    """ui.public_url is written as the browser writes the origin, or refused: a passkey made for any other spelling
+    never matches."""
+
+    def test_written_as_the_browser_writes_it(self):
+        for given_url, kept in (("https://Skills.Example.com/", "https://skills.example.com"),
+                                ("https://skills.example.com:443", "https://skills.example.com"),
+                                ("https://a.example:8443", "https://a.example:8443"),
+                                ("http://localhost:80", "http://localhost"), ("http://localhost:8765", "http://localhost:8765"),
+                                ("https://b\u00fccher.example", "https://xn--bcher-kva.example")):
+            self.assertEqual(public_url(given_url), kept, given_url)
+
+    def test_what_no_passkey_can_use_is_refused(self):
+        for bad in ("http://a.example", "http://127.0.0.1", "https://192.0.2.7", "https://[::1]:8443", "https://.example",
+                    "https://x..example", "https://a b.example", "https://exa%6dple.com", "https://skills.example.com.",
+                    "https://good.com\n.evil", "https://u:p@a.example", "https://a.example/x", "https://a.example:99999",
+                    "https://-a.example", "", 5, None):
+            with self.assertRaises(ConfigError, msg=repr(bad)):
+                public_url(bad)
+
+    def test_an_address_the_gate_refuses_turns_passkeys_off_instead_of_stopping_the_start(self):
+        keys, why = open_passkeys(None, "https://[::1]:8443")
+        self.assertIsNone(keys)
+        self.assertIn("ui.public_url", why)
 
 
 class Off(_Served):
@@ -130,6 +157,19 @@ class Passkeys(_Served):
         answer = self.device.get(options)
         self.assertEqual(send(self.server.port, "/api/passkeys/signin", {"credential": answer})[0], 200)
         self.assertEqual(send(self.server.port, "/api/passkeys/signin", {"credential": answer})[0], 401)
+
+    def test_a_stream_of_signed_out_requests_is_limited_and_never_pushes_out_an_add(self):
+        cookie = self.admin()
+        status, _, body = send(self.server.port, "/api/passkeys/add-options", cookie=cookie)
+        options = json.dumps(json.loads(body)["options"])
+        statuses = [send(self.server.port, "/api/passkeys/signin-options")[0] for _ in range(PasskeyAsks.PER_MINUTE + 5)]
+        self.assertEqual(statuses.count(200), PasskeyAsks.PER_MINUTE)
+        self.assertEqual(statuses.count(429), 5)
+        answer = self.device.create(options)
+        status, _, body = send(self.server.port, "/api/passkeys/add", {"credential": answer}, cookie=cookie)
+        self.assertEqual(status, 200, body)
+        self.clock.now += 61
+        self.assertEqual(send(self.server.port, "/api/passkeys/signin-options")[0], 200, "a minute later, again")
 
     def test_another_persons_passkey_is_not_removed_by_a_reader(self):
         admin = self.admin()

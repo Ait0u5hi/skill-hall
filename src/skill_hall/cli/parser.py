@@ -79,7 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
              "configuration file",
         description="Read or change the settings `skill-hall ui` reads from the configuration file, as agent-workroom's "
                     "`workroom config` does: path, list, get KEY, set KEY VALUE, unset KEY. The keys are ui.host, "
-                    "ui.port, ui.public_url (the https:// address people open; passkeys need it), usage.window_days (30, 60, 90 or 180) and hub.send_snags (true or false: whether `hub push` "
+                    "ui.port, ui.public_url (the https:// address people open; passkeys need it), "
+                    "usage.window_days (30, 60, 90 or 180) and hub.send_snags (true or false: whether `hub push` "
                     "sends this machine's snags, off by default); the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
                     "still wins over the file.",
     )
