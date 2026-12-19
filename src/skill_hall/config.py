@@ -19,7 +19,7 @@ from .paths import HomeScrubber, encodable, expand_user_path
 AGENT_TOOL_IDS = ("claude-code", "codex", "pi", "zed", "opencode", "antigravity", "copilot")
 LAYOUTS = ("flat", "tiers")
 TOP_KEYS = ("sources", "known_forks", "agents", "ignore", "ui", "usage", "hub", "scan")
-UI_KEYS = ("host", "port", "public_url", "org_login")
+UI_KEYS = ("host", "port", "public_url", "org_login", "first_account_minutes")
 ORG_LOGIN_KEYS = ("issuer", "client_id", "roles", "groups_claim", "scope")
 ROLES = ("reader", "editor", "admin")
 USAGE_KEYS = ("window_days",)
@@ -123,6 +123,9 @@ class Config:
     ui_public_url: str | None = None  # `ui: public_url:`, the https:// address people open (passkeys need it)
     ui_org_login: dict | None = None  # `ui: org_login:`, the organization's OpenID Connect login server
     ui_port: int | None = None  # `ui: port:`
+    # `ui: first_account_minutes:`: how long after a start the sign-in page itself offers to make the first account to
+    # a browser on the local network (server.first_account_open); 0 leaves only the printed setup link.
+    ui_first_account_minutes: int = 15
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
     hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
     scan_min_severity: str | None = None  # `scan: min_severity:`, what `scan` lists and fails on (medium unless set)
@@ -254,7 +257,7 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
     if ui is None:
         ui = {}
     if not isinstance(ui, dict):
-        raise ConfigError("ui: a mapping with 'host', 'port' and/or 'public_url'")
+        raise ConfigError("ui: a mapping with 'host', 'port', 'public_url', 'org_login' and/or 'first_account_minutes'")
     _no_extra(ui, UI_KEYS, "ui")
     if "host" in ui:
         if not isinstance(ui["host"], str) or not ui["host"].strip():
@@ -264,6 +267,11 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         cfg.ui_public_url = public_url(ui["public_url"])
     if "org_login" in ui:
         cfg.ui_org_login = org_login(ui["org_login"])
+    if "first_account_minutes" in ui:
+        minutes = ui["first_account_minutes"]
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 <= minutes <= 1440:
+            raise ConfigError("ui.first_account_minutes: whole minutes from 0 (off) to 1440")
+        cfg.ui_first_account_minutes = minutes
     if "port" in ui:
         port = ui["port"]
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:

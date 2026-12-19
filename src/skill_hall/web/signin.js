@@ -173,8 +173,11 @@ part("setup").addEventListener("submit", (event) => {
   }
   const button = part("setup-button");
   if (kind === "reset") send("/api/reset", { code, password: chosen }, error, button);
-  else send(kind === "invite" ? "/api/accept" : "/api/setup",
-    { code, name: part("new-name").value.trim().toLowerCase(), password: chosen }, error, button);
+  else {
+    const body = { name: part("new-name").value.trim().toLowerCase(), password: chosen };
+    if (code) body.code = code; // without one, /api/setup takes it only in the first-account window
+    send(kind === "invite" ? "/api/accept" : "/api/setup", body, error, button);
+  }
 });
 
 part("codes-done").addEventListener("click", enter);
@@ -203,6 +206,12 @@ fetch("/api/signin", { credentials: "same-origin", cache: "no-store" })
       }
     }
     else if (kind === "setup") setUp("Make the first account. It is an admin: it invites the others.", "Make it and sign in", true);
+    else if (state.first_account_minutes_left) {
+      const minutes = state.first_account_minutes_left;
+      setUp(`Welcome. Nobody has set up this Skill Hall yet: make the first account, an admin who invites the others. `
+        + `This form is open ${minutes} more minute${minutes === 1 ? "" : "s"} after the start, only on this local network.`,
+      "Make it and sign in", true);
+    }
     else show("waiting-part");
   })
   .catch(() => show("waiting-part"));

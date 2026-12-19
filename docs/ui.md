@@ -85,6 +85,33 @@ No account yet: open this link once, in the browser you will use, to make the fi
   http://<this machine>:8765/#setup=<32 hex characters>
 ```
 
+With `--host 0.0.0.0` the start also prints the link with this machine's local network address, for
+when other machines cannot resolve its name; with `ui.public_url` set, the link names that address.
+
+**No terminal needed for the first account.** For 15 minutes after it starts serving, while there is no
+account, the page itself offers to make the first one, without the link, to a browser on the local
+network: a private (10/8, 172.16/12, 192.168/16, fc00::/7) or link-local address that reached the
+server directly, with no proxy header (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Via` and the like),
+at an IP address or this machine's own name (so a web page cannot reach it under a name of its own).
+Loopback is left out: your own browser there needs no account, and anything else arriving from
+127.0.0.1 is a proxy or tunnel on this machine. An `https://` `ui.public_url` means a proxy in front,
+whose address is not the browser's, so it stays closed there. A TCP proxy or load balancer that
+hands on connections from a private address without saying so would open it: turn it off there. Change the
+minutes in the configuration file (0 turns it off; at most 1440):
+
+```yaml
+ui:
+  first_account_minutes: 15
+```
+
+The trade-off: until the first account exists, whoever on your network opens the page first can
+claim it. The window keeps that to the minutes after you started it, when you are about to open it
+yourself; if someone else got there first, the page tells you there is an account already, and
+stopping skill-hall ui and moving `accounts.db` (below) aside starts over. Other self-hosted tools
+choose the same way: Portainer offers its admin sign-up for 5 minutes after a start, and Home
+Assistant's onboarding is open to the first visitor. After the window, the printed link (or
+`skill-hall ui password set`) still works, and restarting skill-hall ui opens the window again.
+
 Open it on your phone or laptop and choose a name and a password (at least 15 characters): that
 browser is signed in, and the page shows ten backup codes once. Keep them: each signs you in once
 if the password is lost. Every other browser then gets a sign-in page, and a session cookie once it signs in.
