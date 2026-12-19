@@ -64,6 +64,25 @@ test("a machine counts once it has pushed; a key alone does not", () => {
   assert.equal(done(m.startSteps(c, { ...SETTINGS, start: { joined_hub: true } }, null, null)).machines, true);
 });
 
+test("a machine that joined counts as connected before it sends usage", () => {
+  const steps = m.startSteps(catalog(), SETTINGS, [{ name: "desk", last_push: null, last_seen: "2026-12-19T22:00:00Z", events: 0 }], null);
+  assert.equal(done(steps).machines, true);
+  assert.equal(done(steps).usage, false, "joining is not usage");
+  assert.equal(steps.find((s) => s.id === "machines").detail, "desk joined.");
+});
+
+test("the join line installs skill-hall when missing and joins with the code, or is not made", () => {
+  const line = m.joinLine("http://hub.example:8765", "7F3K-9QXM", "linux");
+  assert.match(line, /sudo apt install -y pipx/);
+  assert.match(line, /pipx install git\+https:\/\/github\.com\/Ait0u5hi\/skill-hall/);
+  assert.ok(line.endsWith("skill-hall hub join http://hub.example:8765 --pair 7F3K-9QXM"), line);
+  assert.match(m.joinLine("http://hub.example:8765", "7F3K-9QXM", "macos"), /brew install pipx/);
+  for (const [origin, code] of [["javascript:alert(1)", "7F3K-9QXM"], ["http://x/$(rm)", "7F3K-9QXM"],
+    ["http://hub.example", "7f3k-9qxm"], ["http://hub.example", "7F3K-9QXM; rm -rf ~"], [null, null]]) {
+    assert.equal(m.joinLine(origin, code, "linux"), null, `${origin} ${code}`);
+  }
+});
+
 test("each skill's origin names the real record it came from", () => {
   const c = catalog();
   const idx = m.indexCatalog(c);

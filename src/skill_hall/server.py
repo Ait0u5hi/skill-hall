@@ -43,7 +43,7 @@ from .bundle import header_policy, is_marked_folder, marked_folder, remove_marke
 from .gate.accounts import Accounts, Who
 from .gate.app_gate import Refused as GateRefused
 from .gate.audit import AuditLog
-from .hub import EVENTS_BODY_LIMIT, EVENTS_PER_POST
+from .hub import EVENTS_BODY_LIMIT, EVENTS_PER_POST, HubError, Pairings
 from .jobs import JobRefused
 
 LOOPBACK = "127.0.0.1"
@@ -67,23 +67,25 @@ SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup", "/api/accept", "/ap
 # The page's roles, lowest first (the shared gate's SI-21): a reader sees the catalog, an editor also starts jobs and
 # makes changes, an admin also manages accounts and the hub's machines.
 ROLES = ("reader", "editor", "admin")
-ADMIN_PATHS = ("/api/machines/revoke",)  # write actions only an admin takes
+PAIR_MAKE = "/api/machines/pair"  # an admin makes a one-time code for a machine to join with (hub.Pairings)
+ADMIN_PATHS = ("/api/machines/revoke", PAIR_MAKE)  # write actions only an admin takes
 ACCOUNT_POSTS = ("/api/accounts/invite", "/api/accounts/role", "/api/accounts/delete", "/api/accounts/reset")
 PASSKEY_POSTS = ("/api/passkeys/add-options", "/api/passkeys/add", "/api/passkeys/remove")  # a person's own passkeys
 ACCOUNTS_DB, AUDIT_LOG = "accounts.db", "audit.log"  # beside the page password's old file
 OWNER = Who("owner", "owner", "person", "admin", "owner")  # this user's own browser on this machine (SI-1)
 JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
-ACT_PATHS = ("/api/machines/revoke", "/api/improve/apply",  # the quick changes it can ask for, done at once
+ACT_PATHS = ("/api/machines/revoke", PAIR_MAKE, "/api/improve/apply",  # the quick changes it can ask for, done at once
              "/api/sources/check", "/api/sources/add", "/api/skills/check", "/api/skills/add")
 UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger body
 UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
 WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
+PAIR_PATH = "/api/pair"  # a machine trades a pairing code for its own key here, once: hub.py
 ORG_START, ORG_CALLBACK = "/api/oidc/start", "/api/oidc/callback"  # the browser's trip to the organization's server
 ORG_LOGOUT = "/api/oidc/backchannel"  # the organization's server ends a person's sessions here (form-encoded)
 ORG_COOKIE = "skill_hall_oidc"  # binds a sign-in to the browser that started it: 10 minutes, Lax
 SECURE_ORG_COOKIE = "__Host-" + ORG_COOKIE  # over https: no other host of the domain can plant one
-POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH, ORG_LOGOUT)
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH, PAIR_PATH, ORG_LOGOUT)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
@@ -282,6 +284,8 @@ class UiServer(ThreadingHTTPServer):
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
+        self.pairings = Pairings(time.monotonic if clock is time.time else clock)
+        self.pair_asks = PasskeyAsks(per_minute=10)  # pairing codes tried, from anyone
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__((host, port), Handler)
@@ -494,6 +498,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == EVENTS_PATH:
             self._events(body)  # a machine's key, never a browser's cookie
             return
+        if path == PAIR_PATH:
+            self._pair(body)  # a one-time code from `hub join --pair`, never a browser
+            return
         if path in (ORG_START, ORG_CALLBACK, ORG_LOGOUT):
             self._org(path, body)  # the organization's login server: the browser's trip there and back, its logout
             return
@@ -517,7 +524,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         accounts.require(who, "reader")
         if path == "/api/machines":
-            self._json(200, {"machines": self.server.hub.keys.listing() if self.server.hub else []}, body=body)
+            hub = self.server.hub
+            self._json(200, {"machines": hub.keys.listing() if hub else [],
+                             "waiting": self.server.pairings.waiting() if hub and who.role == "admin" else []},
+                       body=body)
         elif path == "/api/jobs" or JOB_PATH.match(path):
             self._job_view(path, body)
         elif path == "/api/signin":
@@ -773,6 +783,9 @@ class Handler(BaseHTTPRequestHandler):
         proposal), for a request that is this user's own or signed in. A published view (--as-published) has no
         jobs, so it changes nothing (503)."""
         given = self._admit(UPLOAD_LIMIT if path in UPLOAD_PATHS else BODY_LIMIT)
+        if path == PAIR_MAKE:
+            self._pair_make(given)
+            return
         jobs = self.server.jobs
         if jobs is None:
             raise Refused(503, "this server runs no jobs")
@@ -784,6 +797,39 @@ class Handler(BaseHTTPRequestHandler):
         except JobRefused as no:
             raise Refused(no.status, no.reason, {"job": no.job} if no.job is not None else None) from None
         self._json(202, {"job": jobs.get(job.id)})
+
+    def _pair_make(self, given: dict) -> None:
+        """An admin's page asks for a pairing code for a machine's name: the code, and the seconds it works."""
+        if self.server.hub is None:
+            raise Refused(404, "this skill-hall ui is not a hub: start it with --host 0.0.0.0")
+        try:
+            code, seconds = self.server.pairings.make(str(given.get("name") or "").strip())
+        except HubError as no:
+            raise Refused(400, str(no)) from None
+        self._json(200, {"code": code, "seconds": seconds})
+
+    def _pair(self, body: bool) -> None:
+        """`hub join --pair CODE` on another machine: a code made on this page, once, for a new key for its machine
+        name (any key that name had before stops working). POST, no browser Origin or cookie, JSON."""
+        hub = self.server.hub
+        if hub is None:
+            self._json(404, {"error": "this skill-hall ui is not a hub"}, body=body, close=self.command == "POST")
+            return
+        if self.command != "POST":
+            self._reply(405, "Only POST is answered here.\n", extra=(("Allow", "POST"),), body=body, close=True)
+            return
+        if self.headers.get("Origin") is not None or self.headers.get("Cookie") is not None:
+            self._admit()
+            raise Refused(403, "a pairing code comes from skill-hall on another machine, not from a browser")
+        given = self._admit()
+        if not self.server.pair_asks.reserve(self.server.accounts.clock()):
+            raise Refused(429, "too many pairing codes tried just now: wait a minute")
+        machine = self.server.pairings.take(str(given.get("code") or ""))
+        if machine is None:
+            raise Refused(403, "that pairing code is wrong, used or older than 10 minutes: make a new one on the "
+                               "hub's page")
+        key = hub.keys.add(machine)
+        self._json(200, {"machine": machine, "key": key})
 
     def _events(self, body: bool) -> None:
         """Usage events from another machine (hub.py): POST, no browser Origin, the machine's key, JSON."""

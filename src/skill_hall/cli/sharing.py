@@ -12,7 +12,7 @@ import time
 
 from ..catalog import build_catalog
 from ..config import ConfigError, load_config
-from ..hub import HubError, Keys, join, joined, keys_file, push
+from ..hub import HubError, Keys, claim, join, joined, keys_file, push
 from ..serve import ServeError, SkillServer, snapshot
 from ..skillscan import DEFAULT_MIN_SEVERITY
 from ..paths import HomeScrubber
@@ -101,7 +101,9 @@ def cmd_hub(args: argparse.Namespace) -> int:
         return 0
     if args.hub_command == "join":
         try:
-            if sys.stdin.isatty():
+            if args.pair:
+                _, key = claim(args.url, args.pair)
+            elif sys.stdin.isatty():
                 key = getpass.getpass("This machine's hub key: ")
             else:
                 key = sys.stdin.readline().strip()

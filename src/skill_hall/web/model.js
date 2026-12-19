@@ -1450,17 +1450,20 @@ export function startSteps(catalog, settings, machines, measures) {
   const start = (settings && settings.start) || {};
   const skills = catalog.skills.length;
   const pushed = (machines || []).filter((x) => x && (x.last_push || x.events > 0));
+  // A machine that joined checks in at once, before it has usage to send: it counts as connected.
+  const joined = (machines || []).filter((x) => x && (x.last_seen || x.last_push || x.events > 0));
   const runs = totalRuns(measures);
   const done = {
     skills: skills > 0,
     usage: start.usage_recorded === true || runs > 0 || pushed.length > 0,
-    machines: pushed.length > 0 || start.joined_hub === true,
+    machines: joined.length > 0 || start.joined_hub === true,
     see: skills > 0 && runs > 0,
   };
   const detail = {
     skills: skills > 0 ? `${countOf(skills, "skill")} found${catalog.sources.length ? ` in ${countOf(catalog.sources.length, "source")}` : ""}.` : "",
     usage: done.usage ? (runs > 0 ? `${countOf(runs, "run")} recorded in the usage window.` : "Usage has been recorded.") : "",
     machines: pushed.length ? `${pushed.map((x) => x.name).join(", ")} ${pushed.length === 1 ? "sends" : "send"} usage here.`
+      : joined.length ? `${joined.map((x) => x.name).join(", ")} joined.`
       : start.joined_hub ? "This machine sends its usage to a hub." : "",
     see: done.see ? `${countOf(skills, "skill")}, ${countOf(runs, "run")} so far.` : "",
   };
@@ -1479,6 +1482,18 @@ export function startNext(steps) {
 
 // What another machine runs to join this hub: this page's own origin (what the browser used to reach it); join asks
 // for the key that `skill-hall hub keys add NAME` printed here, then push keeps sending.
+// The one line that joins a machine with a pairing code (hub join --pair): it installs skill-hall with pipx when
+// the machine has none, then joins. system is "linux" or "macos" (skill-hall runs on POSIX systems; Windows through
+// WSL takes the Linux line). Null when the origin or the code is not one this page made.
+const INSTALL = "git+https://github.com/Ait0u5hi/skill-hall";
+export function joinLine(origin, code, system) {
+  if (typeof origin !== "string" || !/^https?:\/\/[^\s"'`$\\]+$/.test(origin)) return null;
+  if (typeof code !== "string" || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code)) return null;
+  const pipx = system === "macos" ? "brew install pipx" : "sudo apt install -y pipx";
+  return `export PATH="$HOME/.local/bin:$PATH"; command -v skill-hall >/dev/null || { command -v pipx >/dev/null || ${pipx}; `
+    + `pipx install ${INSTALL}; }; skill-hall hub join ${origin} --pair ${code}`;
+}
+
 export function joinCommand(origin) {
   const url = typeof origin === "string" && /^https?:\/\/[^\s"'`$\\]+$/.test(origin) ? origin : "http://HUB:8765";
   return `skill-hall hub join ${url}\nskill-hall hub push --every 300`;

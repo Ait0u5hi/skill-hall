@@ -8,7 +8,9 @@ import { Check, Sparkles } from "lucide-react";
 import { logAction } from "@/components/workbench/log";
 import { StateBadge } from "@/components/workbench/state-badge";
 import { cn } from "@/lib/utils";
-import { listMachines, type Machine } from "../api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { listMachines, pairMachine, type Machine } from "../api";
 import { AddSkill } from "./add-skill";
 import { AddSource } from "./add-source";
 import { type Any, Card, CopyBlock, Link, M, Note, useApp, When } from "./core";
@@ -40,8 +42,11 @@ export function useMachines(): Machine[] | null | undefined {
   useEffect(() => {
     if (!hub) return;
     let live = true;
-    listMachines().then((m) => live && setMachines(m), () => live && setMachines(null));
-    return () => { live = false; };
+    const read = () => listMachines().then((m) => live && setMachines(m), () => live && setMachines(null));
+    void read();
+    // While no machine has joined, read again every few seconds: a join line pasted elsewhere ticks the step here.
+    const every = window.setInterval(() => { if (document.visibilityState === "visible") void read(); }, 4000);
+    return () => { live = false; window.clearInterval(every); };
   }, [hub]);
   return machines;
 }
@@ -93,6 +98,62 @@ export function FindSkills() {
   );
 }
 
+const SYSTEMS = [{ key: "linux", label: "Linux" }, { key: "macos", label: "macOS" }];
+
+/** On a hub: name a machine, make a one-time join line for it, and see it join. An admin's action (a pairing code). */
+export function JoinMachine() {
+  const machines = useMachines();
+  const [name, setName] = useState("laptop");
+  const [system, setSystem] = useState("linux");
+  const [made, setMade] = useState<{ name: string; code: string; until: number } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const joined = made ? (machines || []).find((m) => m.name === made.name && (m.last_seen || m.last_push)) : undefined;
+  const make = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await pairMachine(name.trim().toLowerCase());
+      logAction("machine.pair", {});
+      setMade({ name: name.trim().toLowerCase(), code: r.code, until: Date.now() + r.seconds * 1000 });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No join line was made.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const line = made ? M.joinLine(window.location.origin, made.code, system) : null;
+  return (
+    <div data-part="join-machine" className="space-y-3">
+      <p>Name the machine, make its join line, and paste the line in a terminal there. It installs Skill Hall if the
+        machine has none, then joins this hub with a one-time code: no key to copy.</p>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void make(); }}>
+        <label className="grid gap-1 text-xs text-muted-foreground">Machine name
+          <Input name="machine-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off"
+            spellCheck={false} className="w-48" required pattern="[a-z0-9][a-z0-9.\-]{0,62}" />
+        </label>
+        <Button type="submit" disabled={busy || !name.trim()} data-action="make-join-line">
+          {made ? "Make a new join line" : "Make a join line"}</Button>
+      </form>
+      {error && <p role="alert" className="text-sm text-[var(--wb-s-red,var(--destructive))]">{error}</p>}
+      {made && line && !joined && (
+        <>
+          <div role="tablist" aria-label="The other machine's system" className="inline-flex gap-1 rounded-lg bg-muted p-1">
+            {SYSTEMS.map(({ key, label }) => (
+              <button key={key} type="button" role="tab" aria-selected={system === key} onClick={() => setSystem(key)}
+                className={cn("rounded-md px-3 py-1 text-xs", system === key ? "bg-background font-semibold shadow-sm" : "text-muted-foreground")}>
+                {label}</button>
+            ))}
+          </div>
+          <CopyBlock text={line} label={`Join ${made.name} to this hub`} name="start-join-line" />
+          <p className="text-xs text-muted-foreground" data-join="waiting">Works once, for 10 minutes. Waiting for <b>{made.name}</b> to join&#8230; On Windows, paste the Linux line in WSL.</p>
+        </>
+      )}
+      {joined && <p data-join="joined" className="text-sm"><StateBadge tone="positive" label="joined" icon={Check} /> <b>{joined.name}</b> joined this hub. To send which skills run there, run <code>skill-hall hub push --every 300</code> on it.</p>}
+      <p className="text-xs text-muted-foreground">Ticks when a machine joins.</p>
+    </div>
+  );
+}
+
 function StepBody({ id, hub }: { id: string; hub: boolean }) {
   if (id === "skills") return (
     <>
@@ -112,16 +173,7 @@ function StepBody({ id, hub }: { id: string; hub: boolean }) {
       <p className="text-xs text-muted-foreground">Other agent tools: codex, gemini, copilot, opencode, antigravity. Ticks when the first run is recorded.</p>
     </>
   );
-  if (id === "machines") return hub ? (
-    <>
-      <p>This page is a hub: other machines can send their usage here. Make a key here for each machine, then join from that machine (it asks for the key).</p>
-      <p className="text-xs text-muted-foreground">Here, on the hub:</p>
-      <CopyBlock text="skill-hall hub keys add laptop" label="Make a key for a machine" name="start-key" />
-      <p className="text-xs text-muted-foreground">On the other machine:</p>
-      <CopyBlock text={M.joinCommand(window.location.origin)} label="Join this hub" name="start-join" />
-      <p className="text-xs text-muted-foreground">Ticks when a machine sends usage for the first time.</p>
-    </>
-  ) : (
+  if (id === "machines") return hub ? <JoinMachine /> : (
     <>
       <p>To see usage from several machines in one place, run one Skill Hall as a hub (skill-hall ui --host 0.0.0.0) and join it from each machine.</p>
       <CopyBlock text={M.joinCommand(null)} label="Join a hub" name="start-join" />
