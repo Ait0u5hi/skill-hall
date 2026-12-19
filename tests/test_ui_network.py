@@ -80,8 +80,8 @@ def _bundle(cls) -> tuple:
 
 
 def request(port: int, method: str, path: str, host: str | None = None, headers: dict | None = None,
-            body: bytes | None = None, cookie: str | None = None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            body: bytes | None = None, cookie: str | None = None, timeout: float = 10):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
         conn.putheader("Host", host or ELSEWHERE)
@@ -204,7 +204,7 @@ class SetupLink(_Served):
         for path in ("/signin.js", "/signin.css"):
             self.assertEqual(request(server.port, "GET", path)[0], 200)
         status, _, body = request(server.port, "GET", "/api/signin")
-        self.assertEqual(json.loads(body), {"password_set": False, "signed_in": False, "name": None, "role": None, "passkeys": False})
+        self.assertEqual(json.loads(body), {"password_set": False, "signed_in": False, "name": None, "role": None, "passkeys": False, "org_login": False})
         for path in ("/catalog.json", "/app.js", "/api/anything"):
             with self.subTest(path=path):
                 status, _, body = request(server.port, "GET", path)
@@ -257,7 +257,7 @@ class SignIn(_Served):
         self.assertIn(b'id="signin"', body)
         self.assertNotIn(b"alpha", body)
         self.assertEqual(json.loads(request(server.port, "GET", "/api/signin")[2]),
-                         {"password_set": True, "signed_in": False, "name": None, "role": None, "passkeys": False})
+                         {"password_set": True, "signed_in": False, "name": None, "role": None, "passkeys": False, "org_login": False})
         for path in ("/catalog.json", "/index.html/x", "/bundle.json"):
             self.assertEqual(request(server.port, "GET", path)[0], 401)
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie="0" * 64)[0], 401, "a made-up session")
@@ -275,7 +275,7 @@ class SignIn(_Served):
             self.assertEqual(request(server.port, "GET", path, cookie=session)[0], 200)
         self.assertIn(b"app.js", request(server.port, "GET", "/", cookie=session)[2], "the page itself, not sign-in")
         self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", cookie=session)[2]),
-                         {"password_set": True, "signed_in": True, "name": "admin", "role": "admin", "passkeys": False})
+                         {"password_set": True, "signed_in": True, "name": "admin", "role": "admin", "passkeys": False, "org_login": False})
         _, headers, _ = self.sign_in(server, headers={"X-Forwarded-Proto": "https", "Origin": f"https://{ELSEWHERE}"})
         self.assertTrue(headers["Set-Cookie"].endswith("; Secure"), "HTTPS at the proxy: Secure")
 
@@ -319,13 +319,24 @@ class SignIn(_Served):
 
     def test_wrong_passwords_sent_at_once_are_counted_one_after_another(self):
         server = self.serve(protected=True)
-        statuses: list[int] = []
-        threads = [threading.Thread(target=lambda: statuses.append(self.sign_in(server, "wrong password!")[0]))
-                   for _ in range(20)]
+        statuses: list[object] = []
+
+        def one() -> None:
+            # Five Argon2 checks run one after another: on a machine busy with the rest of the suite, the last answer
+            # can take longer than a request's usual 10 seconds. A lost answer is recorded, never dropped.
+            try:
+                body = json.dumps(given("wrong password!")).encode()
+                statuses.append(request(server.port, "POST", "/api/signin", body=body, timeout=120, headers={
+                    "Content-Type": "application/json", "Origin": f"http://{ELSEWHERE}"})[0])
+            except OSError as exc:
+                statuses.append(repr(exc))
+
+        threads = [threading.Thread(target=one) for _ in range(20)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
+        self.assertEqual(len(statuses), 20, statuses)
         self.assertEqual(statuses.count(401), gate.TRIES_PER_MINUTE, "only five are checked, however they arrive")
         self.assertEqual(statuses.count(429), 20 - gate.TRIES_PER_MINUTE)
 
@@ -488,7 +499,7 @@ class OwnBrowser(_Served):
                 self.assertEqual(status, 200)
                 self.assertIn(b"alpha", body)
                 self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", host=host)[2]),
-                                 {"password_set": True, "signed_in": False, "name": None, "role": "admin", "passkeys": False})
+                                 {"password_set": True, "signed_in": False, "name": None, "role": "admin", "passkeys": False, "org_login": False})
         for host, headers in ((ELSEWHERE, {}), (f"localhost:{server.port + 1}", {}),
                               (f"localhost:{server.port}", {"X-Forwarded-For": "192.0.2.1"}),
                               (f"localhost:{server.port}", {"Forwarded": "for=192.0.2.1"}),

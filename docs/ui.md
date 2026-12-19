@@ -184,9 +184,45 @@ borrowed session cannot plant one), lists them with when each was last used, and
 password removes the account's passkeys; deleting the account removes them too. This machine's own
 browser never signs in, so it has none.
 
-Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
-like), in front of the accounts; the next release signs in through your organization's own login server
-directly.
+**Organization sign-in.** skill-hall can send people to your organization's own login server
+(any OpenID Connect one: Entra ID, Okta, Google Workspace, authentik, Keycloak) and take its groups
+as roles. Register skill-hall there as a web application with the redirect URI
+`<ui.public_url>/api/oidc/callback` (and, if the server offers it, the back-channel logout URI
+`<ui.public_url>/api/oidc/backchannel`), then:
+
+```
+pipx install ".[org-login]"        # Authlib and joserfc, from the clone (or: uv tool install ".[org-login]")
+```
+
+```yaml
+ui:
+  public_url: https://skills.example.com
+  org_login:
+    issuer: https://login.example.com/app      # as its /.well-known/openid-configuration names it
+    client_id: skill-hall
+    roles:                                     # each group the server sends, with its role here
+      skill-admins: admin
+      engineering: editor
+      everyone: reader
+    # groups_claim: groups                     # the token claim that lists the groups (default groups)
+```
+
+The client secret is never in the file: set `SKILL_HALL_OIDC_SECRET`, or `SKILL_HALL_OIDC_SECRET_FILE`
+to a file only you can read (mode 0600). The sign-in page then has **Sign in with your organization**.
+The trip is the code flow with PKCE, bound to the browser that started it by a ten-minute cookie; the
+tokens are checked and dropped. An account is made at the first sign-in, named after the person's
+username at the server, and its role follows the groups at every sign-in: the highest role any of
+them maps to. With no mapped group the sign-in is refused, and an account that had a role loses it
+and its sessions. Accounts the server made sign in only through it (no password, backup code,
+passkey or reset link, and `skill-hall ui password set NAME` says so); when the server is down, this
+machine's own browser, which needs no sign-in, is the way back in. If
+the server would take the role of the last admin, that sign-in is refused and the role stays until
+another admin is made. The first account, an admin, is never made this way: make it on this
+machine or with the setup link first. Local accounts keep working beside it. The start says when the setting is
+there but something it needs is missing.
+
+Single sign-on in the proxy instead (oauth2-proxy, Cloudflare Access and the like) works too, in
+front of the accounts.
 
 ## Keep it running
 

@@ -224,6 +224,8 @@ export function AccountsSection() {
         ["Signed in as", who],
         ["Role", me.role ? <span data-my-role={me.role}>{ROLE_WORD[me.role]}</span> : "-"],
         ["Accounts", me.password_set ? "on" : "none yet"],
+        ["Your organization", <span data-org-on={String(me.org_login)}>{me.org_login ? "on: people sign in through its login server, and its groups set their roles"
+          : <>off: set <code className="sh-code">ui.org_login</code> (docs/ui.md, Organization sign-in)</>}</span>],
         ["Passkeys", <span data-passkeys-on={String(me.passkeys)}>{me.passkeys ? "on" : <>off: set <code className="sh-code">ui.public_url</code> to
           the https:// address people open, and install <code className="sh-code">skill-hall[passkeys]</code></>}</span>],
       ]} /></div>
