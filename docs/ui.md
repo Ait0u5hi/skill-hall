@@ -24,9 +24,9 @@ measures.
 - Only your own browser on this machine is served without a sign-in, as agent-workroom's page
   does: the kernel says which user owns each connection to 127.0.0.1 (Linux's `/proc/net/tcp`).
   Another account on the machine, a page that reaches the port under another name (DNS
-  rebinding), or a request through a proxy gets 403 while no page password is set, and a sign-in
-  page once one is. On a system that does not say who owns a connection (macOS, for one), every
-  browser signs in, so set a page password first: `skill-hall ui password set`. Ctrl-C stops the
+  rebinding), or a request through a proxy gets 403 while there is no account, and a sign-in
+  page once there is one. On a system that does not say who owns a connection (macOS, for one),
+  every browser signs in, so make the first account first: `skill-hall ui password set`. Ctrl-C stops the
   server (exit 0).
 - `ui` listens before it writes anything, so a busy port stops it at once (exit 2). Each run then
   writes the page's files to a folder of its own under `$XDG_CACHE_HOME/skill-hall/ui/` (or
@@ -58,7 +58,7 @@ measures.
 ## From another device
 
 When the skills sit on a machine without a screen (a dev box, a server), `ui` can listen on the
-network itself, behind a page password. It works as agent-workroom's page does: no sign-in for
+network itself, behind accounts. It works as agent-workroom's page does: no sign-in for
 your own browser on the machine, a sign-in for every other browser, and HTTPS or single sign-on
 left to whatever you already put in front.
 
@@ -69,7 +69,7 @@ the machine you typed it on.
 ssh -N -L 8765:127.0.0.1:8765 <the machine with the skills>
 ```
 
-**On the network, with a page password.** Start with an address to listen on (`0.0.0.0` is every
+**On the network, with accounts.** Start with an address to listen on (`0.0.0.0` is every
 address of the machine):
 
 ```
@@ -77,30 +77,52 @@ skill-hall ui --host 0.0.0.0           # every network; prints "Open http://<thi
 skill-hall ui --host 192.0.2.10        # one address only
 ```
 
-The first time there is no password yet, so it prints a one-time setup link:
+The first time there is no account yet, so it prints a one-time setup link:
 
 ```
-No page password yet: open this link once, in the browser you will use, to choose one
-(it works until it is used or skill-hall ui stops; only this terminal shows it):
+No account yet: open this link once, in the browser you will use, to make the first one, an admin
+(it works for a day, until it is used or a new start prints another; only this terminal shows it):
   http://<this machine>:8765/#setup=<32 hex characters>
 ```
 
-Open it on your phone or laptop and choose a password (at least 12 characters): that browser is
-signed in. Every other browser then gets a sign-in page, and a session cookie once it signs in.
+Open it on your phone or laptop and choose a name and a password (at least 15 characters): that
+browser is signed in, and the page shows ten backup codes once. Keep them: each signs you in once
+if the password is lost. Every other browser then gets a sign-in page, and a session cookie once it signs in.
 Your own browser on the machine, at `http://127.0.0.1:8765/` or `http://localhost:8765/`, needs
 none, when that address is served: `0.0.0.0` serves it, one address such as `192.0.2.10` does not. The code rides after the `#`, which a browser never sends, so it stays out of request lines
-and proxy logs; it works once, and a new start prints a new one while no password is set.
+and proxy logs; it works once, and a new start prints a new one while there is no account.
+
+**Accounts and roles.** Each person signs in with a name and a password. An account has one of
+three roles: a **reader** sees the catalog; an **editor** also starts the jobs and makes the
+changes below; an **admin** also manages accounts and the hub's machines. The first account is an
+admin. From the machine that runs skill-hall, no sign-in is needed:
 
 ```
-skill-hall ui password set       # choose or change it from the terminal (twice, or piped in once)
-skill-hall ui password clear     # remove it: every browser is signed out
-skill-hall ui password status    # say whether one is set
+skill-hall ui password set [NAME]      # the first account (an admin), or a new password for NAME (default admin)
+skill-hall ui password status          # list the accounts
+skill-hall ui accounts invite editor   # a one-time invite link for a new person: <address>/#invite=<code>
+skill-hall ui accounts role NAME ROLE  # reader, editor or admin
+skill-hall ui accounts delete NAME     # ends that person's sessions and keys at once
 ```
 
-(`skill-hall ui password` alone is `set`.) Only an Argon2id hash is kept, in agent-workroom's
-format and with its settings, in `page-password` beside the configuration file
-(`$XDG_CONFIG_HOME/skill-hall/page-password`, mode 0600). A new password, or none, ends every
-session at once.
+(`skill-hall ui password` alone is `set`; it reads the password twice from the terminal, or once
+piped in, and prints new backup codes.) An admin does the same from the page's API:
+`/api/accounts/invite`, `/role`, `/delete` and `/reset`, which makes a one-time reset link
+(`/#reset=<code>`, a day) for someone locked out. An invite works once, for a week. A new password
+signs that account out everywhere and replaces its backup codes. The last admin cannot be demoted
+or deleted.
+
+Only Argon2id hashes are kept, in agent-workroom's format and with its settings, in
+`accounts.db` beside the configuration file (`$XDG_CONFIG_HOME/skill-hall/`, mode 0600), with an
+audit log next to it (`audit.log`: sign-ins, failures and account changes, with account ids, no
+names or secrets, kept 90 days). A page password set before accounts is not carried over: it was
+shared by everyone who used the page, so it would have made each of them an admin. At the first
+start its file is renamed `page-password.retired` (rename it back, with an older skill-hall, to
+undo), the start says so, and the first account is made as for a new install. The accounts come
+from the shared sign-in gate, copied unchanged into `src/skill_hall/gate/`.
+
+An invite or reset link opened in a browser already signed in shows the page: sign out first, or
+open it in a private window.
 
 - **Where it listens.** `--host` (also `--bind`) and `--port`, else the variables
   `SKILL_HALL_HOST` and `SKILL_HALL_PORT`, else `ui.host` and `ui.port` in the configuration
@@ -120,9 +142,11 @@ session at once.
   `Secure` when a proxy says the browser came over HTTPS. A sign-in lasts a week at most, and every
   session ends when `ui` stops. The page's **Sign out** button ends this browser's.
 - **Wrong passwords.** 5 in a minute, or 30 in an hour, and the page stops checking for a while
-  (429), the right password included. Wrong setup codes count too.
+  (429), the right password included. Wrong setup, invite and reset codes and backup codes count
+  too. A wrong name and a wrong password get the same answer.
 - **What can change.** GET and HEAD for everything else. POST is taken only at `/api/signin`,
-  `/api/signout` and `/api/setup`, and at the actions below: JSON of at most 4 KiB, from the
+  `/api/signout`, `/api/setup`, `/api/accept` and `/api/reset`, at the admin's `/api/accounts/...`,
+  and at the actions below: JSON of at most 4 KiB, from the
   page's own origin (an `Origin` other than the address asked for, or a `Sec-Fetch-Site` other
   than `same-origin`, is refused), the way agent-workroom takes its changes.
 
@@ -132,11 +156,16 @@ what you already use: a VPN (Tailscale, WireGuard and the like) or a reverse pro
 your company's load balancer). skill-hall does not bring its own. Behind a proxy:
 
 - Point it at `http://127.0.0.1:8765` and pass the browser's `Host` header on. Every request
-  through it needs a sign-in, even yours: the proxy cannot vouch for who is asking.
+  through it needs a sign-in, even yours: the proxy cannot vouch for who is asking. A proxy on this
+  machine must add one of those headers (`X-Forwarded-For` will do); one that sets `Host` to
+  127.0.0.1 and adds none is taken for your own browser.
 - Send `X-Forwarded-Proto: https` when the browser came over HTTPS, so the cookie is `Secure`.
+  It is required, not optional: without it the page takes the browser's `https://` Origin for
+  another site and refuses every POST (403).
 
 Single sign-on, if you want it, goes in the proxy too (oauth2-proxy, Cloudflare Access and the
-like), in front of the page password.
+like), in front of the accounts; the next release signs in through your organization's own login server
+directly.
 
 ## Keep it running
 
@@ -154,8 +183,8 @@ journalctl --user -u skill-hall-ui   # what it prints, a first setup link includ
 systemctl --user restart skill-hall-ui
 ```
 
-The unit is `~/.config/systemd/user/skill-hall-ui.service` and holds no secret: the page password
-stays in its own file. It runs this install by its full path, so reinstall the service after you
+The unit is `~/.config/systemd/user/skill-hall-ui.service` and holds no secret: the accounts
+stay in their own file. It runs this install by its full path, so reinstall the service after you
 move or reinstall skill-hall. A user service starts at boot only when lingering is on for you;
 `install` says when it is off, and `loginctl enable-linger` turns it on. A restart ends every
 sign-in, as any stop does.
@@ -163,7 +192,8 @@ sign-in, as any stop does.
 ## Actions
 
 Two jobs can be started from the page, and four quick changes made, by anything that may read
-it: your own browser on this machine, or one signed in with the page password. A browser that
+it with the editor role (the hub's machines: admin): your own browser on this machine, or one
+signed in. A reader gets 403; a browser that
 is not signed in gets 401 and nothing happens. A job answers 202 with the new job; a quick
 change answers 200 with what was done. The page asks once more before a quick change.
 

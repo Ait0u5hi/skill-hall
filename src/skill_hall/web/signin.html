@@ -13,32 +13,44 @@
 <main>
   <h1 class="brand"><span class="logo" aria-hidden="true"></span>skill-hall</h1>
   <section id="signin-part" hidden>
-    <p>This page can be reached from other machines, so it asks for its page password.</p>
+    <p>This page can be reached from other machines, so it asks who you are.</p>
     <form id="signin">
-      <label for="current">Page password</label>
+      <label for="name">Name</label>
+      <input id="name" name="name" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="current" id="current-label">Password</label>
       <input id="current" name="current" type="password" autocomplete="current-password" required>
       <button type="submit">Sign in</button>
       <p id="signin-error" class="error" role="alert"></p>
     </form>
-    <p class="note">Forgot it? On the machine that runs skill-hall: <code>skill-hall ui password set</code>.</p>
+    <p class="note"><button type="button" id="use-backup" class="link">Use a backup code instead</button></p>
+    <p class="note">Lost both? An admin can send you a reset link; on the machine that runs skill-hall:
+      <code>skill-hall ui password set NAME</code>.</p>
   </section>
   <section id="setup-part" hidden>
-    <p>Choose the page password this page will ask for. This browser is signed in once it is kept.</p>
+    <p id="setup-intro">Make the first account. It is an admin: it invites the others.</p>
     <form id="setup">
-      <label for="chosen">New page password</label>
-      <input id="chosen" name="chosen" type="password" autocomplete="new-password" minlength="12" required>
+      <label for="new-name" id="new-name-label">Name</label>
+      <input id="new-name" name="new-name" autocomplete="username" autocapitalize="none" spellcheck="false"
+        pattern="[a-z0-9][a-z0-9._\-]{0,63}" title="lower-case letters, digits, '.', '_' or '-'" required>
+      <label for="chosen">New password</label>
+      <input id="chosen" name="chosen" type="password" autocomplete="new-password" minlength="15" required>
       <label for="again">The same again</label>
-      <input id="again" name="again" type="password" autocomplete="new-password" minlength="12" required>
-      <button type="submit">Keep it and sign in</button>
+      <input id="again" name="again" type="password" autocomplete="new-password" minlength="15" required>
+      <button type="submit" id="setup-button">Make it and sign in</button>
       <p id="setup-error" class="error" role="alert"></p>
     </form>
-    <p class="note">At least 12 characters. To change it later: <code>skill-hall ui password set</code>.</p>
+    <p class="note">At least 15 characters.</p>
+  </section>
+  <section id="codes-part" hidden>
+    <p>Your backup codes. Each signs you in once if you lose your password. They are shown only now: keep them
+      somewhere safe, such as a password manager.</p>
+    <ol id="codes" class="codes"><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li></ol>
+    <button type="button" id="codes-done">I have kept them</button>
   </section>
   <section id="waiting-part" hidden>
-    <p>This page has no page password yet. Open the one-time setup link printed in the terminal where
-      <code>skill-hall ui</code> was started, and choose one there.</p>
+    <p>This page has no account yet. Open the one-time setup link printed in the terminal where
+      <code>skill-hall ui</code> was started, or make one there with <code>skill-hall ui password set</code>.</p>
   </section>
-  <p class="note">Read-only: this page shows the skill catalog and changes nothing.</p>
 </main>
 </body>
 </html>

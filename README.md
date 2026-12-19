@@ -125,7 +125,7 @@ What each tool's hooks can see differs; [docs/usage.md](docs/usage.md#other-agen
 
 Prompt text, arguments, answers, error text, file contents, and the path of any file outside a skill's own folder.
 Eval records keep numbers and task names only, so a result can be shared while the prompts stay on your machine. The
-web view listens on 127.0.0.1 unless you give it `--host`, and then asks for a page password, and it treats every skill's text as hostile:
+web view listens on 127.0.0.1 unless you give it `--host`, and then asks each person to sign in to their own account, and it treats every skill's text as hostile:
 see [docs/ui.md](docs/ui.md#what-keeps-it-safe).
 
 ## Commands

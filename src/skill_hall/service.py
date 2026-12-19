@@ -2,7 +2,7 @@
 
 The unit has the shape agent-workroom's page service has: Type=simple, the program named by its absolute path, a
 fixed PATH, the home folder as working directory, Restart=on-failure after 5 s, wanted by default.target. It holds no
-secret: the page password stays in its own file, read at each request. When no page password is set yet, the one-time
+secret: the accounts stay in their own file, read at each request. When there is no account yet, the one-time
 setup link goes to the service's journal (`journalctl --user -u skill-hall-ui`), which only this user and the
 administrators can read.
 

@@ -1,4 +1,4 @@
-"""`ui`: the web view, its page password and its user service."""
+"""`ui`: the web view, its accounts and its user service."""
 
 from __future__ import annotations
 
@@ -26,55 +26,112 @@ from ..sources import SourceRefused, add_source, check_source
 from ..output import check_word
 from ..paths import HomeScrubber, default_cache_dir
 from ..scorecard import ui_measures
-from ..server import LOOPBACK, UiServer, password_file, password_problem, read_password, start_run_folder, \
-    write_password
+from ..gate.app_gate import Refused as GateRefused
+from ..server import LOOPBACK, OWNER, UiServer, open_accounts, password_file, start_run_folder
 from ..usage import hook_command, state_dir
 from ._common import TRUST_LINE, UI_PORT, config_path, home_dir, load, raise_interrupt, user_path
 
 
-def _ui_password(home: Path, what: str, config_file: Path) -> int:
-    path = password_file(config_file)
-    shown = HomeScrubber(home).path(path)
-    if what == "status":
-        if read_password(path) is not None:
-            print(f"skill-hall ui: a page password is set ({shown})")
-        elif path.exists():
-            print(f"skill-hall ui: no page password is set: {shown} holds no Argon2id hash. Choose one with "
-                  "`skill-hall ui password set`, or the setup link of `skill-hall ui --host`")
-        else:
-            print(f"skill-hall ui: no page password is set ({shown})")
-        return 0
-    if what == "clear":
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as exc:
-            print(f"skill-hall ui: cannot remove {shown}: {exc.strerror or exc}", file=sys.stderr)
-            return 2
-        print("skill-hall ui: no page password is set now; every browser signed in with the old one is signed out. "
-              "`skill-hall ui --host` prints a new setup link at its next start.")
-        return 0
+def _read_new_password(prompt: str) -> str | None:
     try:
         if sys.stdin.isatty():
-            typed = getpass.getpass("New page password for skill-hall ui: ")
+            typed = getpass.getpass(prompt)
             if getpass.getpass("Again: ") != typed:
                 print("skill-hall ui: the two did not match; nothing was changed", file=sys.stderr)
-                return 2
-        else:
-            typed = sys.stdin.readline().rstrip("\r\n")
+                return None
+            return typed
+        return sys.stdin.readline().rstrip("\r\n")
     except (EOFError, KeyboardInterrupt):
         print("\nskill-hall ui: stopped; nothing was changed", file=sys.stderr)
+        return None
+
+
+def _print_codes(codes: list[str]) -> None:
+    print("Backup codes, each good for one sign-in if the password is lost (shown once; keep them somewhere safe):")
+    for code in codes:
+        print(f"  {code[:4]}-{code[4:8]}-{code[8:]}")
+
+
+def _ui_password(home: Path, what: str, config_file: Path, rest: list[str]) -> int:
+    """The accounts from the machine that runs skill-hall: whoever runs it here is its owner, so no sign-in."""
+    path = password_file(config_file)
+    shown = HomeScrubber(home).path(path.parent)
+    try:
+        accounts = open_accounts(path)
+    except (OSError, ValueError) as exc:
+        print(f"skill-hall ui: cannot open the accounts in {shown}: {exc}", file=sys.stderr)
         return 2
-    problem = password_problem(typed)
-    if problem:
-        print(f"skill-hall ui: {problem}; nothing was changed", file=sys.stderr)
+    if what == "status":
+        listed = accounts.list(OWNER)
+        if not listed:
+            print(f"skill-hall ui: no account yet ({shown}). Make the first with `skill-hall ui password set`, or "
+                  "with the setup link of `skill-hall ui --host`")
+        for entry in listed:
+            print(f"{entry['name']}\t{entry['role']}\t{entry['kind']}")
+        return 0
+    if what == "clear":
+        print("skill-hall ui: there is no single page password any more: each person has an account. Remove one "
+              "with `skill-hall ui accounts delete NAME`", file=sys.stderr)
+        return 2
+    if len(rest) > 1:
+        print("skill-hall ui: password set takes at most one account name", file=sys.stderr)
+        return 2
+    name = rest[0] if rest else "admin"
+    typed = _read_new_password(f"New password for {name} on skill-hall ui: ")
+    if typed is None:
         return 2
     try:
-        write_password(path, typed)
-    except OSError as exc:
-        print(f"skill-hall ui: cannot write {shown}: {exc.strerror or exc}", file=sys.stderr)
+        if accounts.has_accounts():
+            _, codes = accounts.use_reset(accounts.offline_reset(name), typed)
+            print(f"skill-hall ui: {name} has a new password; every browser it was signed in on is signed out, and "
+                  "its keys and old backup codes no longer work.")
+        else:
+            _, codes = accounts.set_up(accounts.open_setup(), name, typed)
+            print(f"skill-hall ui: made {name}, the first account, an admin. `skill-hall ui --host 0.0.0.0` now asks "
+                  "for a name and password.")
+    except GateRefused as no:
+        print(f"skill-hall ui: {no.reason}; nothing was changed", file=sys.stderr)
         return 2
-    print(f"skill-hall ui: kept a hash of it in {shown} (readable by you only); every browser signed in with an "
-          "earlier one is signed out. `skill-hall ui --host 0.0.0.0` now asks for it.")
+    _print_codes(codes)
+    return 0
+
+
+def _ui_accounts(home: Path, what: str, config_file: Path, rest: list[str]) -> int:
+    path = password_file(config_file)
+    try:
+        accounts = open_accounts(path)
+    except (OSError, ValueError) as exc:
+        print(f"skill-hall ui accounts: cannot open the accounts: {exc}", file=sys.stderr)
+        return 2
+    want = {"list": 0, "invite": 1, "role": 2, "delete": 1}
+    if what not in want:
+        print(f"skill-hall ui accounts: choose list, invite ROLE, role NAME ROLE or delete NAME, not {what}",
+              file=sys.stderr)
+        return 2
+    if len(rest) != want[what]:
+        print(f"skill-hall ui accounts {what}: needs {want[what]} more word(s)", file=sys.stderr)
+        return 2
+    by_name = {entry["name"]: entry["id"] for entry in accounts.list(OWNER)}
+    try:
+        if what == "list":
+            return _ui_password(home, "status", config_file, [])
+        if what == "invite":
+            code = accounts.invite(OWNER, rest[0])
+            print(f"skill-hall ui accounts: an invite for one {rest[0]}, good for 7 days and once. Open it on the "
+                  f"page's address: <address>/#invite={code}")
+            return 0
+        if rest[0] not in by_name:
+            print(f"skill-hall ui accounts: no account named {rest[0]}", file=sys.stderr)
+            return 2
+        if what == "role":
+            accounts.set_role(OWNER, by_name[rest[0]], rest[1])
+            print(f"skill-hall ui accounts: {rest[0]} is now {rest[1]}")
+        else:
+            accounts.delete(OWNER, by_name[rest[0]])
+            print(f"skill-hall ui accounts: deleted {rest[0]}; its sessions and keys ended at once")
+    except GateRefused as no:
+        print(f"skill-hall ui accounts: {no.reason}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -171,7 +228,7 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
                                                                  cfg.usage_window))
     settings = None if published else settings_view(
         cfg, home, served_host=host, served_port=server.port,
-        password_set=read_password(password_file(cfg.path)) is not None)
+        password_set=server.accounts.has_accounts())
     improve = None if published else improve_view(state_dir(os.environ, home), cfg.path)
     if improve is not None:
         improve["state"] = HomeScrubber(home).path(state_dir(os.environ, home))
@@ -295,7 +352,12 @@ def cmd_ui(args: argparse.Namespace) -> int:
         if args.what not in (None, "set", "clear", "status"):
             print(f"skill-hall ui password: choose set, clear or status, not {args.what}", file=sys.stderr)
             return 2
-        return _ui_password(home, args.what or "set", config_path(args, home))
+        return _ui_password(home, args.what or "set", config_path(args, home), args.rest)
+    if args.action == "accounts":
+        return _ui_accounts(home, args.what or "list", config_path(args, home), args.rest)
+    if args.rest:
+        print(f"skill-hall ui: unexpected words: {' '.join(args.rest)}", file=sys.stderr)
+        return 2
     if args.action == "service":
         return _ui_service(args, home)
     if args.what:
@@ -341,16 +403,20 @@ def cmd_ui(args: argparse.Namespace) -> int:
             own = (f"your own browser on this machine at http://{LOOPBACK}:{server.port}/ needs none"
                    if server.serves_loopback else
                    f"{LOOPBACK} is not served, so your own browser signs in too (--host 0.0.0.0 serves it as well)")
-            print(f"Listening on {host}: a browser there signs in with the page password; {own}. This is plain HTTP, "
+            print(f"Listening on {host}: a browser there signs in to its account; {own}. This is plain HTTP, "
                   "so the password and the page cross the network unencrypted; beyond a network you trust, reach it "
                   "through your own VPN or an HTTPS proxy.", file=sys.stderr)
+            if server.retired_password:
+                print("The page password is retired: skill-hall ui now has an account for each person. Make the first, "
+                      "an admin, with the setup link below or `skill-hall ui password set`; it invites the others.",
+                      file=sys.stderr)
             if server.setup_url:
-                print("No page password yet: open this link once, in the browser you will use, to choose one\n"
-                      "(it works until it is used or skill-hall ui stops; only this terminal shows it):\n"
-                      f"  {server.setup_url}")
+                print("No account yet: open this link once, in the browser you will use, to make the first one, "
+                      "an admin\n(it works for a day, until it is used or a new start prints another; only this "
+                      f"terminal shows it):\n  {server.setup_url}")
         elif not os.path.exists("/proc/net/tcp"):
-            print("This system does not say which user owns a connection, so every browser signs in: choose a "
-                  "page password with `skill-hall ui password set`.", file=sys.stderr)
+            print("This system does not say which user owns a connection, so every browser signs in: make the "
+                  "first account with `skill-hall ui password set`.", file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:

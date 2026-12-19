@@ -42,25 +42,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="serve a read-only web view of the catalog (127.0.0.1 by default)",
         description="Build the catalog and serve a read-only web view of it, as agent-workroom serves its page. Your "
                     "own browser on this machine opens it at http://127.0.0.1:8765/ with no sign-in. With --host it "
-                    "also listens on that address, behind a page password: with none set yet, it prints a one-time "
-                    "setup link, and the browser that opens it chooses one. For HTTPS or access from outside your "
+                    "also listens on that address, behind accounts: with none yet, it prints a one-time setup link, "
+                    "and the browser that opens it makes the first one, an admin, who invites the others. For HTTPS or access from outside your "
                     "network, put your own VPN or proxy in front. The address and port can also come from "
                     "SKILL_HALL_HOST and SKILL_HALL_PORT, or from `skill-hall config set ui.host` and `ui.port` (a "
                     "flag wins over a variable, a variable over the file). " + TRUST_LINE,
     )
-    ui.add_argument("action", nargs="?", choices=["password", "service"],
-                    help="password set | clear | status: choose the page password (read twice from the terminal, "
-                         "or once from standard input), remove it, or say whether one is set; only an Argon2id "
-                         "hash is kept, in page-password beside the configuration file. A new password or none "
-                         "signs every browser out. service install | uninstall | status | print: run this view as "
+    ui.add_argument("action", nargs="?", choices=["password", "accounts", "service"],
+                    help="password set [NAME] | status: choose the password of account NAME (default admin; read "
+                         "twice from the terminal, or once from standard input), making it the first admin account "
+                         "when there is none yet, and print its new backup codes; or list the accounts. Only Argon2id "
+                         "hashes are kept, beside the configuration file. A new password signs that account out "
+                         "everywhere. accounts list | invite ROLE | role NAME ROLE | delete NAME: manage the "
+                         "accounts (roles: reader, editor, admin); an invite prints a one-time link to open on the "
+                         "page's address. service install | uninstall | status | print: run this view as "
                          "a systemd user service that starts at boot and again after a crash, with the --host, "
                          "--port and --config given here")
-    ui.add_argument("what", nargs="?", choices=["set", "clear", "status", "install", "uninstall", "print"],
-                    help=argparse.SUPPRESS)
+    ui.add_argument("what", nargs="?", choices=["set", "clear", "status", "install", "uninstall", "print", "list",
+                                                "invite", "role", "delete"], help=argparse.SUPPRESS)
+    ui.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
     ui.add_argument("--config", metavar="PATH", help=config_help)
     ui.add_argument("--host", "--bind", dest="host", default=None,
                     help="the address to listen on (default 127.0.0.1); any other, such as 0.0.0.0 for every "
-                         "network, is behind the page password")
+                         "network, is behind the accounts")
     ui.add_argument("--port", type=int, default=None, help=f"the port (default {UI_PORT}; 0 picks a free one)")
     ui.add_argument("--cache", metavar="DIR", help="a folder for the page's files: each run writes its own folder "
                                                    "there, readable by this user only, and removes it when it stops "

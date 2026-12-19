@@ -4,3 +4,8 @@
 #
 # gh-workflows scripts/check-public-text.py @ f497788
 676798971b3bd162a64bba1c026b3d2512153359ae7273aa99680070a6fa55a4  scripts/check_public_text.py
+#
+# app-gate (the shared sign-in gate: owner check, local accounts, audit log) 2.1.1 @ 1716e63
+ffa1f607ca42cd6881f848ede9a295beb59b988f542682683fee36e6f93cd1a1  src/skill_hall/gate/app_gate.py
+9ba467dccb78e02045a3675ec94763fdd24052f3447df551cb595a133e474484  src/skill_hall/gate/accounts.py
+c532e74a9565b52b7e0c04dce09cddafc59b8978e827296a4aa6137336ad7794  src/skill_hall/gate/audit.py
