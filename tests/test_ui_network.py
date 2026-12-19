@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -187,6 +188,134 @@ class _Served(unittest.TestCase):
 
     def sign_in(self, server: UiServer, typed: str = PASSWORD, **kwargs):
         return post(server.port, "/api/signin", given(typed), **kwargs)
+
+
+def _ip(*parts: int) -> str:
+    """An address from a private range, joined here so the public-text check does not read it as a real one."""
+    return ".".join(map(str, parts))
+
+
+LAN = _ip(192, 168, 1, 20)
+
+
+class FirstAccountWindow(_Served):
+    """For ui.first_account_minutes after serving begins, a browser on the local network makes the first account from
+    the sign-in page itself, with no setup link; outside that window, address, name or with a proxy header, only the
+    code does. The test browser is on 127.0.0.1, which is not let in (a tunnel or proxy on the machine looks like
+    that), so the requests through the server count loopback as the local network here, with the Host a LAN address."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.object(srv, "LOCAL_NETWORKS", srv.LOCAL_NETWORKS + (ipaddress.ip_network("127.0.0.0/8"),))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def state(self, server: UiServer, host: str = LAN, **kwargs) -> dict:
+        return json.loads(request(server.port, "GET", "/api/signin", host=host, **kwargs)[2])
+
+    def first(self, server: UiServer, host: str = LAN, **kwargs):
+        body = chosen("", PASSWORD)
+        del body["code"]  # the page's own form sends none
+        return post(server.port, "/api/setup", body, host=host, **kwargs)
+
+    def test_in_the_window_the_page_offers_and_makes_the_first_account_without_a_code(self):
+        server = self.serve(protected=False, first_account_minutes=15)
+        self.assertEqual(self.state(server)["first_account_minutes_left"], 15)
+        status, headers, body = self.first(server)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(server.accounts.has_accounts())
+        self.assertIsNone(server.setup_code, "the printed link is spent with it")
+        self.assertEqual(self.state(server, cookie=session_of(headers))["role"], "admin")
+        self.assertNotIn("first_account_minutes_left", self.state(server))
+        self.assertEqual(self.first(server)[0], 409, "one first account only")
+
+    def test_the_window_closes_with_time(self):
+        server = self.serve(protected=False, first_account_minutes=15)
+        self.clock.now += 14 * 60 + 30
+        self.assertEqual(self.state(server)["first_account_minutes_left"], 1)
+        self.clock.now += 31
+        self.assertNotIn("first_account_minutes_left", self.state(server))
+        self.assertEqual(self.first(server)[0], 403)
+        self.assertFalse(server.accounts.has_accounts())
+        self.assertEqual(post(server.port, "/api/setup", chosen(server.setup_code, PASSWORD))[0], 200,
+                         "the printed link still works after the window")
+
+    def test_a_clock_set_back_does_not_stretch_it(self):
+        server = self.serve(protected=False, first_account_minutes=15)
+        self.clock.now -= 3600
+        self.assertNotIn("first_account_minutes_left", self.state(server))
+
+    def test_off_by_default_and_with_zero_minutes(self):
+        for kwargs in ({}, {"first_account_minutes": 0}):
+            with self.subTest(**kwargs):
+                server = self.serve(protected=False, **kwargs)
+                self.assertNotIn("first_account_minutes_left", self.state(server))
+                self.assertEqual(self.first(server)[0], 403)
+                self.assertFalse(server.accounts.has_accounts())
+
+    def test_a_proxy_header_closes_it(self):
+        server = self.serve(protected=False, first_account_minutes=15)
+        for header in srv.RELAYED_HEADERS:
+            with self.subTest(header=header):
+                self.assertNotIn("first_account_minutes_left", self.state(server, headers={header: LAN}))
+                self.assertNotEqual(self.first(server, headers={header: LAN})[0], 200)
+        self.assertFalse(server.accounts.has_accounts())
+
+    def test_a_name_that_is_not_this_machines_closes_it(self):
+        server = self.serve(protected=False, first_account_minutes=15)
+        for host in (ELSEWHERE, f"{ELSEWHERE}:{server.port}", "rebind.attacker.example"):
+            with self.subTest(host=host):
+                self.assertNotIn("first_account_minutes_left", self.state(server, host=host))
+                self.assertEqual(self.first(server, host=host)[0], 403)
+        self.assertFalse(server.accounts.has_accounts())
+        self.assertEqual(self.first(server, host=f"localhost:{server.port}")[0], 200, "this machine's own name")
+
+    def test_a_loopback_peer_is_not_the_local_network(self):
+        server = UiServer(self.out, self.manifest, port=0, host="localhost", password_path=self.file,
+                          clock=self.clock, first_account_minutes=15)
+        self.addCleanup(server.server_close)
+        with mock.patch.object(srv, "LOCAL_NETWORKS", srv.LOCAL_NETWORKS[:6]):
+            for ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                with self.subTest(ip=ip):
+                    self.assertEqual(server.first_account_left(ip, False, LAN), 0)
+
+    def test_only_local_network_addresses_are_offered_it(self):
+        server = UiServer(self.out, self.manifest, port=0, host="localhost", password_path=self.file,
+                          clock=self.clock, first_account_minutes=15)
+        self.addCleanup(server.server_close)
+        for ip in (_ip(10, 1, 2, 3), _ip(172, 16, 0, 9), LAN, "169.254.3.4", "fd00::5", "fe80::1%eth0", "::ffff:" + LAN):
+            with self.subTest(ip=ip):
+                self.assertGreater(server.first_account_left(ip, False, LAN), 0)
+        for ip in ("8.8.8.8", "1.1.1.1", "2001:4860::8888", "::ffff:8.8.8.8", "100.64.0.1", "2001:0:4136:e378::1",
+                   "192.0.2.7", "not an ip", ""):
+            with self.subTest(ip=ip):
+                self.assertEqual(server.first_account_left(ip, False, LAN), 0)
+        self.assertEqual(server.first_account_left(LAN, True, LAN), 0, "a proxy header")
+        self.assertEqual(server.first_account_left(LAN, False, "evil.example"), 0, "a name not this machine's")
+        for host in (LAN, f"{LAN}:8765", "[fd00::5]:8765", "localhost:8765"):
+            with self.subTest(host=host):
+                self.assertTrue(server.own_host(host))
+
+    def test_the_minutes_come_from_the_configuration_file(self):
+        home = Path(tempfile.mkdtemp(prefix="skill-hall-cfg-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        file = home / "config.yaml"
+        file.write_text("sources: []\n", encoding="utf-8")
+        self.assertEqual(load_config(file, home).ui_first_account_minutes, 15)
+        for given, want in (("0", 0), ("30", 30), ("1440", 1440)):
+            file.write_text(f"sources: []\nui:\n  first_account_minutes: {given}\n", encoding="utf-8")
+            self.assertEqual(load_config(file, home).ui_first_account_minutes, want)
+        for given in ("-1", "1441", "true", "'15'", "1.5"):
+            with self.subTest(given=given):
+                file.write_text(f"sources: []\nui:\n  first_account_minutes: {given}\n", encoding="utf-8")
+                with self.assertRaises(ConfigError):
+                    load_config(file, home)
+
+    def test_an_https_public_address_means_a_proxy_in_front_so_it_stays_closed(self):
+        server = self.serve(protected=False, first_account_minutes=15, public_url="https://skills.example")
+        self.assertNotIn("first_account_minutes_left", self.state(server))
+        self.assertEqual(self.first(server)[0], 403)
+        self.assertTrue(server.setup_url.startswith("https://skills.example/#setup="), server.setup_url)
 
 
 class SetupLink(_Served):

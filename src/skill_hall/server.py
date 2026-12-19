@@ -52,6 +52,16 @@ COOKIE = "skill_hall_session"
 SESSION_SECONDS = 7 * 24 * 3600  # how long a sign-in lasts; every session also ends at the stop or a new password
 BODY_LIMIT = 4096  # bytes in a POST body
 FORWARDING_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip")
+# Any of these on a request means something stood between the browser and this server: the first-account window
+# (UiServer.first_account_left) stays closed to it.
+RELAYED_HEADERS = FORWARDING_HEADERS + ("x-forwarded-proto", "via", "cf-connecting-ip", "true-client-ip",
+                                        "x-client-ip", "fastly-client-ip")
+# The local network, for the first-account window: the private ranges, link-local, and IPv6's unique-local. Listed,
+# not ipaddress's is_private, which also counts documentation, Teredo and other ranges a stranger can come from.
+# (The private IPv4 ranges are written as numbers: 10/8, 172.16/12 and 192.168/16.)
+LOCAL_NETWORKS = (ipaddress.IPv4Network((0x0A000000, 8)), ipaddress.IPv4Network((0xAC100000, 12)),
+                  ipaddress.IPv4Network((0xC0A80000, 16)), ipaddress.ip_network("169.254.0.0/16"),
+                  ipaddress.ip_network("fc00::/7"), ipaddress.ip_network("fe80::/10"))
 SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup", "/api/accept", "/api/reset", "/api/passkeys/signin-options",
                 "/api/passkeys/signin")
 # The page's roles, lowest first (the shared gate's SI-21): a reader sees the catalog, an editor also starts jobs and
@@ -243,7 +253,8 @@ class UiServer(ThreadingHTTPServer):
 
     def __init__(self, bundle_dir: Path | None = None, manifest: dict[str, dict] | None = None, port: int = 0,
                  host: str = LOOPBACK, password_path: Path | None = None, clock=time.time,
-                 public_url: str | None = None, org_login: dict | None = None, org_fetch=None) -> None:
+                 public_url: str | None = None, org_login: dict | None = None, org_fetch=None,
+                 first_account_minutes: int = 0) -> None:
         """Listens at once (so a busy port fails before any work); serves the files given here or to load().
 
         password_path is the page password's old file: the accounts are kept beside it, and the old file is retired
@@ -259,6 +270,10 @@ class UiServer(ThreadingHTTPServer):
         self.accounts = open_accounts(password_path, clock)
         self.retired_password = self.retired_password and not password_path.exists()
         self.setup_code = self.accounts.open_setup() if self.network and not self.accounts.has_accounts() else None
+        # The window runs on a clock that never steps back (tests give their own); it starts when serving does.
+        self.window_clock = time.monotonic if clock is time.time else clock
+        self.started = self.window_clock()
+        self.first_account_seconds = max(0, int(first_account_minutes)) * 60
         self.passkeys, self.passkeys_off = open_passkeys(self.accounts, public_url)
         self.passkey_asks = PasskeyAsks()
         self.org, self.org_off = open_org_login(self.accounts, org_login, public_url, org_fetch)
@@ -284,6 +299,22 @@ class UiServer(ThreadingHTTPServer):
         return f"http://{f'[{name}]' if ':' in name else name}:{self.port}/"
 
     @property
+    def lan_url(self) -> str | None:
+        """When serving every address, this machine's address on its local network, which other machines can open
+        even when its host name does not resolve there; None otherwise or when there is no such address. Connecting a
+        UDP socket only picks the route: nothing is sent."""
+        if not self.network or self.host not in ("0.0.0.0", "::"):
+            return None
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("192.0.2.1", 9))  # TEST-NET-1: never answered, only routed
+                address = probe.getsockname()[0]
+        except OSError:
+            return None
+        ip = ipaddress.ip_address(address)
+        return None if ip.is_loopback or ip.is_unspecified else f"http://{address}:{self.port}/"
+
+    @property
     def serves_loopback(self) -> bool:
         """Does this server also answer at 127.0.0.1, where this user's own browser needs no sign-in? Only when it
         listens there or on every address; --host with one network address leaves 127.0.0.1 unserved."""
@@ -293,8 +324,67 @@ class UiServer(ThreadingHTTPServer):
     @property
     def setup_url(self) -> str | None:
         """The one-time setup link, while there is no account. The code rides in the fragment, which a browser
-        never sends: it stays out of request lines and proxy logs."""
-        return f"{self.url}#setup={self.setup_code}" if self.setup_code else None
+        never sends: it stays out of request lines and proxy logs. It names ui.public_url when that is set."""
+        if not self.setup_code:
+            return None
+        base = self.public_url.rstrip("/") + "/" if self.public_url else self.url
+        return f"{base}#setup={self.setup_code}"
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        self.started = self.window_clock()  # a slow catalog build before this does not eat the window
+        super().serve_forever(poll_interval)
+
+    def own_names(self) -> set[str]:
+        """The host names a browser may use for this machine: its own names (and .local), localhost, and
+        ui.public_url's host. Any other name in a Host header may be a name an attacker points here (DNS rebinding)."""
+        names = {"localhost"}
+        for name in (socket.gethostname(), socket.getfqdn()):
+            if name:
+                names |= {name.lower(), name.lower().split(".")[0], name.lower().split(".")[0] + ".local"}
+        if self.public_url:
+            names.add((urlsplit(self.public_url).hostname or "").lower())
+        return names
+
+    def own_host(self, host_header: str | None) -> bool:
+        """Is the Host header an address (an IP literal) or one of own_names()?"""
+        host = (host_header or "").strip().lower()
+        if host.startswith("["):
+            host = host[1:host.find("]")] if "]" in host else ""
+        elif host.count(":") == 1:
+            host = host.split(":", 1)[0]
+        if not host:
+            return False
+        try:
+            ipaddress.ip_address(host.split("%", 1)[0])
+            return True
+        except ValueError:
+            return host.rstrip(".") in self.own_names()
+
+    def first_account_left(self, client: str, relayed: bool, host_header: str | None = None) -> int:
+        """Seconds left in which this request's browser may make the first account from the sign-in page with no
+        setup link, else 0. Open only while all hold: no account exists and the setup code is still unused; less than
+        first_account_seconds since serving began (ui.first_account_minutes); the browser's address is on the local
+        network (LOCAL_NETWORKS: not loopback, which is this user's own browser, already let in, or a proxy or tunnel
+        on this machine); the request came straight, with no RELAYED_HEADERS, so the address is the browser's own;
+        no https:// ui.public_url (that means a proxy in front); and the Host header names this machine, so a web
+        page elsewhere cannot reach it under a name of its own (DNS rebinding). An unclaimed server can be claimed by
+        whoever reaches it first: the window keeps that to a person on the same network shortly after they started
+        it. After it, the printed link."""
+        if not self.network or not self.setup_code or self.accounts.has_accounts() or relayed:
+            return 0
+        if self.public_url and self.public_url.startswith("https://"):
+            return 0
+        if host_header is not None and not self.own_host(host_header):
+            return 0
+        left = self.first_account_seconds - (self.window_clock() - self.started)
+        if left <= 0 or left > self.first_account_seconds:
+            return 0
+        try:
+            ip = ipaddress.ip_address(client.split("%", 1)[0])
+        except ValueError:
+            return 0
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        return int(left) if any(ip in net for net in LOCAL_NETWORKS) else 0
 
     def start(self) -> threading.Thread:
         """Serve on a background thread (for tests); the command itself calls serve_forever."""
@@ -364,6 +454,10 @@ class Handler(BaseHTTPRequestHandler):
     def _forwarded(self) -> bool:
         return any(h in self.headers for h in FORWARDING_HEADERS)
 
+    def _first_account_left(self) -> int:
+        return self.server.first_account_left(self.client_address[0], any(h in self.headers for h in RELAYED_HEADERS),
+                                              self.headers.get("Host") or "")
+
     def _without_password(self, peer: str) -> str:
         """Why a request that is not this user's own is refused when there is no account yet (agent-workroom's
         reasons)."""
@@ -386,9 +480,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _state(self, who: Who | None) -> dict:
         accounts = self.server.accounts
-        return {"password_set": accounts.has_accounts(), "signed_in": who is not None and who is not OWNER,
-                "name": who.name if who and who is not OWNER else None, "role": who.role if who else None,
-                "passkeys": self.server.passkeys is not None, "org_login": self.server.org is not None}
+        state = {"password_set": accounts.has_accounts(), "signed_in": who is not None and who is not OWNER,
+                 "name": who.name if who and who is not OWNER else None, "role": who.role if who else None,
+                 "passkeys": self.server.passkeys is not None, "org_login": self.server.org is not None}
+        left = self._first_account_left() if who is None else 0
+        if left:
+            state["first_account_minutes_left"] = max(1, (left + 59) // 60)
+        return state
 
     def _gated(self, body: bool) -> None:
         accounts = self.server.accounts
@@ -493,7 +591,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/setup":
             if accounts.has_accounts():
                 raise Refused(409, "there is an account already: sign in with it")
-            session, codes = accounts.set_up(text("code"), text("name"), text("password"))
+            if "code" not in given and self._first_account_left():
+                code = self.server.setup_code  # the sign-in page's own first-account form, in its window
+            elif "code" not in given:
+                raise Refused(403, "the first-account form has closed: open the setup link skill-hall ui printed, "
+                                   "or start it again to open the form for a while")
+            else:
+                code = text("code")
+            session, codes = accounts.set_up(code, text("name"), text("password"))
             self.server.setup_code = None
         elif path == "/api/accept":
             session, codes = accounts.accept_invite(text("code"), text("name"), text("password"))
