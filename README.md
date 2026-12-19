@@ -49,7 +49,15 @@ run a command that says it does.
 
 ## Quick start
 
-Python 3.11 or newer, on Linux or macOS. skill-hall is **not on PyPI yet**, so install it from a clone:
+Python 3.11 or newer, on Linux or macOS. skill-hall is **not on PyPI yet**, so install it from a clone. It needs
+pipx (or uv), which a fresh Ubuntu 24.04 or Debian 12 does not have, and on which `pip install --user` is refused:
+
+```sh
+sudo apt install pipx          # macOS: brew install pipx
+pipx ensurepath                # then open a new terminal, so ~/.local/bin is on PATH
+```
+
+Then:
 
 ```sh
 git clone https://github.com/Ait0u5hi/skill-hall
