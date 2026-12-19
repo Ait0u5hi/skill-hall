@@ -1,7 +1,8 @@
 // The sign-in page of `skill-hall ui --host` (accounts from the shared sign-in gate). With accounts, a name and a
 // password (or a backup code) go to /api/signin. With none yet, the one-time setup link (#setup=CODE) makes the
 // first account at /api/setup. An invite (#invite=CODE) makes an account at /api/accept; a reset link (#reset=CODE)
-// chooses a new password at /api/reset. The browser never sends the fragment to a server. Setup, invite and reset
+// chooses a new password at /api/reset. Where passkeys are on, a passkey signs in with no name (/api/passkeys/signin,
+// after the server's options). The browser never sends the fragment to a server. Setup, invite and reset
 // answer the account's backup codes, shown once before the page itself. Every text goes in through textContent;
 // nothing here builds markup.
 "use strict";
@@ -86,6 +87,59 @@ part("signin").addEventListener("submit", (event) => {
   send("/api/signin", payload, part("signin-error"), part("signin").querySelector("button"));
 });
 
+// WebAuthn's options and answers cross the network as base64url text (the server's JSON), the browser's API takes and
+// gives bytes. Newer browsers convert themselves (parseRequestOptionsFromJSON, toJSON); the rest are converted here.
+function bytesOf(text) {
+  const plain = String(text).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(plain + "===".slice((plain.length + 3) % 4)), (c) => c.charCodeAt(0));
+}
+
+function textOf(buffer) {
+  if (!buffer) return null;
+  let binary = "";
+  new Uint8Array(buffer).forEach((b) => { binary += String.fromCharCode(b); });
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function requestOptions(options) {
+  if (window.PublicKeyCredential && PublicKeyCredential.parseRequestOptionsFromJSON) {
+    return PublicKeyCredential.parseRequestOptionsFromJSON(options);
+  }
+  const allow = (options.allowCredentials || []).map((c) => ({ type: c.type, id: bytesOf(c.id), transports: c.transports }));
+  return { challenge: bytesOf(options.challenge), timeout: options.timeout, rpId: options.rpId,
+    allowCredentials: allow, userVerification: options.userVerification };
+}
+
+function answerOf(credential) {
+  if (typeof credential.toJSON === "function") return credential.toJSON();
+  const r = credential.response;
+  return { id: credential.id, rawId: textOf(credential.rawId), type: credential.type,
+    response: { clientDataJSON: textOf(r.clientDataJSON), authenticatorData: textOf(r.authenticatorData),
+      signature: textOf(r.signature), userHandle: textOf(r.userHandle) },
+    clientExtensionResults: credential.getClientExtensionResults() };
+}
+
+part("use-passkey").addEventListener("click", async () => {
+  const error = part("signin-error");
+  const button = part("use-passkey");
+  error.textContent = "";
+  try {
+    const asked = await fetch("/api/passkeys/signin-options", { method: "POST", headers: { "content-type": "application/json" },
+      body: "{}", credentials: "same-origin", cache: "no-store" });
+    const said = await asked.json().catch(() => ({}));
+    if (!asked.ok) {
+      error.textContent = sentence("/api/passkeys/signin-options", asked.status, said.error);
+      return;
+    }
+    const credential = await navigator.credentials.get({ publicKey: requestOptions(said.options) });
+    if (!credential) return;
+    await send("/api/passkeys/signin", { credential: answerOf(credential) }, error, button);
+  } catch (err) {
+    // The person closed the browser's passkey prompt, or no passkey of this site is on the device.
+    error.textContent = err && err.name === "NotAllowedError" ? "No passkey was used." : `The passkey did not work: ${(err && err.message) || err}.`;
+  }
+});
+
 part("use-backup").addEventListener("click", () => {
   backup = !backup;
   const input = part("current");
@@ -127,7 +181,10 @@ fetch("/api/signin", { credentials: "same-origin", cache: "no-store" })
   .then((state) => {
     if (kind === "invite") setUp("You are invited. Choose a name and a password for your account.", "Make my account", true);
     else if (kind === "reset") setUp("Choose a new password for your account.", "Keep it and sign in", false);
-    else if (state.password_set) show("signin-part");
+    else if (state.password_set) {
+      part("passkey-row").hidden = !(state.passkeys && window.PublicKeyCredential);
+      show("signin-part");
+    }
     else if (kind === "setup") setUp("Make the first account. It is an admin: it invites the others.", "Make it and sign in", true);
     else show("waiting-part");
   })

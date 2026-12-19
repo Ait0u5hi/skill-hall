@@ -706,6 +706,72 @@ def accounts(r: Report, browser, p, url: str) -> None:
     r.check(re.search(r"#invite=[0-9a-f]{32}$", p.url) is not None, "accounts: Sign out and use it brings the invite to the sign-in page")
 
 
+def passkeys(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> None:
+    """Passkeys, with Chromium's virtual authenticator: a signed-in admin adds one in Settings > Accounts, signs out,
+    and signs in again with it and no name. Passkeys need https or localhost, so the page is served at localhost with
+    ui.public_url saying so, and the browser sends X-Forwarded-For, as a browser behind a proxy would: never this
+    machine's own browser, so it signs in."""
+    import socket
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    config = cache / "config.yaml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("", encoding="utf-8")
+    env = {**clean_env(home), "PYTHONUNBUFFERED": "1"}
+    subprocess.run([skill_hall, "config", "set", "ui.public_url", f"http://localhost:{port}", "--config", str(config)],
+                   text=True, check=True, env=env, capture_output=True)
+    subprocess.run([skill_hall, "ui", "password", "set", "--config", str(config)], input=SIGN_IN_WORD + "\n",
+                   text=True, check=True, env=env, capture_output=True)
+    proc = subprocess.Popen([skill_hall, "ui", "--port", str(port), "--config", str(config), "--cache", str(cache / "run")],
+                            cwd=str(home), env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    w = None
+    try:
+        for _ in range(40):
+            if (proc.stdout.readline() or "").startswith("Open "):
+                break
+        url = f"http://localhost:{port}/"
+        w = Watched(browser, DESKTOP)
+        w.context.set_extra_http_headers({"X-Forwarded-For": "192.0.2.9"})
+        p = w.page
+        cdp = w.context.new_cdp_session(p)
+        cdp.send("WebAuthn.enable")
+        cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+            "protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+            "isUserVerified": True, "automaticPresenceSimulation": True}})
+        p.goto(url, wait_until="load")
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        r.check(p.locator("#passkey-row:not([hidden])").count() == 1, "passkeys: the sign-in page offers a passkey")
+        p.fill("#name", "admin")
+        p.fill("#current", SIGN_IN_WORD)
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click("#signin button[type=submit]")
+        p.goto("about:blank")
+        p.goto(url + "#/settings/accounts", wait_until="load")
+        p.wait_for_selector('[data-passkeys="0"]', timeout=20000)
+        r.check(p.locator('[data-passkeys-on="true"]').count() == 1, "passkeys: Settings > Accounts says passkeys are on")
+        p.fill("#passkey-label", "e2e device")
+        p.click("[data-passkey-add]")
+        p.wait_for_selector('[data-passkeys="1"]', timeout=20000)
+        r.check(p.locator('[data-passkey="e2e device"]').count() == 1, "passkeys: an added passkey is listed by its name",
+                p.locator("[data-passkeys-said]").text_content() or "")
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click('[data-signout="accounts"]')
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click("#use-passkey")
+        p.wait_for_selector('[data-sidebar="menu-button"]', timeout=20000)
+        r.check(p.locator("#signin-part").count() == 0, "passkeys: the passkey signs in, with no name typed")
+        r.check(w.errors == [] and w.violations() == [], "passkeys: no error or policy violation", str(w.errors + w.violations()))
+    finally:
+        if w is not None:
+            w.close()
+        proc.terminate()
+        proc.wait(timeout=20)
+        if proc.stdout:
+            proc.stdout.close()
+
+
 def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> None:
     """The sign-in page of `ui --host`: a wrong page password reads as a sentence, the right one brings the page, and
     its Settings say the page password is on. 127.0.0.2 is a loopback address other than 127.0.0.1, so a browser there
@@ -1809,6 +1875,8 @@ def fixture_run(args, r: Report) -> None:
                 if args.plant is None:
                     print("----  ui --host 127.0.0.2: the sign-in page", flush=True)
                     stage(r, "sign-in", "sign in", sign_in, r, browser, args.skill_hall, h.home, h.root / "cache-signin")
+                    print("----  ui on localhost behind a proxy: passkeys", flush=True)
+                    stage(r, "passkeys", "passkeys", passkeys, r, browser, args.skill_hall, h.home, h.root / "cache-passkeys")
                     print("----  ui --host 127.0.0.2 as a hub: join, push, Revoke and Apply", flush=True)
                     stage(r, "hub", "hub and apply", hub_and_apply, r, browser, args.skill_hall, cleanups)
                     print("----  a hub that already has skills: the first visit", flush=True)

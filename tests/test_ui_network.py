@@ -204,7 +204,7 @@ class SetupLink(_Served):
         for path in ("/signin.js", "/signin.css"):
             self.assertEqual(request(server.port, "GET", path)[0], 200)
         status, _, body = request(server.port, "GET", "/api/signin")
-        self.assertEqual(json.loads(body), {"password_set": False, "signed_in": False, "name": None, "role": None})
+        self.assertEqual(json.loads(body), {"password_set": False, "signed_in": False, "name": None, "role": None, "passkeys": False})
         for path in ("/catalog.json", "/app.js", "/api/anything"):
             with self.subTest(path=path):
                 status, _, body = request(server.port, "GET", path)
@@ -257,7 +257,7 @@ class SignIn(_Served):
         self.assertIn(b'id="signin"', body)
         self.assertNotIn(b"alpha", body)
         self.assertEqual(json.loads(request(server.port, "GET", "/api/signin")[2]),
-                         {"password_set": True, "signed_in": False, "name": None, "role": None})
+                         {"password_set": True, "signed_in": False, "name": None, "role": None, "passkeys": False})
         for path in ("/catalog.json", "/index.html/x", "/bundle.json"):
             self.assertEqual(request(server.port, "GET", path)[0], 401)
         self.assertEqual(request(server.port, "GET", "/catalog.json", cookie="0" * 64)[0], 401, "a made-up session")
@@ -275,7 +275,7 @@ class SignIn(_Served):
             self.assertEqual(request(server.port, "GET", path, cookie=session)[0], 200)
         self.assertIn(b"app.js", request(server.port, "GET", "/", cookie=session)[2], "the page itself, not sign-in")
         self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", cookie=session)[2]),
-                         {"password_set": True, "signed_in": True, "name": "admin", "role": "admin"})
+                         {"password_set": True, "signed_in": True, "name": "admin", "role": "admin", "passkeys": False})
         _, headers, _ = self.sign_in(server, headers={"X-Forwarded-Proto": "https", "Origin": f"https://{ELSEWHERE}"})
         self.assertTrue(headers["Set-Cookie"].endswith("; Secure"), "HTTPS at the proxy: Secure")
 
@@ -488,7 +488,7 @@ class OwnBrowser(_Served):
                 self.assertEqual(status, 200)
                 self.assertIn(b"alpha", body)
                 self.assertEqual(json.loads(request(server.port, "GET", "/api/signin", host=host)[2]),
-                                 {"password_set": True, "signed_in": False, "name": None, "role": "admin"})
+                                 {"password_set": True, "signed_in": False, "name": None, "role": "admin", "passkeys": False})
         for host, headers in ((ELSEWHERE, {}), (f"localhost:{server.port + 1}", {}),
                               (f"localhost:{server.port}", {"X-Forwarded-For": "192.0.2.1"}),
                               (f"localhost:{server.port}", {"Forwarded": "for=192.0.2.1"}),
@@ -632,7 +632,8 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "ui:\n  port: 9100\n")
         listed = self.config("list", env={"SKILL_HALL_HOST": "192.0.2.5"}).stdout.splitlines()
         self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
-                                  "ui.port = 9100  (the file)", "usage.window_days = 30  (default)",
+                                  "ui.port = 9100  (the file)", "ui.public_url = not set  (default)",
+                                  "usage.window_days = 30  (default)",
                                   "hub.send_snags = false  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
 

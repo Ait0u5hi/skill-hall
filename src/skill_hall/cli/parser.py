@@ -75,16 +75,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     conf = sub.add_parser(
         "config",
-        help="show or change ui.host, ui.port, usage.window_days and hub.send_snags in the configuration file",
+        help="show or change ui.host, ui.port, ui.public_url, usage.window_days and hub.send_snags in the "
+             "configuration file",
         description="Read or change the settings `skill-hall ui` reads from the configuration file, as agent-workroom's "
                     "`workroom config` does: path, list, get KEY, set KEY VALUE, unset KEY. The keys are ui.host, "
-                    "ui.port, usage.window_days (30, 60, 90 or 180) and hub.send_snags (true or false: whether `hub push` "
+                    "ui.port, ui.public_url (the https:// address people open; passkeys need it), usage.window_days (30, 60, 90 or 180) and hub.send_snags (true or false: whether `hub push` "
                     "sends this machine's snags, off by default); the rest of the file is kept as it is. A flag or SKILL_HALL_HOST / SKILL_HALL_PORT "
                     "still wins over the file.",
     )
     conf.add_argument("op", choices=["path", "list", "get", "set", "unset"], metavar="ACTION",
                       help="path | list | get KEY | set KEY VALUE | unset KEY")
-    conf.add_argument("key", nargs="?", metavar="KEY", help="ui.host, ui.port, usage.window_days or hub.send_snags")
+    conf.add_argument("key", nargs="?", metavar="KEY",
+                      help="ui.host, ui.port, ui.public_url, usage.window_days or hub.send_snags")
     conf.add_argument("value", nargs="?", metavar="VALUE")
     conf.add_argument("--config", metavar="PATH", help=config_help)
 
