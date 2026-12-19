@@ -44,10 +44,11 @@ const bytes = (n: number) => { let i = 0; while (n >= 1000 && i < units.length -
  *  passing check, and changing the link or the file clears the check. A link and a file are one or the other: giving
  *  one clears the other. `accept` limits the file picker (".md,.zip"); a file over `maxBytes` is refused here, before
  *  it is sent. `check` and `add` reject with an Error whose message is shown in the dialog. Every step is logged as
- *  `<name>.check`, `<name>.add`, `<name>.file`. */
+ *  `<name>.check`, `<name>.add`, `<name>.file`. `link` opens it with that link given and checks it at once (a
+ *  one-click Add from a list); the person still sees the check and chooses Add. */
 export function ImportFrom({ name = "import", open, onOpenChange, title = "Import", body, linkLabel = "Link",
   linkPlaceholder = "https://github.com/owner/repo/tree/main/path", fileLabel = "Or upload a file", accept, maxBytes,
-  fileHint, optionLabel = "Add to", addLabel = "Add", check, add, footnote }: {
+  fileHint, optionLabel = "Add to", addLabel = "Add", check, add, footnote, link }: {
   name?: string; open: boolean; onOpenChange: (open: boolean) => void;
   title?: ReactNode; body?: ReactNode; linkLabel?: string; linkPlaceholder?: string; fileLabel?: string;
   /** File types the picker offers, as an input's accept attribute. */
@@ -62,6 +63,8 @@ export function ImportFrom({ name = "import", open, onOpenChange, title = "Impor
   add: (source: ImportSource, option: string | undefined, checked: ImportCheck) => Promise<void>;
   /** Under the form: another way to do it (a command to copy), or what happens next. */
   footnote?: ReactNode;
+  /** A link to give and check as the dialog opens. */
+  link?: string;
 }) {
   const linkId = useId(), fileId = useId(), help = useId();
   const [url, setUrl] = useState("");
@@ -123,6 +126,16 @@ export function ImportFrom({ name = "import", open, onOpenChange, title = "Impor
       setError(e instanceof Error ? e.message : "It was not added.");
     }
   };
+  // Opened with a link: give it and check it once per opening.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!open) { opened.current = false; return; }
+    if (opened.current || !link) return;
+    opened.current = true;
+    const s: ImportSource = { kind: "link", url: link };
+    setFile(null); setUrl(link); given.current = keyOf(s);
+    void runCheck(s);
+  }); // after each render, so it sees the dialog open; it acts once per opening
   // A file can also be dropped on the zone. The listeners go on the element itself: the zone is the file input's
   // label, which already opens the picker on a click or a key, so drop is a shortcut, not the only way in.
   const drop = useRef({ busy: false, take: takeFile });

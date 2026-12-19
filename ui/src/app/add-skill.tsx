@@ -43,15 +43,22 @@ function shown(c: SkillCheck): ImportCheck {
 }
 
 /** The Add a skill button and its dialog. */
-export function AddSkill({ variant = "default", label = "Add a skill" }: { variant?: "default" | "outline"; label?: string }) {
+export function AddSkill({ variant = "default", label = "Add a skill", link, size, title }: {
+  variant?: "default" | "outline"; label?: string;
+  /** Open the dialog with this GitHub link given and checked (an Add button in a list of skills). */
+  link?: string; size?: "sm" | "default";
+  /** The button's accessible name, when its label alone ("Add") does not say what it adds. */
+  title?: string;
+}) {
   const [open, setOpen] = useState(false);
   const { go } = useApp();
   return (
     <>
-      <Button type="button" variant={variant} className="wb-press" data-action="add-skill" onClick={() => setOpen(true)}>
+      <Button type="button" variant={variant} size={size} className="wb-press" data-action={link ? "add-listed-skill" : "add-skill"}
+        aria-label={title} onClick={() => setOpen(true)}>
         <PackagePlus className="size-4" aria-hidden /> {label}
       </Button>
-      <ImportFrom name="skill" open={open} onOpenChange={setOpen} title="Add a skill"
+      <ImportFrom name="skill" open={open} onOpenChange={setOpen} title="Add a skill" link={link}
         body="From a GitHub link, a SKILL.md, or a .zip of one skill folder with its subfolders. It is copied into one of your skills folders."
         linkLabel="GitHub link" linkPlaceholder="https://github.com/owner/repo/tree/main/skills/name"
         fileLabel="Or upload a SKILL.md or .zip" accept=".md,.zip,application/zip" maxBytes={MAX_BYTES}

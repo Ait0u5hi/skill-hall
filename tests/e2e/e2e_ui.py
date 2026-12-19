@@ -478,6 +478,30 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
         r.check(p.locator('[data-step="skills"] button', has_text="Add a skill").count() == 1
                 and p.locator('[data-step="skills"] button', has_text="Add a source folder").count() == 1,
                 f"{label}: the first step opens the existing Add a skill and Add a source dialogs")
+        listed = p.locator('[data-part="find-skills"] li[data-skill]')
+        names = [listed.nth(i).get_attribute("data-skill") for i in range(listed.count())]
+        r.check(len(names) == 8 and "skill-creator" in names and all(
+            listed.nth(i).get_by_role("button", name=f"Add {n}").count() == 1 for i, n in enumerate(names)),
+            f"{label}: the first step lists well-known skills, each with its own Add", str(names))
+        # Add on a listed skill opens Add a skill with its link given and checked at once (the check is answered
+        # here, so the test needs no network).
+        asked: list = []
+        def answer(route):
+            asked.append(route.request.post_data_json)
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"problem": "Checked in the browser test."}))
+        p.route("**/api/skills/check", answer)
+        p.get_by_role("button", name="Add pdf").click()
+        dialog = p.get_by_role("dialog")
+        dialog.wait_for(state="visible")
+        problem = dialog.locator('[data-check="problem"]')
+        problem.wait_for(state="visible")
+        link = dialog.locator("input[type=url]").input_value()
+        r.check(link == "https://github.com/anthropics/skills/tree/main/skills/pdf"
+                and asked == [{"link": link}], f"{label}: a listed skill's Add gives its link and checks it", f"{link} {asked}")
+        p.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        p.unroute("**/api/skills/check")
         p.locator('[data-step="usage"] > button').click()
         snippet = p.locator('[data-snippet="start-usage"]').text_content() or ""
         r.check(snippet == "skill-hall usage install claude-code", f"{label}: the usage step shows the real command", snippet)
