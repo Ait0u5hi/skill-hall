@@ -27,6 +27,11 @@ PROXY = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "192.0.2.9"}
 SETTINGS = {"issuer": "https://login.test/org", "client_id": "product", "roles": {"hall-admins": "admin", "eng": "editor"}}
 
 
+def secret_of(issuer) -> dict[str, str]:
+    """The environment that hands skill-hall the stand-in server's client secret."""
+    return dict.fromkeys(["SKILL_HALL_OIDC_SECRET"], issuer.client_secret)
+
+
 def set_cookies(headers) -> dict[str, str]:
     """Each Set-Cookie of an answer, by name: the value and its attributes, as sent."""
     out = {}
@@ -48,7 +53,9 @@ class Settings(unittest.TestCase):
                     {"issuer": "https://login.test", "client_id": " ", "roles": {"g": "admin"}},
                     {"issuer": "https://login.test", "client_id": "a", "roles": {"g": "viewer"}},
                     {"issuer": "https://login.test", "client_id": "a", "roles": {}},
-                    dict(SETTINGS, client_secret="never in the file")):
+                    dict(SETTINGS, client_secret="never in the file"),
+                    dict(SETTINGS, roles={" g": "admin", "g": "reader"}), dict(SETTINGS, scope="profile email"),
+                    dict(SETTINGS, issuer="https://" + "@".join(("someone", "login.test/org")))):
             with self.assertRaises(ConfigError, msg=repr(bad)):
                 org_login(bad)
 
@@ -58,7 +65,7 @@ class OrgLogin(_Served):
     def setUp(self) -> None:
         super().setUp()
         self.issuer = FakeIssuer(client_id="product", redirect_uri=PUBLIC + srv.ORG_CALLBACK, clock=self.clock)
-        env = mock.patch.dict(os.environ, {"SKILL_HALL_OIDC_SECRET": self.issuer.client_secret})
+        env = mock.patch.dict(os.environ, secret_of(self.issuer))
         env.start()
         self.addCleanup(env.stop)
         self.server = self.serve(protected=True, public_url=PUBLIC, org_login=SETTINGS, org_fetch=self.issuer.fetch)
@@ -66,12 +73,12 @@ class OrgLogin(_Served):
     def start(self) -> tuple[str, str]:
         status, headers, _ = request(self.server.port, "GET", srv.ORG_START, headers=PROXY)
         self.assertEqual(status, 302)
-        binding = set_cookies(headers)[srv.ORG_COOKIE]
-        self.assertRegex(binding, r"; Max-Age=600; HttpOnly; SameSite=Lax; Path=/api/oidc/; Secure$")
+        binding = set_cookies(headers)[srv.SECURE_ORG_COOKIE]
+        self.assertRegex(binding, r"; Max-Age=600; HttpOnly; SameSite=Lax; Path=/; Secure$")
         return headers["Location"], binding.split(";")[0]
 
     def back(self, query: dict, binding: str | None):
-        cookie = {"Cookie": f"{srv.ORG_COOKIE}={binding}"} if binding else {}
+        cookie = {"Cookie": f"{srv.SECURE_ORG_COOKIE}={binding}"} if binding else {}
         return request(self.server.port, "GET", srv.ORG_CALLBACK + "?" + urllib.parse.urlencode(query),
                        headers={**PROXY, **cookie})
 
@@ -91,7 +98,7 @@ class OrgLogin(_Served):
         status, headers, body = self.sign_in(groups=["eng"], preferred_username="grace")
         self.assertEqual(status, 200)
         self.assertEqual(onward(body), "/", "a page from this site goes on, so the Strict cookie goes with it")
-        self.assertIn("Max-Age=0", set_cookies(headers)[srv.ORG_COOKIE])
+        self.assertIn("Max-Age=0", set_cookies(headers)[srv.SECURE_ORG_COOKIE])
         session = self.session(headers)
         status, _, body = request(self.server.port, "GET", "/api/signin", cookie=session)
         self.assertEqual((json.loads(body)["name"], json.loads(body)["role"]), ("grace", "editor"))
@@ -134,6 +141,21 @@ class OrgLogin(_Served):
         self.assertIn(status, (401, 403), body)
 
 
+    def test_a_look_uses_up_nothing_and_the_logout_takes_only_posts(self):
+        where, binding = self.start()
+        query = self.issuer.log_in(where, "u-1", ["eng"])
+        status, _, _ = request(self.server.port, "HEAD", srv.ORG_CALLBACK + "?" + urllib.parse.urlencode(query),
+                               headers={**PROXY, "Cookie": f"{srv.SECURE_ORG_COOKIE}={binding}"})
+        self.assertEqual(status, 405)
+        self.assertEqual(onward(self.back(query, binding)[2]), "/", "the HEAD did not use the answer up")
+        self.assertEqual(request(self.server.port, "GET", srv.ORG_LOGOUT)[0], 405)
+
+    def test_starts_are_limited_so_they_cannot_push_out_sign_ins_in_progress(self):
+        self.server.org_asks.per_minute = 3
+        statuses = [request(self.server.port, "GET", srv.ORG_START, headers=PROXY) for _ in range(4)]
+        self.assertEqual([s[0] for s in statuses[:3]], [302, 302, 302])
+        self.assertEqual(onward(statuses[3][2]), "/#org-error=429")
+
     def test_the_command_line_sets_no_password_for_the_organizations_account(self):
         from skill_hall.cli import ui as cli_ui
         self.sign_in(sub="u-3", preferred_username="lin")
@@ -141,6 +163,19 @@ class OrgLogin(_Served):
                 mock.patch("sys.stderr"):
             code = cli_ui._ui_password(self.folder, "set", self.folder / "config.yaml", ["lin"])
         self.assertEqual(code, 2)
+
+
+@unittest.skipIf(FakeIssuer is None, "the org-login extra is not installed")
+class NoAccountYet(_Served):
+    def test_the_first_account_is_never_made_by_the_login_server(self):
+        issuer = FakeIssuer(client_id="product", redirect_uri=PUBLIC + srv.ORG_CALLBACK, clock=self.clock)
+        with mock.patch.dict(os.environ, secret_of(issuer)):
+            server = self.serve(protected=False, public_url=PUBLIC, org_login=SETTINGS, org_fetch=issuer.fetch)
+        for path in (srv.ORG_START, srv.ORG_CALLBACK + "?code=x&state=y"):
+            status, headers, body = request(server.port, "GET", path, headers=PROXY)
+            self.assertEqual((status, onward(body)), (200, "/#org-error=423"), path)
+            self.assertNotIn(srv.COOKIE, set_cookies(headers))
+        self.assertFalse(server.accounts.has_accounts())
 
 
 class Off(_Served):

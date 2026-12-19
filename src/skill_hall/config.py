@@ -323,7 +323,7 @@ def org_login(value: object) -> dict:
         raise ConfigError("ui.org_login: a mapping with issuer, client_id and roles")
     _no_extra(value, ORG_LOGIN_KEYS, "ui.org_login")
     issuer = value.get("issuer")
-    if not isinstance(issuer, str) or not re.fullmatch(r"https://[^\s/?#]+(/[^\s?#]*)?", issuer.strip()):
+    if not isinstance(issuer, str) or not re.fullmatch(r"https://[^\s/?#@]+(/[^\s?#]*)?", issuer.strip()):
         raise ConfigError("ui.org_login.issuer: the login server's https:// address, as its "
                           "/.well-known/openid-configuration names it")
     client = value.get("client_id")
@@ -334,12 +334,16 @@ def org_login(value: object) -> dict:
             or not all(isinstance(g, str) and g.strip() and r in ROLES for g, r in roles.items())):
         raise ConfigError("ui.org_login.roles: each group the login server sends, with its role here: "
                           "reader, editor or admin")
+    if len({g.strip() for g in roles}) != len(roles):
+        raise ConfigError("ui.org_login.roles: each group once")
     out = {"issuer": issuer.strip(), "client_id": client.strip(), "roles": {g.strip(): r for g, r in roles.items()}}
     for key in ("groups_claim", "scope"):
         if key in value:
             if not isinstance(value[key], str) or not value[key].strip():
                 raise ConfigError(f"ui.org_login.{key}: a non-empty string")
             out[key] = value[key].strip()
+    if "scope" in out and "openid" not in out["scope"].split():
+        raise ConfigError("ui.org_login.scope: it holds openid, or the login server sends no ID token")
     return out
 
 

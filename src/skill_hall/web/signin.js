@@ -15,6 +15,8 @@ const ORG_WORDS = {
   "401": "Your organization's login server did not sign you in.",
   "403": "That sign-in was refused: it took too long, started in another browser, or your organization gives you no role here.",
   "404": "Sign-in through your organization is off here.",
+  "423": "There is no account here yet: the first, an admin, is made on the machine that runs skill-hall.",
+  "429": "Too many sign-ins were started just now: wait a minute and try again.",
   "409": "Your account is the last admin here, and your organization no longer makes it one: an admin must be made first.",
   "502": "Your organization's login server could not be reached, or its answer could not be checked.",
 };

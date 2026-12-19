@@ -426,7 +426,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
         if cfg.ui_public_url and server.passkeys is None:
             print(f"Passkeys are off: {server.passkeys_off}.", file=sys.stderr)
         if server.org_off:
-            print(f"Sign-in through the organization's login server is off: {server.org_off}.", file=sys.stderr)
+            print(f"Sign-in through the organization's login server is off: {scrub.text(server.org_off)}.",
+                  file=sys.stderr)
         print(f"{TRUST_LINE} Ctrl-C stops it.", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:

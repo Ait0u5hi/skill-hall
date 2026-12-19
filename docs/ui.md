@@ -217,7 +217,8 @@ and its sessions. Accounts the server made sign in only through it (no password,
 passkey or reset link, and `skill-hall ui password set NAME` says so); when the server is down, this
 machine's own browser, which needs no sign-in, is the way back in. If
 the server would take the role of the last admin, that sign-in is refused and the role stays until
-another admin is made. Local accounts keep working beside it. The start says when the setting is
+another admin is made. The first account, an admin, is never made this way: make it on this
+machine or with the setup link first. Local accounts keep working beside it. The start says when the setting is
 there but something it needs is missing.
 
 Single sign-on in the proxy instead (oauth2-proxy, Cloudflare Access and the like) works too, in

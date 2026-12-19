@@ -71,7 +71,8 @@ WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
 ORG_START, ORG_CALLBACK = "/api/oidc/start", "/api/oidc/callback"  # the browser's trip to the organization's server
 ORG_LOGOUT = "/api/oidc/backchannel"  # the organization's server ends a person's sessions here (form-encoded)
-ORG_COOKIE = "skill_hall_oidc"  # binds a sign-in to the browser that started it: 10 minutes, Lax, this path only
+ORG_COOKIE = "skill_hall_oidc"  # binds a sign-in to the browser that started it: 10 minutes, Lax
+SECURE_ORG_COOKIE = "__Host-" + ORG_COOKIE  # over https: no other host of the domain can plant one
 POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH, ORG_LOGOUT)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
@@ -130,14 +131,15 @@ class PasskeyAsks:
     a request's 5 minutes)."""
     PER_MINUTE = 40
 
-    def __init__(self) -> None:
+    def __init__(self, per_minute: int | None = None) -> None:
+        self.per_minute = per_minute or self.PER_MINUTE
         self.times: list[float] = []
         self.lock = threading.Lock()
 
     def reserve(self, at: float) -> bool:
         with self.lock:
             self.times = [t for t in self.times if at - t < 60]
-            if len(self.times) >= self.PER_MINUTE:
+            if len(self.times) >= self.per_minute:
                 return False
             self.times.append(at)
             return True
@@ -161,8 +163,10 @@ def open_org_login(accounts: Accounts, settings: dict | None, public_url: str | 
             extra["fetch"] = fetch
         return OrgLogin(accounts, issuer=settings["issuer"], client_id=settings["client_id"], client_secret=secret,
                         redirect_uri=public_url + ORG_CALLBACK, roles=settings["roles"], **extra), None
-    except (OSError, ValueError) as exc:
-        return None, str(exc)
+    except FileNotFoundError as exc:
+        return None, f"SKILL_HALL_OIDC_SECRET_FILE names a file that is not there ({exc.filename})"
+    except (OSError, ValueError, GateRefused) as exc:
+        return None, re.sub(r"\s*\(SI-[0-9, SI-]+\)", "", str(exc))
 
 
 def open_passkeys(accounts: Accounts, public_url: str | None):
@@ -258,6 +262,7 @@ class UiServer(ThreadingHTTPServer):
         self.passkeys, self.passkeys_off = open_passkeys(self.accounts, public_url)
         self.passkey_asks = PasskeyAsks()
         self.org, self.org_off = open_org_login(self.accounts, org_login, public_url, org_fetch)
+        self.org_asks = PasskeyAsks(per_minute=300)  # sign-ins started: under the gate's 4096 pending in 10 minutes
         self.public_url = public_url
         self.peer_kind = peer_kind
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
@@ -533,22 +538,31 @@ class Handler(BaseHTTPRequestHandler):
             return
         secure = (self.server.public_url or "").startswith("https://") or \
             self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
-        flags = "; HttpOnly; SameSite=Lax; Path=/api/oidc/" + ("; Secure" if secure else "")
-        clear = f"{ORG_COOKIE}=; Max-Age=0{flags}"
-        if self.command != "GET" and self.command != "HEAD":
-            raise Refused(405, "only GET is answered here")
+        name = SECURE_ORG_COOKIE if secure else ORG_COOKIE
+        flags = "; HttpOnly; SameSite=Lax; Path=/" + ("; Secure" if secure else "")
+        clear = f"{name}=; Max-Age=0{flags}"
+        if self.command != "GET":  # HEAD too: a look must not use up a sign-in
+            self._reply(405, "Only GET is answered here.\n", extra=(("Allow", "GET"),), body=body, close=True)
+            return
         if org is None:
             self._onward("/#org-error=404", body, (("Set-Cookie", clear),))
             return
+        if not self.server.accounts.has_accounts():
+            # The first account, an admin, is made on this machine or with its setup link, never by whoever first
+            # comes back from the login server.
+            self._onward("/#org-error=423", body, (("Set-Cookie", clear),))
+            return
         try:
             if path == ORG_START:
+                if not self.server.org_asks.reserve(self.server.accounts.clock()):
+                    raise Refused(429, "too many sign-ins started: wait a minute and try again")
                 url, binding = org.begin()
                 self._reply(302, "", body=body, extra=(("Location", url),
-                                                       ("Set-Cookie", f"{ORG_COOKIE}={binding}; Max-Age=600{flags}")))
+                                                       ("Set-Cookie", f"{name}={binding}; Max-Age=600{flags}")))
                 return
             query = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2], keep_blank_values=True).items()
                      if k in ("code", "state", "error")}
-            session = org.finish(query, self._cookie(ORG_COOKIE))
+            session = org.finish(query, self._cookie(name))
         except (Refused, GateRefused) as no:
             self._onward(f"/#org-error={no.status}", body, (("Set-Cookie", clear),))
             return
@@ -570,6 +584,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _org_logout(self, org) -> None:
         """OpenID Connect Back-Channel Logout: a form POST from the login server with logout_token; never a browser."""
+        if self.command != "POST":
+            self._reply(405, "Only POST is answered here.\n", extra=(("Allow", "POST"),), close=True)
+            return
         if self.headers.get("Transfer-Encoding"):
             raise Refused(411, "send the body with a Content-Length")
         try:
