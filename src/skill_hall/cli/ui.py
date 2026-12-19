@@ -16,7 +16,7 @@ from pathlib import Path
 from .. import addskill, service
 from ..bundle import BundleError, remove_marked_folder, settings_view, write_bundle
 from ..catalog import build_catalog
-from ..config import Config, ConfigError, load_config
+from ..config import UI_MODES, Config, ConfigError, load_config
 from ..hub import MACHINE, Hub, Keys, keys_file
 from ..jobs import JobRefused, Jobs
 from ..improve import ImproveError, apply_proposal, apply_targets, improve_view
@@ -319,6 +319,15 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
                 if not server.hub.keys.revoke(name):
                     raise JobRefused(404, f"no machine named {name} has a key")
             return {"revoked": name}
+        if path == "/api/settings/mode":
+            if set(given) - {"mode"} or given.get("mode") not in UI_MODES:
+                raise JobRefused(400, "mode: hub or local")
+            with acting:
+                try:
+                    _set_mode(cfg.path, given["mode"], home)
+                except (OSError, ConfigError) as exc:
+                    raise JobRefused(409, "the configuration is unchanged: " + HomeScrubber(home).text(str(exc))) from None
+            return {"mode": given["mode"], "rescan": True}
         if path in ("/api/sources/check", "/api/sources/add"):
             if set(given) - {"path", "layout"}:
                 raise JobRefused(400, "send only the folder's path and its layout")
@@ -349,6 +358,28 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
 
     return Jobs(home, run / "jobs", rescan, shlex.split(hook_command(home=None)), lambda: set(state["skills"]),
                 act=act)
+
+
+def _set_mode(config_file: Path, mode: str, home: Path) -> None:
+    """Write `ui: mode:` into the configuration file, the rest kept line for line (settings._config_text), and check
+    that the file still loads; on any problem the file is left as it was."""
+    from .settings import _config_text
+    try:
+        text = config_file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    changed = _config_text(text, "mode", mode)
+    if changed is None:
+        raise ConfigError(f"its ui: block is not one the page can edit: add `mode: {mode}` under ui: by hand")
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    temp = config_file.with_name(f".{config_file.name}.mode")
+    temp.write_text(changed, encoding="utf-8")
+    try:
+        load_config(temp, home)
+    except ConfigError:
+        temp.unlink(missing_ok=True)
+        raise
+    os.replace(temp, config_file)
 
 
 def cmd_ui(args: argparse.Namespace) -> int:

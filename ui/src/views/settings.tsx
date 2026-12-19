@@ -13,7 +13,7 @@ import { AddSource } from "../app/add-source";
 import { AccountsSection } from "./accounts";
 import { Page } from "../app/page";
 import { type Any, Card, Chip, CopyBlock, Facts, hashHref, M, Note, useApp } from "../app/core";
-import { GetStarted, OriginWelcome, useFlag, WELCOMED } from "../app/get-started";
+import { ChooseMode, GetStarted, OriginWelcome, useFlag, WELCOMED } from "../app/get-started";
 
 const TOOL_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", zed: "Zed", opencode: "OpenCode", antigravity: "Antigravity", copilot: "GitHub Copilot" };
 const LAYOUT_WORDS: Record<string, string> = { flat: "flat: <name>/SKILL.md", tiers: "tiers: <tier>/<name>/SKILL.md" };
@@ -230,6 +230,7 @@ function Start() {
   return (
     <>
       <Note>What a first run walks through. Each step ticks from what Skill Hall finds, not from what was clicked.</Note>
+      {M.startMode(ctx.bundle.settings) && <ChooseMode />}
       <GetStarted place="settings" />
       {ctx.catalog.skills.length > 0 && <OriginWelcome force />}
       {welcomed && ctx.catalog.skills.length > 0 && (

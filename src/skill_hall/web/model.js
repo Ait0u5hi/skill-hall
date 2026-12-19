@@ -1070,7 +1070,10 @@ export function searchedFolders(catalog) {
     add(s.path, s.exists === false ? "not on this machine" : s.skills ? countOf(s.skills, "skill") : "empty");
   }
   for (const t of catalog.agent_tools) {
-    for (const f of t.folders || []) add(f.path, f.exists ? "empty" : "not on this machine");
+    for (const f of t.folders || []) {
+      const what = f.exists ? "empty" : "not on this machine";
+      add(f.path, f.role === "synced" ? `${what} (where Claude Code keeps skills from a claude.ai account)` : what);
+    }
   }
   const cfg = catalog.config || {};
   const config = {
@@ -1440,6 +1443,26 @@ export const START_STEPS = [
   ["skills", "Add your skills"], ["usage", "Record which skills run"], ["machines", "Connect your other machines"],
   ["see", "See your skills come in"],
 ];
+// Once Get started's first question is answered (settings.ui.mode), each way has its own steps, in the order to do
+// them: a hub connects machines first; just this machine starts from its own folders. [id, title, optional]
+export const MODE_STEPS = {
+  hub: [["machines", "Connect your first machine", false], ["skills", "Add skills to share", false],
+    ["see", "See which skills run", false]],
+  local: [["skills", "Find the skills on this machine", false], ["more", "Find more skills", true],
+    ["usage", "Record which skills run", false], ["machines", "Send to a hub", true]],
+};
+
+// The way Get started guides: what the configuration says, else null (the page asks).
+export function startMode(settings) {
+  const role = settings && settings.ui && settings.ui.mode;
+  return role === "hub" || role === "local" ? role : null;
+}
+
+// What the page suggests before it is asked: a hub when other machines can reach it (it signs people in), else just
+// this machine.
+export function suggestedMode(bundle) {
+  return bundle && bundle.signin === true ? "hub" : "local";
+}
 
 export function totalRuns(measures) {
   const skills = (measures && measures.skills) || {};
@@ -1467,6 +1490,17 @@ export function startSteps(catalog, settings, machines, measures) {
       : start.joined_hub ? "This machine sends its usage to a hub." : "",
     see: done.see ? `${countOf(skills, "skill")}, ${countOf(runs, "run")} so far.` : "",
   };
+  const role = startMode(settings);
+  if (role) {
+    const added = ((settings && settings.added) || []).length;
+    done.more = added > 0;
+    detail.more = added ? `${countOf(added, "skill")} added on this page.` : "";
+    if (role === "hub") {
+      done.see = runs > 0;
+      detail.see = runs > 0 ? `${countOf(runs, "run")} so far.` : "";
+    }
+    return MODE_STEPS[role].map(([id, title, optional]) => ({ id, title, done: done[id], optional, detail: detail[id] }));
+  }
   return START_STEPS.map(([id, title]) => ({ id, title, done: done[id], optional: id === "machines", detail: detail[id] }));
 }
 
