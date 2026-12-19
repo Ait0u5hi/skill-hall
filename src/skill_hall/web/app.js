@@ -14312,7 +14312,7 @@ function Eg(e) {
 }
 var e_ = "git+https://github.com/Ait0u5hi/skill-hall";
 function t_(e, t, n) {
-	return typeof e != "string" || !/^https?:\/\/[^\s"'`$\\]+$/.test(e) || typeof t != "string" || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(t) ? null : `export PATH="$HOME/.local/bin:$PATH"; command -v skill-hall >/dev/null || { command -v pipx >/dev/null || ${n === "macos" ? "brew install pipx" : "sudo apt install -y pipx"}; pipx install ${e_}; }; skill-hall hub join ${e} --pair ${t}`;
+	return typeof e != "string" || !/^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(e) || typeof t != "string" || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(t) ? null : `export PATH="$HOME/.local/bin:$PATH"; command -v skill-hall >/dev/null || { command -v pipx >/dev/null || ${n === "macos" ? "brew install pipx" : "sudo apt install -y pipx git"}; pipx install ${e_}; }; skill-hall hub join ${e} --pair ${t}`;
 }
 function n_(e) {
 	return `skill-hall hub join ${typeof e == "string" && /^https?:\/\/[^\s"'`$\\]+$/.test(e) ? e : "http://HUB:8765"}
@@ -25547,27 +25547,33 @@ function gz(e) {
 		hz(e, t), n(t);
 	}];
 }
-function _z() {
-	let { bundle: e } = X(), t = e.signin === !0, [n, r] = v.useState(t ? void 0 : null);
+function _z(e = !1) {
+	let { bundle: t } = X(), n = t.signin === !0, [r, i] = v.useState(n ? void 0 : null);
 	return v.useEffect(() => {
-		if (!t) return;
-		let e = !0, n = () => oe().then((t) => e && r(t), () => e && r(null));
-		n();
-		let i = window.setInterval(() => {
-			document.visibilityState === "visible" && n();
+		if (!n) return;
+		let t = !0, r = () => oe().then((e) => t && i(e), () => t && i(null));
+		if (r(), !e) return () => {
+			t = !1;
+		};
+		let a = window.setInterval(() => {
+			document.visibilityState === "visible" && r();
 		}, 4e3);
 		return () => {
-			e = !1, window.clearInterval(i);
+			t = !1, window.clearInterval(a);
 		};
-	}, [t]), n;
+	}, [n, e]), r;
 }
 function vz() {
-	let { catalog: e, bundle: t } = X(), n = _z(), r = Y.startSteps(e, t.settings, n, t.measures);
+	let { catalog: e, bundle: t } = X(), [n, r] = v.useState(!0), i = _z(n), a = (i || []).some((e) => e.last_seen || e.last_push);
+	v.useEffect(() => {
+		a && r(!1);
+	}, [a]);
+	let o = Y.startSteps(e, t.settings, i, t.measures);
 	return {
-		steps: r,
-		machines: n,
-		finished: Y.startFinished(r),
-		next: Y.startNext(r)
+		steps: o,
+		machines: i,
+		finished: Y.startFinished(o),
+		next: Y.startNext(o)
 	};
 }
 var yz = "https://github.com/anthropics/skills", bz = [
@@ -25659,21 +25665,26 @@ var Sz = [{
 	label: "macOS"
 }];
 function Cz() {
-	let e = _z(), [t, n] = v.useState("laptop"), [r, i] = v.useState("linux"), [a, o] = v.useState(null), [s, c] = v.useState(""), [l, u] = v.useState(!1), d = a ? (e || []).find((e) => e.name === a.name && (e.last_seen || e.last_push)) : void 0, f = async () => {
-		u(!0), c("");
+	let [e, t] = v.useState("laptop"), [n, r] = v.useState("linux"), [i, a] = v.useState(null), [o, s] = v.useState(""), [c, l] = v.useState(!1), [u, d] = v.useState(!1), f = _z(i !== null && !u), p = i ? (f || []).find((e) => e.name === i.name && (e.last_seen || "") >= i.at) : void 0;
+	v.useEffect(() => {
+		p && d(!0);
+	}, [p]);
+	let m = (f || []).some((t) => t.name === e.trim().toLowerCase()), h = async () => {
+		l(!0), s("");
 		try {
-			let e = await ce(t.trim().toLowerCase());
-			J("machine.pair", {}), o({
-				name: t.trim().toLowerCase(),
-				code: e.code,
-				until: Date.now() + e.seconds * 1e3
+			let t = await ce(e.trim().toLowerCase());
+			J("machine.pair", {}), d(!1), a({
+				name: e.trim().toLowerCase(),
+				code: t.code,
+				at: t.made,
+				replaces: t.replaces
 			});
 		} catch (e) {
-			c(e instanceof Error ? e.message : "No join line was made.");
+			s(e instanceof Error ? e.message : "No join line was made.");
 		} finally {
-			u(!1);
+			l(!1);
 		}
-	}, p = a ? Y.joinLine(window.location.origin, a.code, r) : null;
+	}, g = i ? Y.joinLine(window.location.origin, i.code, n) : null;
 	return C.jsxs("div", {
 		"data-part": "join-machine",
 		className: "space-y-3",
@@ -25682,14 +25693,14 @@ function Cz() {
 			C.jsxs("form", {
 				className: "flex flex-wrap items-end gap-2",
 				onSubmit: (e) => {
-					e.preventDefault(), f();
+					e.preventDefault(), h();
 				},
 				children: [C.jsxs("label", {
 					className: "grid gap-1 text-xs text-muted-foreground",
 					children: ["Machine name", C.jsx(u3, {
 						name: "machine-name",
-						value: t,
-						onChange: (e) => n(e.target.value),
+						value: e,
+						onChange: (e) => t(e.target.value),
 						autoComplete: "off",
 						spellCheck: !1,
 						className: "w-48",
@@ -25698,17 +25709,26 @@ function Cz() {
 					})]
 				}), C.jsx(ld, {
 					type: "submit",
-					disabled: l || !t.trim(),
+					disabled: c || !e.trim(),
 					"data-action": "make-join-line",
-					children: a ? "Make a new join line" : "Make a join line"
+					children: i ? "Make a new join line" : "Make a join line"
 				})]
 			}),
-			s && C.jsx("p", {
+			m && !i && C.jsxs("p", {
+				className: "text-xs text-muted-foreground",
+				"data-join": "known",
+				children: [
+					"A machine named ",
+					C.jsx("b", { children: e.trim().toLowerCase() }),
+					" is already joined: a join line for it gives it a new key, and its old key stops working once the line is used."
+				]
+			}),
+			o && C.jsx("p", {
 				role: "alert",
 				className: "text-sm text-[var(--wb-s-red,var(--destructive))]",
-				children: s
+				children: o
 			}),
-			a && p && !d && C.jsxs(C.Fragment, { children: [
+			i && g && !p && C.jsxs(C.Fragment, { children: [
 				C.jsx("div", {
 					role: "tablist",
 					"aria-label": "The other machine's system",
@@ -25716,15 +25736,15 @@ function Cz() {
 					children: Sz.map(({ key: e, label: t }) => C.jsx("button", {
 						type: "button",
 						role: "tab",
-						"aria-selected": r === e,
-						onClick: () => i(e),
-						className: G("rounded-md px-3 py-1 text-xs", r === e ? "bg-background font-semibold shadow-sm" : "text-muted-foreground"),
+						"aria-selected": n === e,
+						onClick: () => r(e),
+						className: G("rounded-md px-3 py-1 text-xs", n === e ? "bg-background font-semibold shadow-sm" : "text-muted-foreground"),
 						children: t
 					}, e))
 				}),
 				C.jsx(r1, {
-					text: p,
-					label: `Join ${a.name} to this hub`,
+					text: g,
+					label: `Join ${i.name} to this hub`,
 					name: "start-join-line"
 				}),
 				C.jsxs("p", {
@@ -25732,12 +25752,12 @@ function Cz() {
 					"data-join": "waiting",
 					children: [
 						"Works once, for 10 minutes. Waiting for ",
-						C.jsx("b", { children: a.name }),
+						C.jsx("b", { children: i.name }),
 						" to join… On Windows, paste the Linux line in WSL."
 					]
 				})
 			] }),
-			d && C.jsxs("p", {
+			p && C.jsxs("p", {
 				"data-join": "joined",
 				className: "text-sm",
 				children: [
@@ -25747,7 +25767,7 @@ function Cz() {
 						icon: bt
 					}),
 					" ",
-					C.jsx("b", { children: d.name }),
+					C.jsx("b", { children: p.name }),
 					" joined this hub. To send which skills run there, run ",
 					C.jsx("code", { children: "skill-hall hub push --every 300" }),
 					" on it."

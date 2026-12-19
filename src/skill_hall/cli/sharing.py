@@ -107,7 +107,14 @@ def cmd_hub(args: argparse.Namespace) -> int:
                 key = getpass.getpass("This machine's hub key: ")
             else:
                 key = sys.stdin.readline().strip()
-            machine = join(config_file, args.url, key, verify=not args.no_check)
+            try:
+                machine = join(config_file, args.url, key, verify=not args.no_check)
+            except (HubError, OSError):
+                if args.pair:  # the code is spent and any key the name had is replaced: keep this one visible
+                    print("skill-hall hub join: the hub gave this machine a key, but joining did not finish. Its key "
+                          f"(keep it private; pipe it to `skill-hall hub join {args.url}` to try again):\n  {key}",
+                          file=sys.stderr)
+                raise
         except (EOFError, KeyboardInterrupt):
             print("\nskill-hall hub: stopped; nothing was changed", file=sys.stderr)
             return 2

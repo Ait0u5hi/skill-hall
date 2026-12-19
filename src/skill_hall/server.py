@@ -285,7 +285,8 @@ class UiServer(ThreadingHTTPServer):
         self.jobs = None  # a jobs.Jobs once the command sets one up; without it the write actions answer 503
         self.hub = None  # a hub.Hub when other machines may send events here (any address but 127.0.0.1)
         self.pairings = Pairings(time.monotonic if clock is time.time else clock)
-        self.pair_asks = PasskeyAsks(per_minute=10)  # pairing codes tried, from anyone
+        self.pair_asks = PasskeyAsks(per_minute=60)  # pairing codes tried, from anyone
+        self.pair_asks_by: dict[str, PasskeyAsks] = {}  # and from each address: 10 a minute
         if ":" in host:
             self.address_family = socket.AF_INET6
         super().__init__((host, port), Handler)
@@ -333,6 +334,11 @@ class UiServer(ThreadingHTTPServer):
             return None
         base = self.public_url.rstrip("/") + "/" if self.public_url else self.url
         return f"{base}#setup={self.setup_code}"
+
+    def pair_asks_from(self, address: str) -> PasskeyAsks:
+        if len(self.pair_asks_by) > 4096:
+            self.pair_asks_by.clear()  # a bound on memory; the shared limit still holds
+        return self.pair_asks_by.setdefault(address, PasskeyAsks(per_minute=10))
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         self.started = self.window_clock()  # a slow catalog build before this does not eat the window
@@ -803,10 +809,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.hub is None:
             raise Refused(404, "this skill-hall ui is not a hub: start it with --host 0.0.0.0")
         try:
-            code, seconds = self.server.pairings.make(str(given.get("name") or "").strip())
+            name = str(given.get("name") or "").strip()
+            code, seconds, made = self.server.pairings.make(name)
         except HubError as no:
             raise Refused(400, str(no)) from None
-        self._json(200, {"code": code, "seconds": seconds})
+        known = any(m["name"] == name for m in self.server.hub.keys.listing())
+        self._json(200, {"code": code, "seconds": seconds, "made": made, "replaces": known})
 
     def _pair(self, body: bool) -> None:
         """`hub join --pair CODE` on another machine: a code made on this page, once, for a new key for its machine
@@ -822,7 +830,8 @@ class Handler(BaseHTTPRequestHandler):
             self._admit()
             raise Refused(403, "a pairing code comes from skill-hall on another machine, not from a browser")
         given = self._admit()
-        if not self.server.pair_asks.reserve(self.server.accounts.clock()):
+        now = self.server.accounts.clock()
+        if not self.server.pair_asks.reserve(now) or not self.server.pair_asks_from(self.client_address[0]).reserve(now):
             raise Refused(429, "too many pairing codes tried just now: wait a minute")
         machine = self.server.pairings.take(str(given.get("code") or ""))
         if machine is None:

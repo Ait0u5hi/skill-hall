@@ -204,41 +204,39 @@ class Pairings:
     """One-time codes that let a machine fetch its own hub key: the hub's page makes one for a machine's name (an
     admin), the machine sends it once with `hub join URL --pair CODE`, and gets a new key for that name. Kept in
     memory only, so a restart ends them all; each works once and for PAIR_SECONDS. A code is 8 characters from 30
-    (about 39 bits); after FAILURES_ALLOWED wrong codes every open code is dropped, so guessing one is hopeless."""
-    FAILURES_ALLOWED = 20
+    (30**8, about 6.6e11): at the server's limit of tries a minute, guessing one in its 10 minutes is hopeless."""
 
     def __init__(self, clock: Callable[[], float]) -> None:
         self.clock = clock
         self.lock = threading.Lock()
-        self.open: dict[str, tuple[str, float]] = {}  # code -> (machine name, when it ends)
-        self.failures = 0
+        self.open: dict[str, tuple[str, float, str]] = {}  # code -> (machine name, when it ends, when made)
 
-    def make(self, name: str) -> tuple[str, int]:
-        """A new code for the machine (any earlier code for that name stops working), and its seconds."""
+    def make(self, name: str) -> tuple[str, int, str]:
+        """A new code for the machine (any earlier code for that name stops working), its seconds, and when it was
+        made (as last_seen is written), so the page counts only a check-in after it."""
         if not MACHINE.match(name or ""):
             raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
                            "with a letter or digit")
         code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(8))
+        made = _now()
         with self.lock:
             now = self.clock()
             self.open = {c: v for c, v in self.open.items() if v[1] > now and v[0] != name}
-            self.open[code] = (name, now + PAIR_SECONDS)
-            self.failures = 0
-        return f"{code[:4]}-{code[4:]}", PAIR_SECONDS
+            self.open[code] = (name, now + PAIR_SECONDS, made)
+        return f"{code[:4]}-{code[4:]}", PAIR_SECONDS, made
 
     def take(self, code: str) -> str | None:
         """The machine name a code was made for, once; None for a wrong, used or expired code."""
         given = pair_code_form(code)
+        if not re.fullmatch(f"[{PAIR_ALPHABET}]{{8}}", given):
+            return None
         with self.lock:
             now = self.clock()
             found = None
-            for c, (name, ends) in self.open.items():
-                if hmac.compare_digest(c, given) and ends > now:
+            for c, (name, ends, _) in self.open.items():
+                if hmac.compare_digest(c.encode(), given.encode()) and ends > now:
                     found = (c, name)
             if found is None:
-                self.failures += 1
-                if self.failures >= self.FAILURES_ALLOWED:
-                    self.open.clear()
                 return None
             del self.open[found[0]]
             return found[1]
@@ -246,7 +244,8 @@ class Pairings:
     def waiting(self) -> list[dict]:
         with self.lock:
             now = self.clock()
-            return [{"name": name, "seconds_left": int(ends - now)} for name, ends in self.open.values() if ends > now]
+            return [{"name": name, "seconds_left": int(ends - now), "made": made}
+                    for name, ends, made in self.open.values() if ends > now]
 
 
 def keys_file(config_file: Path) -> Path:

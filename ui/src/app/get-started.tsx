@@ -35,7 +35,8 @@ export function useFlag(key: string): [boolean, (on: boolean) => void] {
 }
 
 // The hub's machines, read live on a page behind the page password (a hub); null anywhere else or when unreadable.
-export function useMachines(): Machine[] | null | undefined {
+// poll reads them again every few seconds while true (a join line is waiting), so a machine that joins shows here.
+export function useMachines(poll = false): Machine[] | null | undefined {
   const { bundle } = useApp();
   const hub = bundle.signin === true;
   const [machines, setMachines] = useState<Machine[] | null | undefined>(hub ? undefined : null);
@@ -44,16 +45,20 @@ export function useMachines(): Machine[] | null | undefined {
     let live = true;
     const read = () => listMachines().then((m) => live && setMachines(m), () => live && setMachines(null));
     void read();
-    // While no machine has joined, read again every few seconds: a join line pasted elsewhere ticks the step here.
+    if (!poll) return () => { live = false; };
     const every = window.setInterval(() => { if (document.visibilityState === "visible") void read(); }, 4000);
     return () => { live = false; window.clearInterval(every); };
-  }, [hub]);
+  }, [hub, poll]);
   return machines;
 }
 
 export function useSteps() {
   const { catalog, bundle } = useApp();
-  const machines = useMachines();
+  // Until a machine has joined, read the hub's machines every few seconds, so the step ticks when one does.
+  const [waiting, setWaiting] = useState(true);
+  const machines = useMachines(waiting);
+  const anyJoined = (machines || []).some((m) => m.last_seen || m.last_push);
+  useEffect(() => { if (anyJoined) setWaiting(false); }, [anyJoined]);
   const steps = M.startSteps(catalog, bundle.settings, machines, bundle.measures);
   return { steps, machines, finished: M.startFinished(steps) as boolean, next: M.startNext(steps) };
 }
@@ -102,19 +107,24 @@ const SYSTEMS = [{ key: "linux", label: "Linux" }, { key: "macos", label: "macOS
 
 /** On a hub: name a machine, make a one-time join line for it, and see it join. An admin's action (a pairing code). */
 export function JoinMachine() {
-  const machines = useMachines();
   const [name, setName] = useState("laptop");
   const [system, setSystem] = useState("linux");
-  const [made, setMade] = useState<{ name: string; code: string; until: number } | null>(null);
+  const [made, setMade] = useState<{ name: string; code: string; at: string; replaces: boolean } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const joined = made ? (machines || []).find((m) => m.name === made.name && (m.last_seen || m.last_push)) : undefined;
+  const [seen, setSeen] = useState(false);
+  const machines = useMachines(made !== null && !seen);
+  // Joined: a check-in by that name after this code was made (both times written by the hub, so they compare).
+  const joined = made ? (machines || []).find((m) => m.name === made.name && (m.last_seen || "") >= made.at) : undefined;
+  useEffect(() => { if (joined) setSeen(true); }, [joined]);
+  const known = (machines || []).some((m) => m.name === name.trim().toLowerCase());
   const make = async () => {
     setBusy(true); setError("");
     try {
       const r = await pairMachine(name.trim().toLowerCase());
       logAction("machine.pair", {});
-      setMade({ name: name.trim().toLowerCase(), code: r.code, until: Date.now() + r.seconds * 1000 });
+      setSeen(false);
+      setMade({ name: name.trim().toLowerCase(), code: r.code, at: r.made, replaces: r.replaces });
     } catch (e) {
       setError(e instanceof Error ? e.message : "No join line was made.");
     } finally {
@@ -134,6 +144,7 @@ export function JoinMachine() {
         <Button type="submit" disabled={busy || !name.trim()} data-action="make-join-line">
           {made ? "Make a new join line" : "Make a join line"}</Button>
       </form>
+      {known && !made && <p className="text-xs text-muted-foreground" data-join="known">A machine named <b>{name.trim().toLowerCase()}</b> is already joined: a join line for it gives it a new key, and its old key stops working once the line is used.</p>}
       {error && <p role="alert" className="text-sm text-[var(--wb-s-red,var(--destructive))]">{error}</p>}
       {made && line && !joined && (
         <>

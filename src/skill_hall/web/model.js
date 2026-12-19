@@ -1487,9 +1487,9 @@ export function startNext(steps) {
 // WSL takes the Linux line). Null when the origin or the code is not one this page made.
 const INSTALL = "git+https://github.com/Ait0u5hi/skill-hall";
 export function joinLine(origin, code, system) {
-  if (typeof origin !== "string" || !/^https?:\/\/[^\s"'`$\\]+$/.test(origin)) return null;
+  if (typeof origin !== "string" || !/^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(origin)) return null;
   if (typeof code !== "string" || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code)) return null;
-  const pipx = system === "macos" ? "brew install pipx" : "sudo apt install -y pipx";
+  const pipx = system === "macos" ? "brew install pipx" : "sudo apt install -y pipx git";
   return `export PATH="$HOME/.local/bin:$PATH"; command -v skill-hall >/dev/null || { command -v pipx >/dev/null || ${pipx}; `
     + `pipx install ${INSTALL}; }; skill-hall hub join ${origin} --pair ${code}`;
 }

@@ -317,8 +317,9 @@ machine has none, then runs `skill-hall hub join <this page's address> --pair <c
 8 letters and digits, works once and for 10 minutes, is kept only in the hub's memory and is bound
 to the name; the hub hands that machine a new key of its own in return (a key the name had before
 stops working). The machine checks in as it joins, and the step ticks on the page within a few
-seconds. A new code for the same name ends the old one; 20 wrong codes in a row end every open
-code, and the hub answers at most 10 tries a minute. On Windows, paste the Linux line in WSL.
+seconds. A new code for the same name ends the old one, and the page says when the name already has a key
+(the line replaces it). The hub answers at most 10 tries a minute from one address and 60 from all.
+A key made this way may send usage events only. On Windows, paste the Linux line in WSL.
 
 Or, on the hub, give each machine its own key. The key is printed once, and the hub keeps only its
 SHA-256 hash, in `hub-keys.json` beside the configuration file (mode 0600):

@@ -19,7 +19,7 @@ from skill_hall import hub as hubmod
 from skill_hall.hub import Hub, HubError, Keys, Pairings, claim, clean_event, join, joined, push, send
 from skill_hall.usage import COST_SCHEMA, END_SCHEMA, SCHEMA, append_event, cost_dir, read_events, usage_dir
 from skill_hall import server as srv
-from test_ui_network import _Served, request, session_of
+from test_ui_network import PASSWORD, _Served, chosen, request, session_of
 
 USE = {"schema": SCHEMA, "ts": "2026-12-14T10:00:00Z", "skill": "alpha", "skill_sha256": "a" * 64,
        "invoked_by": "model", "tool": "claude-code", "session": "0123456789abcdef"}
@@ -259,27 +259,28 @@ class PairingsTest(unittest.TestCase):
         self.pairings = Pairings(lambda: self.now)
 
     def test_a_code_works_once_for_its_name_and_reads_as_typed(self):
-        code, seconds = self.pairings.make("laptop")
+        code, seconds, made = self.pairings.make("laptop")
+        self.assertRegex(made, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertRegex(code, r"^[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$")
         self.assertEqual(seconds, 600)
-        self.assertEqual(self.pairings.waiting(), [{"name": "laptop", "seconds_left": 600}])
+        self.assertEqual(self.pairings.waiting(), [{"name": "laptop", "seconds_left": 600, "made": made}])
         self.assertEqual(self.pairings.take(" " + code.lower().replace("-", " ") + " "), "laptop")
         self.assertIsNone(self.pairings.take(code), "used")
         self.assertEqual(self.pairings.waiting(), [])
 
     def test_a_code_ends_after_ten_minutes_and_a_new_one_replaces_the_old(self):
-        old, _ = self.pairings.make("laptop")
-        new, _ = self.pairings.make("laptop")
+        old, _, _ = self.pairings.make("laptop")
+        new, _, _ = self.pairings.make("laptop")
         self.assertIsNone(self.pairings.take(old), "a new code for the name ends the old one")
         self.now += 601
         self.assertIsNone(self.pairings.take(new), "expired")
 
-    def test_wrong_codes_drop_every_open_code(self):
-        code, _ = self.pairings.make("laptop")
-        for _ in range(Pairings.FAILURES_ALLOWED - 1):
-            self.assertIsNone(self.pairings.take("2222-2222"))
-        self.assertIsNone(self.pairings.take("3333-3333"))
-        self.assertIsNone(self.pairings.take(code), "dropped after too many wrong codes")
+    def test_a_malformed_code_is_simply_wrong(self):
+        code, _, _ = self.pairings.make("laptop")
+        for given in ("é" * 8, "2222", "22222222x", "", "0O1IL0O1"):
+            with self.subTest(given=given):
+                self.assertIsNone(self.pairings.take(given))
+        self.assertEqual(self.pairings.take(code), "laptop", "wrong codes do not end a right one")
 
     def test_a_bad_name_is_refused(self):
         for name in ("", "Laptop", "-x", "a b", "x" * 64):
@@ -307,6 +308,8 @@ class PairServed(Served):
         status, _, body = self.make_code(server, session, "desk")
         self.assertEqual(status, 200, body)
         code = json.loads(body)["code"]
+        self.assertFalse(json.loads(body)["replaces"])
+        self.assertTrue(json.loads(self.make_code(server, session, "laptop")[2])["replaces"], "laptop has a key")
         listed = json.loads(request(server.port, "GET", "/api/machines", cookie=session)[2])
         self.assertEqual(listed["waiting"][0]["name"], "desk")
         url = f"http://127.0.0.1:{server.port}/"
@@ -327,18 +330,37 @@ class PairServed(Served):
         self.assertEqual(self.make_code(server, session, headers={"Origin": "http://elsewhere.example"})[0], 403)
         self.assertEqual(self.make_code(server, session, name="Bad Name")[0], 400)
         self.assertIn("/api/machines/pair", srv.ADMIN_PATHS)
+        invite = request(server.port, "POST", "/api/accounts/invite", cookie=session, body=b'{"role": "editor"}',
+                         headers={"Content-Type": "application/json", "Origin": "http://skills.example"})
+        self.assertEqual(invite[0], 200, invite[2])
+        link_code = json.loads(invite[2])["link"].rsplit("=", 1)[1]
+        ed = chosen(link_code, PASSWORD)
+        ed["name"] = "ed"
+        accepted = request(server.port, "POST", "/api/accept", body=json.dumps(ed).encode(),
+            headers={"Content-Type": "application/json", "Origin": "http://skills.example"})
+        self.assertEqual(accepted[0], 200, accepted[2])
+        editor = session_of(accepted[1])
+        self.assertEqual(self.make_code(server, editor)[0], 403, "an editor makes no code")
+        self.assertEqual(json.loads(request(server.port, "GET", "/api/machines", cookie=editor)[2])["waiting"], [],
+                         "nor sees which are waiting")
 
     def test_the_pair_route_refuses_a_browser_a_get_and_too_many_tries(self):
         server = self.hub_server()
+        code, _, _ = server.pairings.make("desk")
         h = {"Content-Type": "application/json"}
-        body = json.dumps({"code": "2222-2222"}).encode()
-        self.assertEqual(request(server.port, "POST", "/api/pair", body=body,
-                                 headers={**h, "Origin": "http://skills.example"})[0], 403)
-        self.assertEqual(request(server.port, "POST", "/api/pair", body=body, headers={**h, "Cookie": "x=1"})[0], 403)
+        body = json.dumps({"code": code}).encode()
+        for extra in ({"Origin": f"http://127.0.0.1:{server.port}"}, {"Cookie": "x=1"}):
+            with self.subTest(extra=extra):
+                status, _, said = request(server.port, "POST", "/api/pair", body=body, headers={**h, **extra},
+                                          host=f"127.0.0.1:{server.port}")
+                self.assertEqual(status, 403)
+                self.assertIn(b"not from a browser", said)
+        self.assertEqual(server.pairings.waiting()[0]["name"], "desk", "a refused browser did not spend the code")
         self.assertEqual(request(server.port, "GET", "/api/pair")[0], 405)
-        server.pair_asks.per_minute = 3
-        statuses = [request(server.port, "POST", "/api/pair", body=body, headers=h)[0] for _ in range(4)]
-        self.assertEqual(statuses[-1], 429, statuses)
+        wrong = json.dumps({"code": "2222-2222"}).encode()
+        statuses = [request(server.port, "POST", "/api/pair", body=wrong, headers=h)[0] for _ in range(11)]
+        self.assertEqual(statuses[:10], [403] * 10)
+        self.assertEqual(statuses[-1], 429, "ten tries a minute from one address")
 
     def test_a_server_that_is_not_a_hub_makes_no_code(self):
         server = self.serve(protected=True)
