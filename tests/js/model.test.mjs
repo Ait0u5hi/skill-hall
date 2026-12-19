@@ -980,3 +980,27 @@ test("a trigger test reads its rates, ranges and counts, and nothing when absent
   assert.equal(t.falseRate, 0);
   assert.equal(m.triggerTest({ triggers: { trigger_rate: 0.5, interval: "bad" } }).interval, null);
 });
+
+test("an invite or reset link in the address is read, anything else is not", () => {
+  const code = "0123456789abcdef0123456789abcdef";
+  assert.deepEqual(m.accountLink(`#invite=${code}`), { kind: "invite", code });
+  assert.deepEqual(m.accountLink(`#reset=${code}`), { kind: "reset", code });
+  assert.equal(m.accountLink(`#setup=${code}`), null, "setup is the sign-in page's alone");
+  assert.equal(m.accountLink(`#invite=${code}x`), null);
+  assert.equal(m.accountLink("#/settings/accounts"), null);
+  assert.equal(m.accountLink(undefined), null);
+});
+
+test("a link the server answers is made whole on this page's origin and folder", () => {
+  const code = "0123456789abcdef0123456789abcdef";
+  assert.equal(m.linkAddress({ origin: "https://hall.example", pathname: "/" }, `/#invite=${code}`), `https://hall.example/#invite=${code}`);
+  assert.equal(m.linkAddress({ origin: "http://hall.example:8765", pathname: "/index.html" }, `/#reset=${code}`), `http://hall.example:8765/#reset=${code}`);
+  assert.equal(m.linkAddress({ origin: "https://x.example", pathname: "/hall/" }, `/#invite=${code}`), `https://x.example/hall/#invite=${code}`);
+});
+
+test("settings has an accounts section after page access, and three roles least first", () => {
+  const keys = m.SETTINGS_SECTIONS.map(([k]) => k);
+  assert.equal(keys.indexOf("accounts"), keys.indexOf("access") + 1);
+  assert.deepEqual(m.ROLES.map(([k]) => k), ["reader", "editor", "admin"]);
+  assert.deepEqual(m.parseRoute("#/settings/accounts"), { view: "settings", section: "accounts" });
+});

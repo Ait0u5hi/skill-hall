@@ -1,7 +1,7 @@
 // Settings: what the configuration file says, a section at a time (sections on the left, rows on the right). Every
 // change to the file is shown as the lines or the `skill-hall config` command to make it, with Copy. The page writes
-// the file in one place: Add a source (app/add-source.tsx), after a check of the folder. The other change made from
-// here is revoking a hub machine's key, after a confirm.
+// the file in one place: Add a source (app/add-source.tsx), after a check of the folder. The other changes made from
+// here are an admin's: revoking a hub machine's key, and the accounts (views/accounts.tsx), each after a confirm.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { FileCog } from "lucide-react";
@@ -10,6 +10,7 @@ import { logAction } from "@/components/workbench/log";
 import { cn } from "@/lib/utils";
 import { listMachines, type Machine, revokeMachine } from "../api";
 import { AddSource } from "../app/add-source";
+import { AccountsSection } from "./accounts";
 import { Page } from "../app/page";
 import { type Any, Card, Chip, CopyBlock, Facts, hashHref, M, Note, useApp } from "../app/core";
 import { GetStarted, OriginWelcome, useFlag, WELCOMED } from "../app/get-started";
@@ -181,19 +182,19 @@ function Access({ s }: { s: Any }) {
   const pw = ui.password_set === true ? "on" : ui.password_set === false ? "off" : "-";
   return (
     <>
-      <Note>Where skill-hall ui listens. Any address but 127.0.0.1 asks for the page password.</Note>
+      <Note>Where skill-hall ui listens. On any address but 127.0.0.1, everyone but this machine's own browser signs in with an account.</Note>
       <div data-access="facts"><Facts rows={[
         ["Address in the file", ui.host ? <code className="sh-code">{String(ui.host)}</code> : "not set (127.0.0.1)"],
         ["Port in the file", ui.port ? String(ui.port) : "not set (8765)"],
         ["Served now at", ui.served_host ? <code className="sh-code">{`${ui.served_host}:${ui.served_port}`}</code> : "-"],
-        ["Page password", <span data-password={pw}>{pw === "on" ? "on (kept as a hash beside the file)" : pw}</span>],
+        ["Accounts", <span data-password={pw}>{pw === "on" ? <>on (<a className="text-primary hover:underline" href={hashHref({ view: "settings", section: "accounts" })}>Accounts</a>)</> : pw === "off" ? "none yet" : pw}</span>],
       ]} /></div>
       <Block title="In the file" text={M.uiYaml(ui)} />
       <div className="space-y-3 border-t pt-4">
         <h3 className="sh-mono-label">Commands</h3>
         {([["Listen on every address", M.configCommand("ui.host", "0.0.0.0")], ["Back to this machine only", M.configCommand("ui.host", null)],
           ["Another port", M.configCommand("ui.port", ui.port || 8765)],
-          [pw === "on" ? "Change or remove the page password" : "Choose a page password", pw === "on" ? "skill-hall ui password set\nskill-hall ui password clear" : "skill-hall ui password set"]] as Array<[string, string]>)
+          [pw === "on" ? "Set an account's password" : "Make the first admin", pw === "on" ? "skill-hall ui password set NAME" : "skill-hall ui password set"]] as Array<[string, string]>)
           .map(([what, cmd]) => <div key={what} className="space-y-1"><p className="text-xs text-muted-foreground">{what}</p><CopyBlock text={cmd} label={what} name="config-command" /></div>)}
       </div>
       {ctx.bundle.signin === true && <Machines />}
@@ -247,7 +248,7 @@ export function SettingsView() {
   const label = (M.SETTINGS_SECTIONS.find(([k]: [string]) => k === current) || M.SETTINGS_SECTIONS[0])[1];
   const body: Record<string, () => ReactNode> = {
     sources: () => <Sources s={s} />, ignore: () => <Ignore s={s} />, forks: () => <Forks s={s} />, agents: () => <Agents s={s} />,
-    access: () => <Access s={s} />, other: () => <Other s={s} />, start: () => <Start />,
+    access: () => <Access s={s} />, accounts: () => <AccountsSection />, other: () => <Other s={s} />, start: () => <Start />,
   };
   return (
     <Page tabTitle={`Settings: ${label}`} title="Settings" crumbs={["skill-hall", "settings", label.toLowerCase()]}

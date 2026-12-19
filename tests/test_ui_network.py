@@ -390,6 +390,7 @@ class Roles(_Served):
         listed = {a["name"]: a for a in json.loads(body)["accounts"]}
         self.assertEqual({n: a["role"] for n, a in listed.items()}, {"admin": "admin", "rita": "reader"})
         self.assertNotIn(b"argon2", body)
+        self.assertEqual(json.loads(body)["you"], listed["admin"]["id"], "the page marks the admin's own row")
         rita = listed["rita"]["id"]
         self.assertEqual(self.write(server, "/api/accounts/role", admin, {"account": rita, "role": "editor"}), 200)
         status, _, body = request(server.port, "POST", "/api/accounts/reset", cookie=admin,

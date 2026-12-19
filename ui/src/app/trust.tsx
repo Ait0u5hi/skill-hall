@@ -1,4 +1,4 @@
-// The "Local, read-only" shield in the sidebar's footer: where the page runs, whether it asks for a password, how to
+// The "Local, read-only" shield in the sidebar's footer: where the page runs, whether it asks for a sign-in, how to
 // rescan, and Sign out when this browser is signed in.
 
 import { useEffect, useState } from "react";
@@ -20,8 +20,8 @@ function usePassword(bundle: { signin?: boolean }) {
     signinState().then((s) => {
       if (!live) return;
       const line = s.password_set
-        ? (s.signed_in ? "on; this browser is signed in" : "on; not needed from this machine's own browser")
-        : "off: only this machine's own browser can open the page";
+        ? (s.signed_in ? `on; signed in as ${s.name} (${s.role})` : "on; not needed from this machine's own browser")
+        : "no account yet: only this machine's own browser can open the page";
       setSaid({ line, signedIn: s.signed_in === true });
     }, () => live && setSaid({ line: "unknown", signedIn: false }));
     return () => {
@@ -50,13 +50,13 @@ export function TrustPop() {
           this machine's server for the few changes it offers, each named on its button.</p>
         {exposed && (
           <p data-exposed="http" className="rounded-lg bg-caution-bg p-3 text-sm text-caution">This page is served over plain
-            HTTP on a network address: the page and its password cross the network unencrypted. Put HTTPS in front of it,
+            HTTP on a network address: the page and every password cross the network unencrypted. Put HTTPS in front of it,
             or serve it on 127.0.0.1 only.</p>
         )}
         <Facts rows={[
           ["Scanned", `${M.relativeTime(catalog.generated_at) || "-"} (${M.formatTime(catalog.generated_at)})`],
           ["Address", <code className="sh-code">{window.location.host || "a file on this machine"}</code>],
-          ["Page password", <span data-password="line">{password.line}</span>],
+          ["Sign-in", <span data-password="line">{password.line}</span>],
         ]} />
         <p className="text-xs text-muted-foreground">Rescan: restart skill-hall ui.</p>
         <CopyBlock text="skill-hall ui" label="The command that rescans" name="rescan" />

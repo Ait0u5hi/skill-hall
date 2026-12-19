@@ -258,8 +258,8 @@ def walkthrough(r: Report, browser, base: str, catalog: dict, label: str, names:
                 f"{label}: the shield's popover says where the page runs and how to rescan", said[:200])
         p.wait_for_function("() => !document.querySelector('[data-password=\"line\"]').textContent.includes('checking')")
         line = p.locator('[data-password="line"]').text_content() or ""
-        r.check(line.startswith("off") if label == "ui" else line.startswith("none"),
-                f"{label}: the popover says whether a page password is on", line)
+        r.check(line.startswith("no account yet") if label == "ui" else line.startswith("none"),
+                f"{label}: the popover says whether anyone signs in", line)
         r.check(pop.locator('[data-copy="button"]').count() == 1, f"{label}: the rescan command has a Copy button")
         p.keyboard.press("Escape")
         p.wait_for_timeout(300)
@@ -646,6 +646,61 @@ def add_skill(r: Report, w, p, base: str, label: str) -> None:
     dialog.wait_for(state="hidden")
 
 
+def accounts(r: Report, browser, p, url: str) -> None:
+    """Settings > Accounts, as the signed-in admin: invite an editor, whose link makes an account in another browser,
+    change that role, and delete it; a signed-in browser that opens an invite link is told why it was not used."""
+    p.goto("about:blank")
+    p.goto(url + "#/settings/accounts", wait_until="load")
+    p.wait_for_selector('[data-accounts="1"]', timeout=20000)
+    r.check(p.locator('[data-me="admin"] [data-my-role="admin"]').count() == 1, "accounts: the page says who is signed in, as what")
+    r.check(p.locator('[data-account="admin"]').count() == 1 and p.locator('[data-delete="admin"]').count() == 0,
+            "accounts: the admin's own row has no Delete")
+    p.select_option("#invite-role", "editor")
+    p.click('[data-invite="make"]')
+    p.wait_for_selector('[data-link="invite"] pre', timeout=10000)
+    link = (p.locator('[data-link="invite"] pre').text_content() or "").strip()
+    r.check(re.fullmatch(re.escape(url) + r"#invite=[0-9a-f]{32}", link) is not None, "accounts: the invite link is whole, on this page's address", link)
+    other = Watched(browser, DESKTOP)
+    try:
+        q = other.page
+        q.goto(link, wait_until="load")
+        q.wait_for_selector("#setup-part:not([hidden])", timeout=10000)
+        q.fill("#new-name", "eve")
+        q.fill("#chosen", SIGN_IN_WORD + " eve")
+        q.fill("#again", SIGN_IN_WORD + " eve")
+        q.click("#setup-button")
+        q.wait_for_selector("#codes-part:not([hidden])", timeout=10000)
+        r.check(q.locator("#codes li").count() == 10, "accounts: the invited person gets ten backup codes")
+        with q.expect_navigation(wait_until="load", timeout=20000):
+            q.click("#codes-done")
+        q.goto(url + "#/settings/accounts", wait_until="load")
+        q.wait_for_selector('[data-my-role]', timeout=20000)
+        r.check(q.locator('[data-me="eve"] [data-my-role="editor"]').count() == 1 and q.locator('[data-invite="make"]').count() == 0,
+                "accounts: an editor sees who they are and no account controls")
+        r.check(other.errors == [] and other.violations() == [], "accounts: the invited browser has no error", str(other.errors + other.violations()))
+    finally:
+        other.close()
+    p.goto("about:blank")
+    p.goto(url + "#/settings/accounts", wait_until="load")
+    p.wait_for_selector('[data-account="eve"][data-role="editor"]', timeout=20000)
+    p.select_option('[data-account="eve"] select', "reader")
+    p.get_by_role("button", name="Change the role").click()
+    p.wait_for_selector('[data-account="eve"][data-role="reader"]', timeout=10000)
+    r.check("eve is now a reader." in (p.locator("[data-accounts-said]").text_content() or ""), "accounts: a role change is confirmed, then said")
+    p.click('[data-delete="eve"]')
+    p.get_by_role("button", name="Delete").click()
+    p.wait_for_selector('[data-accounts="1"]', timeout=10000)
+    r.check(p.locator('[data-account="eve"]').count() == 0, "accounts: a deleted account leaves the list")
+    p.select_option("#invite-role", "reader")
+    p.click('[data-invite="make"]')
+    p.wait_for_selector('[data-link="invite"] pre', timeout=10000)
+    link = (p.locator('[data-link="invite"] pre').text_content() or "").strip()
+    p.goto("about:blank")
+    p.goto(link, wait_until="load")
+    p.wait_for_selector("[data-pending-link=invite]", timeout=20000)
+    r.check(p.locator('[data-pending="signout"]').count() == 1, "accounts: a signed-in browser is told the invite link was not used")
+
+
 def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> None:
     """The sign-in page of `ui --host`: a wrong page password reads as a sentence, the right one brings the page, and
     its Settings say the page password is on. 127.0.0.2 is a loopback address other than 127.0.0.1, so a browser there
@@ -687,8 +742,10 @@ def sign_in(r: Report, browser, skill_hall: str, home: Path, cache: Path) -> Non
         p.goto("about:blank")
         p.goto(url + "#/settings/access", wait_until="load")
         p.wait_for_selector("main [data-password]", timeout=20000)
-        r.check(p.locator('main [data-password="on"]').count() == 1, "sign-in: settings say the page password is on")
+        r.check(p.locator('main [data-password="on"]').count() == 1, "sign-in: settings say accounts are on")
         r.check(w.violations() == [], "sign-in: no policy violation", str(w.violations()))
+        accounts(r, browser, p, url)
+        r.check(w.violations() == [], "accounts: no policy violation", str(w.violations()))
     finally:
         if w is not None:
             w.close()
@@ -1340,7 +1397,7 @@ def result_page(r: Report, browser, base: str, label: str, record_id: str) -> No
 ROUTES = ["#/", "#/skills", "#/skill/alpha", "#/skill/alpha/copies", "#/skill/alpha/text", "#/skill/alpha/evals",
           "#/skill/alpha/files", "#/skill/gamma", "#/tools", "#/sources", "#/evals", "#/evals/new", "#/scorecard",
           "#/trends", "#/improve", "#/snags", "#/snags?agent=codex", "#/settings", "#/settings/agents",
-          "#/settings/access", "#/settings/other"]
+          "#/settings/access", "#/settings/accounts", "#/settings/other"]
 
 
 def phone_width(r: Report, browser, base: str, label: str, routes: list[str]) -> None:

@@ -348,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/signin":
             self._json(200, self._state(who), body=body)
         elif path == "/api/accounts":
-            self._json(200, {"accounts": accounts.list(accounts.require_person_admin(who))}, body=body)
+            self._json(200, {"accounts": accounts.list(accounts.require_person_admin(who)), "you": who.id}, body=body)
         elif path in SIGNIN_FILES:
             self._signin_file(path, body)
         else:

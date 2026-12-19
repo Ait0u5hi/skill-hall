@@ -35,9 +35,22 @@ export interface Bundle {
   [key: string]: unknown;
 }
 
+export type Role = "reader" | "editor" | "admin";
+
 export interface SigninState {
-  password_set: true | false; // whether a page password is set (never the password)
-  signed_in: boolean;
+  password_set: true | false; // whether any account exists (the name is older than accounts)
+  signed_in: boolean; // signed in with an account (this machine's own browser needs none)
+  name: string | null; // the account's name; null for this machine's own browser
+  role: Role | null; // what this browser may do: this machine's own browser is an admin
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  kind: "person" | "agent";
+  role: Role;
+  created: number;
+  owner: string | null;
 }
 
 export type JobState = "queued" | "running" | "done" | "failed";
@@ -128,6 +141,12 @@ export const signinState = () => getJSON<SigninState>("api/signin");
 export const signOut = () => postJSON<{ signed_in: boolean }>("api/signout", {});
 export const startEval = (request: EvalRequest) => postJSON<{ job: Job }>("api/evals", request).then((r) => r.job);
 export const getJob = (id: number) => getJSON<Job>(`api/jobs/${Math.trunc(id)}`);
+// Accounts (an admin's, server.py _account_post): each link is /#invite=CODE or /#reset=CODE, shown once.
+export const listAccounts = () => getJSON<{ accounts: Account[]; you: string }>("api/accounts");
+export const inviteAccount = (role: Role) => postJSON<{ link: string }>("api/accounts/invite", { role }).then((r) => r.link);
+export const resetLink = (account: string) => postJSON<{ link: string }>("api/accounts/reset", { account }).then((r) => r.link);
+export const setRole = (account: string, role: Role) => postJSON<{ ok: boolean }>("api/accounts/role", { account, role });
+export const deleteAccount = (account: string) => postJSON<{ ok: boolean }>("api/accounts/delete", { account });
 export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
 export const applyProposal = (proposal: string) =>

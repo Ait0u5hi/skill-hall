@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { hashHref, Link, M, useApp } from "./core";
 import { Page } from "./page";
 import { TrustPop } from "./trust";
+import { PendingLink } from "../views/accounts";
 import { Overview } from "../views/overview";
 import { SkillsView } from "../views/skills";
 import { SkillView } from "../views/skill";
@@ -119,6 +120,7 @@ function ViewArea({ section }: { section: string }) {
   }, [key, route.at]);
   return (
     <div className="space-y-6 pb-20 md:pb-0" data-view={route.view} data-section={section}>
+      <PendingLink />
       <View />
       <PhoneNav section={section} />
     </div>
