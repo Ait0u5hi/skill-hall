@@ -151,6 +151,8 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
 
 /** The welcome on a page that has found no skill yet. */
 export function Welcome() {
+  // Whoever saw this page empty knows where its skills will come from: the "already has skills" welcome is not for them.
+  useEffect(() => store(WELCOMED, true), []);
   return (
     <section data-state="welcome" aria-labelledby="welcome-head" className="sh-card wb-enter space-y-3 p-6">
       <StateBadge tone="info" label="First run" icon={Sparkles} />
@@ -181,9 +183,9 @@ export function OriginWelcome({ force = false }: { force?: boolean }) {
   const machines = groups.filter((g: Any) => g.kind === "from" && g.machine);
   const doneCount = steps.filter((s: Any) => s.done).length;
   const lead = machines.length === 1
-    ? `They were not added in this browser. ${M.countOf(machines[0].skills, "skill")} come from ${machines[0].machine}${machines[0].hows.length ? ` (${machines[0].hows.join("; ")})` : ""}; this page reads those folders like any other source.`
-    : machines.length > 1 ? `They were not added in this browser: they come from ${machines.map((g: Any) => g.machine).join(", ")} and the folders below.`
-      : `They are read from the folders below on ${hub ? "this hub" : "this machine"}; nothing was added in this browser.`;
+    ? `${M.countOf(machines[0].skills, "skill")} ${machines[0].skills === 1 ? "comes" : "come"} from ${machines[0].machine}${machines[0].hows.length ? ` (${machines[0].hows.join("; ")})` : ""}; this page reads those folders like any other source.`
+    : machines.length > 1 ? `They come from ${machines.map((g: Any) => g.machine).join(", ")} and the folders below.`
+      : `They are read from the folders below on ${hub ? "this hub" : "this machine"}.`;
   return (
     <section data-state="origin-welcome" aria-labelledby="origin-head" className="sh-card wb-enter space-y-3 border-l-4 border-l-primary p-5">
       <div className="flex flex-wrap items-center gap-2">
