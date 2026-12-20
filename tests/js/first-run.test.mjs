@@ -145,6 +145,8 @@ test("a joined machine is live while it checks in, then silent, then stale", () 
   assert.equal(m.machineLiveness({ last_seen: at(30) }, now).state, "silent");
   assert.equal(m.machineLiveness({ last_seen: at(60 * 30) }, now).state, "stale");
   assert.equal(m.machineLiveness({ last_push: at(2) }, now).state, "live", "an older hub reports only last_push");
+  assert.equal(m.machineLiveness({ last_seen: at(60 * 30), last_push: at(3) }, now).state, "live",
+    "a push with events counts as hearing from it");
   assert.equal(m.machineLiveness({}, now).state, "never");
   assert.equal(m.machineLiveness(null, now).state, "never");
 });
