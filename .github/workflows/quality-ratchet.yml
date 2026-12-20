@@ -1,5 +1,5 @@
 # Lint, dead-code and duplicate-code checks that report only findings the
-# committed .quality-baseline.json does not hold. Report-only for now: a
+# committed .github/quality-baseline.json does not hold. Report-only for now: a
 # finding is printed and the job passes. Set `enforce: true` once its reports
 # show no false positives here. To lock in a cleanup, run the script's
 # `update` (it only shrinks the baseline) and commit the file.
@@ -23,3 +23,4 @@ jobs:
     uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-quality-ratchet.yml@341b77d5e4b9f3355b1421809fd895dfe48e55d3
     with:
       paths: "src tests"
+      baseline: ".github/quality-baseline.json"

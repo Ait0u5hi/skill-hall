@@ -134,6 +134,8 @@ SHOTS = [  # file stem, route, full page
     ("overview", "#/", False),
     ("result", "#/result/sql-review/run-1", False),
     ("scorecard", "#/scorecard", False),
+    ("skill", "#/skill/commit-message", False),
+    ("trends", "#/trends", False),
 ]
 
 
@@ -155,6 +157,35 @@ p {{ font-size: 32px; line-height: 1.3; margin: 0 0 28px; color: #d4d4d8; }}
 <p>Know which agent skills earn their place.</p>
 <div class="tools">catalog &middot; usage &middot; cost<br>with/without evals<br>lint &middot; security scan</div></div>
 <div class="shot"><img src="data:image/png;base64,{shot}"></div></div></body></html>"""
+
+
+# The README's banner, one per colour scheme: the page's own mark (cut from the Overview screenshot, so it is the
+# mark the app shows), the name, the line and what it does, on the page's own background.
+BANNER = """<!doctype html><html><head><style>
+body {{ margin: 0; width: 1280px; height: 300px; overflow: hidden; background: {bg}; color: {fg};
+  font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }}
+.wrap {{ display: flex; align-items: center; gap: 40px; }}
+.mark {{ width: 120px; height: 120px; border-radius: 26px; background-image: url(data:image/png;base64,{shot});
+  background-size: 4800px auto; background-position: -61px -97px; flex: none; }}
+h1 {{ font-size: 84px; margin: 0; letter-spacing: -3px; line-height: 1; }}
+p {{ font-size: 30px; margin: 12px 0 14px; color: {muted}; }}
+.what {{ font-size: 19px; color: {accent}; font-family: ui-monospace, monospace; }}
+</style></head><body><div class="wrap"><div class="mark"></div><div><h1>skill-hall</h1>
+<p>Know which agent skills earn their place.</p>
+<div class="what">catalog &middot; usage &middot; cost &middot; blind with/without evals &middot; lint &middot; scan</div>
+</div></div></body></html>"""
+SCHEMES = {"light": {"bg": "#fafafa", "fg": "#09090b", "muted": "#52525b", "accent": "#0e7490"},
+           "dark": {"bg": "#09090b", "fg": "#fafafa", "muted": "#d4d4d8", "accent": "#22d3ee"}}
+
+
+def banner(browser, shot: Path, out: Path, scheme: str) -> None:
+    page = browser.new_page(viewport={"width": 1280, "height": 300}, device_scale_factor=2)
+    try:
+        page.set_content(BANNER.format(shot=base64.b64encode(shot.read_bytes()).decode("ascii"), **SCHEMES[scheme]))
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(out))
+    finally:
+        page.close()
 
 
 def social_card(browser, shot: Path, out: Path) -> None:
@@ -203,6 +234,9 @@ def main() -> int:
                     finally:
                         w.close()
                 social_card(browser, args.out / "overview-dark.png", args.out / "social-preview.png")
+                for scheme in SCHEMES:
+                    banner(browser, args.out / f"overview-{scheme}.png", args.out / f"banner-{scheme}.png", scheme)
+                    print(f"wrote {args.out / f'banner-{scheme}.png'}", flush=True)
                 print(f"wrote {args.out / 'social-preview.png'}", flush=True)
                 browser.close()
         finally:

@@ -3,15 +3,12 @@
 README.md
 LICENSE
 NOTICE
-SECURITY.md
-CONTRIBUTING.md
 CHANGELOG.md
 Makefile
 pyproject.toml
 requirements*.txt
 .gitignore
 .gitattributes
-.quality-baseline.json
 .github/*
 .githooks/*
 docs/*
