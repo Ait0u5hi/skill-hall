@@ -532,10 +532,17 @@ def with_machine_skills(catalog: dict, inventories: dict[str, dict]) -> dict:
     have: dict[str, dict] = {}
     for machine, record in sorted(inventories.items()):
         for row in clean_inventory(record.get("skills")):
-            seen = have.setdefault(row["name"], {"machines": set(), "tools": set(), "description": None})
+            seen = have.setdefault(row["name"], {"machines": set(), "tools": set(), "descriptions": {}})
             seen["machines"].add(machine)
             seen["tools"].update(row["agent_tools"])
-            seen["description"] = seen["description"] or row["description"]
+            if row["description"]:
+                said = seen["descriptions"]
+                said[row["description"]] = said.get(row["description"], 0) + 1
+    for seen in have.values():  # the one most machines give, so no single machine's name decides it
+        said = seen["descriptions"]
+        seen["description"] = min(said, key=lambda d: (-said[d], d)) if said else None
+    # A second call starts from the hub's own rows, so a row it added is never taken for a copy here.
+    catalog["skills"] = [s for s in catalog["skills"] if not s.get("machine_only")]
     known = {s["name"]: s for s in catalog["skills"]}
     for skill in catalog["skills"]:
         skill["machines"] = sorted(have[skill["name"]]["machines"]) if skill["name"] in have else []
