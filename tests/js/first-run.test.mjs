@@ -150,3 +150,9 @@ test("a joined machine is live while it checks in, then silent, then stale", () 
   assert.equal(m.machineLiveness({}, now).state, "never");
   assert.equal(m.machineLiveness(null, now).state, "never");
 });
+
+test("the machine name is the one typed, trimmed and lower case, or empty until valid", () => {
+  assert.equal(m.machineName("  Build-Box "), "build-box");
+  assert.equal(m.machineName(""), "");
+  for (const bad of ["-x", "has space", "a/b", "x".repeat(64), null, undefined]) assert.equal(m.machineName(bad), "", String(bad));
+});
