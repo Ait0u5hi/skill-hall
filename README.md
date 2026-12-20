@@ -216,7 +216,7 @@ Every guide is listed in [docs/README.md](docs/README.md), and every command in 
 ## Contributing
 
 `make ci` runs every check that pull requests run. See [CONTRIBUTING](.github/CONTRIBUTING.md) for the development
-setup, and [SECURITY](.github/SECURITY.md) to report a security problem.
+setup, [SECURITY](.github/SECURITY.md) to report a security problem, and the [Code of Conduct](.github/CODE_OF_CONDUCT.md).
 
 ## License
 
