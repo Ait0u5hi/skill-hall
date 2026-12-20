@@ -1522,16 +1522,21 @@ export function startNext(steps) {
 
 // What another machine runs to join this hub: this page's own origin (what the browser used to reach it); join asks
 // for the key that `skill-hall hub keys add NAME` printed here, then push keeps sending.
-// The one line that joins a machine with a pairing code (hub join --pair): it installs skill-hall with pipx when
-// the machine has none, then joins. system is "linux" or "macos" (skill-hall runs on POSIX systems; Windows through
-// WSL takes the Linux line). Null when the origin or the code is not one this page made.
-const INSTALL = "git+https://github.com/Ait0u5hi/skill-hall";
-export function joinLine(origin, code, system) {
+// The one line that joins a machine with a pairing code (hub join --pair), on Linux, macOS or WSL, with no sudo and
+// whatever Python the system has: it gets uv into ~/.local/bin when the machine has none (Astral's installer, by curl
+// or wget), lets uv install skill-hall with a Python 3.12 of its own (a system Python can be too old: Ubuntu 22.04
+// has 3.10), from the repository's archive (no git needed), then joins. Each step runs only when the one before
+// worked; a failure ends with one line saying so. Null when the origin or the code is not one this page made.
+const UV_INSTALLER = "https://astral.sh/uv/install.sh";
+export const SKILL_HALL_ARCHIVE = "https://github.com/Ait0u5hi/skill-hall/archive/refs/heads/main.tar.gz";
+export function joinLine(origin, code) {
   if (typeof origin !== "string" || !/^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(origin)) return null;
   if (typeof code !== "string" || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code)) return null;
-  const pipx = system === "macos" ? "brew install pipx" : "sudo apt install -y pipx git";
-  return `export PATH="$HOME/.local/bin:$PATH"; command -v skill-hall >/dev/null || { command -v pipx >/dev/null || ${pipx}; `
-    + `pipx install ${INSTALL}; }; skill-hall hub join ${origin} --pair ${code}`;
+  return `export PATH="$HOME/.local/bin:$PATH"; `
+    + `{ command -v uv >/dev/null || { curl -LsSf ${UV_INSTALLER} 2>/dev/null || wget -qO- ${UV_INSTALLER}; } | sh; } `
+    + `&& uv tool install --force --python 3.12 "skill-hall @ ${SKILL_HALL_ARCHIVE}" `
+    + `&& "$(uv tool dir --bin)/skill-hall" hub join ${origin} --pair ${code} `
+    + `|| echo "skill-hall: joining did not finish; the lines above say why" >&2`;
 }
 
 export function joinCommand(origin) {

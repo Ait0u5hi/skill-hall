@@ -312,8 +312,11 @@ hub. The others send it their usage events, so its scorecard and page count ever
 
 **From the page, with no terminal on the hub.** An admin opens Get started (or its step
 "Connect your other machines"), types the machine's name and presses **Make a join line**. The page
-shows one line to paste in a terminal on that machine: it installs skill-hall with pipx when the
-machine has none, then runs `skill-hall hub join <this page's address> --pair <code>`. The code is
+shows one line to paste in a terminal on that machine (Linux, macOS, or WSL on Windows). It needs
+no sudo and no particular Python: it gets uv into `~/.local/bin` when the machine has none (Astral's
+installer, by curl or wget), has uv install skill-hall with a Python 3.12 of its own from the
+repository's archive (no git needed), then runs `skill-hall hub join <this page's address> --pair
+<code>`. Each step runs only when the one before worked, and a failure ends with one line saying so. The code is
 8 letters and digits, works once and for 10 minutes, is kept only in the hub's memory and is bound
 to the name; the hub hands that machine a new key of its own in return (a key the name had before
 stops working). The machine checks in as it joins, and the step ticks on the page within a few
