@@ -65,6 +65,20 @@ class Scorecard(unittest.TestCase):
     def row(self, card: dict, name: str) -> dict:
         return next(r for r in card["skills"] if r["name"] == name)
 
+    def test_a_hub_lists_skills_it_has_no_copy_of_that_joined_machines_ran(self):
+        def sent(skill, days, machine):
+            return {**use(skill, days), "machine": machine}
+        recent = sent("remote-only", 1, "desk")
+        self.write("usage", [recent, sent("remote-only", 2, "laptop"),
+                             sent("remote-only", 3, "desk"), sent("other", 1, "desk"), sent("alpha", 1, "desk"),
+                             use("typed-here", 1)])
+        card = self.card()
+        self.assertEqual(card["on_machines"], [
+            {"name": "remote-only", "runs": 3, "machines": ["desk", "laptop"], "last_used": recent["ts"]},
+            {"name": "other", "runs": 1, "machines": ["desk"], "last_used": card["on_machines"][1]["last_used"]}])
+        self.assertEqual(self.row(card, "alpha")["runs"], 1, "a catalogued skill counts in its own row")
+        self.assertNotIn("typed-here", json.dumps(card), "a name recorded on this machine is not listed")
+
     def test_usage_and_cost_join_per_skill(self):
         self.write("usage", [use("alpha", 1), use("alpha", 2, by="user", session="s2"),
                              use("alpha", 9, session="s3", project="p2", sha="a" * 64),

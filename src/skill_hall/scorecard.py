@@ -179,6 +179,9 @@ def _ends_out(acc: dict) -> dict | None:
                            "not_recorded": dict(sorted(acc["reads_not_recorded"].items()))}}
 
 
+ELSEWHERE_SHOWN = 50  # skills run only on joined machines, most runs first, that a hub lists
+
+
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
                     now: datetime | None = None, evals: dict[str, dict | None] | None = None,
                     ends: Iterable[dict] = (), lint: dict[str, dict] | None = None,
@@ -196,6 +199,7 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
             "cost": _blank_cost(), "ends": _blank_ends(), "snags": 0,
         }
     other_names = 0
+    elsewhere: dict[str, dict] = {}  # skills the catalog has no copy of, run on joined machines
     uses_total = 0
     tool_ids = {t["id"] for t in catalog.get("agent_tools", [])}
     by_tool = {t: 0 for t in sorted(tool_ids)}
@@ -206,6 +210,12 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
         name = _match(event.get("skill"), known)
         if name is None:
             other_names += 1
+            raw, machine = event.get("skill"), event.get("machine")
+            if isinstance(raw, str) and isinstance(machine, str):  # sent by a joined machine: a hub shows it apart
+                seen = elsewhere.setdefault(raw, {"name": raw, "runs": 0, "machines": set(), "last_used": None})
+                seen["runs"] += 1
+                seen["machines"].add(machine)
+                seen["last_used"] = max(filter(None, (seen["last_used"], event["ts"])))
             continue
         row = rows[name]
         row["runs"] += 1
@@ -290,6 +300,8 @@ def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], 
                     "snag_events": snags_total, "other_names": other_names, "by_tool": by_tool,
                     "vendor": vendor_seen},
         "skills": out_rows,
+        "on_machines": [{**e, "machines": sorted(e["machines"])} for e in sorted(
+            elsewhere.values(), key=lambda e: (-e["runs"], e["name"]))[:ELSEWHERE_SHOWN]],
         "outside_skills": {k: (v if v["requests"] + v["errors"] else None) for k, v in outside.items()},
         "summary": {
             "skills": len(out_rows),
@@ -352,7 +364,7 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
                                               else None, judge.get("prompt"))
         evals.append(cell)
     return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
-            "sources": card["sources"], "skills": skills, "evals": evals,
+            "sources": card["sources"], "skills": skills, "on_machines": card["on_machines"], "evals": evals,
             "judge_checks": checks[:UI_JUDGE_CHECKS],
             "snags": ui_snags(every_snag), "snags_total": len(every_snag),
             "trends": trends_from_state(catalog, state, now=now)}

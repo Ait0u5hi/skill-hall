@@ -211,6 +211,29 @@ function Tiers() {
   );
 }
 
+// Skills the hub has no copy of, run on the machines that joined it: their runs only, most first. Shown on a hub as
+// soon as a machine sends a run, skills or none of its own.
+function MachineSkills() {
+  const ctx = useApp();
+  const rows = ((ctx.bundle.measures && ctx.bundle.measures.on_machines) || []) as Any[];
+  if (!rows.length) return null;
+  return (
+    <Card title="Skills run on joined machines" id="elsewhere" eyebrow={M.countOf(rows.length, "skill")}>
+      <Note className="text-xs">This hub has no copy of these, so it shows their runs only. Add one here (Add a skill) for its details and tests.</Note>
+      <ul className="divide-y rounded-xl bg-muted/40" data-elsewhere={rows.length}>
+        {rows.map((r: Any) => (
+          <li key={r.name} data-skill={r.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+            <strong className="font-mono">{r.name}</strong>
+            <span className="wb-num text-muted-foreground">{M.countOf(r.runs, "run")}</span>
+            <span className="text-xs text-muted-foreground">on {r.machines.join(", ")}</span>
+            <span className="ml-auto text-xs text-muted-foreground">last {M.relativeTime(r.last_used) || r.last_used}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 // The folder scan's own panel, only where Get started does not hold it: no way chosen yet, on a page that is not a hub.
 function FirstRun() {
   const ctx = useApp();
@@ -236,7 +259,7 @@ function EmptySteps() {
 
 export function Overview() {
   const ctx = useApp();
-  if (ctx.idx.catalog.skills.length === 0) return <Page title="Overview" crumbs={["skill-hall"]}><Welcome /><EmptySteps /><FirstRun /></Page>;
+  if (ctx.idx.catalog.skills.length === 0) return <Page title="Overview" crumbs={["skill-hall"]}><Welcome /><EmptySteps /><MachineSkills /><FirstRun /></Page>;
   const m = ctx.bundle.measures;
   const names = shownNames(ctx);
   const c = M.counts(ctx.idx, ctx.tool);
@@ -266,6 +289,7 @@ export function Overview() {
       <Steps />
       <StatGrid stats={stats} />
       <Attention />
+      <MachineSkills />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Verdicts names={names} v={v} />
         <NextStep />
