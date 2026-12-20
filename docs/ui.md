@@ -391,8 +391,10 @@ the machines that have or ran it and when; add it to the hub for its details and
 recorded before, and the background job sends the list again with every push, so the hub's copy
 stays current. The list holds each skill's name, version (its content hash), the agent tools that
 load it and its one-line description; never a file or a path. The hub keeps the last list per
-machine in `hub-inventory/` in its state folder, and Settings, Machines shows how many skills each
-machine has. Snags ([snags.md](snags.md)) are free text, so a machine sends them only after
+machine in `hub-inventory/` in its state folder (removed when the machine is revoked), and Settings,
+Machines shows how many skills each machine has. A machine stops sending its list with
+`skill-hall config set hub.send_skills false`. A list too big for one request goes without
+descriptions, or shortened; the usage goes either way. The page rescans only when a list changed. Snags ([snags.md](snags.md)) are free text, so a machine sends them only after
 `skill-hall config set hub.send_snags true`; they land in the hub's snags files. `GET /api/machines` lists the machines for a signed-in browser.
 
 ## What it shows

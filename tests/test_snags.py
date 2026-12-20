@@ -212,6 +212,7 @@ class HubSnags(unittest.TestCase):
     def test_the_hub_writes_snags_to_its_own_snags_files(self):
         state = self.root / "hub"
         keys = hubmod.Keys(self.root / "keys.json")
+        keys.add("laptop")
         taken = hubmod.Hub(keys, state).take("laptop", [self.SNAG, {**self.SNAG, "skill": None}])
         self.assertEqual(taken, (1, 1))
         (kept,) = read_snags(state)

@@ -82,10 +82,58 @@ class RenameTest(Temp):
                                                                  "description": None}])
 
 
+class ReviewFixesTest(Temp):
+    def test_an_unchanged_list_asks_for_no_rescan_and_a_gone_machine_writes_nothing(self) -> None:
+        keys = Keys(self.root / "k.json")
+        keys.add("desk")
+        hub = Hub(keys, self.root / "state")
+        self.assertTrue(hub.take_skills("desk", [{"name": "pdf"}]))
+        self.assertFalse(hub.take_skills("desk", [{"name": "pdf"}]), "the same list again: no rescan")
+        self.assertTrue(hub.take_skills("desk", [{"name": "pdf"}, {"name": "x"}]))
+        keys.revoke("desk")
+        hub.forget("desk")
+        self.assertEqual(hub.inventories(), {})
+        with self.assertRaises(HubError):
+            hub.take_skills("desk", [{"name": "pdf"}])
+        with self.assertRaises(HubError):
+            hub.take("desk", [USE])
+        self.assertEqual(hub.inventories(), {})
+
+    def test_a_list_too_big_for_the_hub_loses_descriptions_then_skills_and_usage_still_goes(self) -> None:
+        big = [{"name": f"s{i}", "variant": None, "agent_tools": [], "description": "説" * 300} for i in range(2000)]
+        body = hubmod._skills_body(big)
+        self.assertLessEqual(len(body), hubmod.SKILLS_BODY_MAX)
+        sent = json.loads(body)["skills"]
+        self.assertTrue(sent and all(s["description"] is None for s in sent))
+        state = self.root / "s"
+        append_event(usage_dir(state), USE, hubmod.datetime(2026, 12, 14))
+        calls = []
+
+        def hub(u, k, b):
+            calls.append(json.loads(b))
+            if "skills" in calls[-1]:
+                return 413, {"error": "too big"}
+            return 200, {"machine": "desk", "taken": len(calls[-1]["events"]), "dropped": 0}
+        self.assertEqual(push_or_check(state, "http://h/", "shk_" + "1" * 64, hub, skills=[{"name": "pdf"}]), (1, 0))
+
+    def test_rename_rewrites_events_before_the_key_and_drops_a_leftover_list(self) -> None:
+        keys = Keys(self.root / "k.json")
+        keys.add("old")
+        hub = Hub(keys, self.root / "state")
+        hub.take("old", [USE])
+        (hub.inventory_dir()).mkdir(parents=True, exist_ok=True)
+        (hub.inventory_dir() / "new.json").write_text('{"machine": "new", "skills": [{"name": "stale"}]}')
+        hub.rename("old", "new")
+        self.assertNotIn("stale", json.dumps(hub.inventories()))
+
+
 class MachineSkillsTest(Temp):
     def test_ran_and_listed_skills_merge_and_catalogued_ones_stay_out(self) -> None:
         state = self.root / "state"
-        hub = Hub(Keys(self.root / "k.json"), state)
+        keys = Keys(self.root / "k.json")
+        keys.add("desk")
+        keys.add("laptop")
+        hub = Hub(keys, state)
         hub.take_skills("desk", [{"name": "pdf", "description": "Reads PDFs"}, {"name": "alpha"},
                                  {"name": "review"}])
         hub.take_skills("laptop", [{"name": "pdf"}])
@@ -118,8 +166,9 @@ class ServedMachines(_Served):
         body = json.dumps({"events": [], "skills": [{"name": "pdf"}, {"name": "review"}]}).encode()
         h = {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"}
         self.assertEqual(request(server.port, "POST", "/api/events", headers=h, body=body)[0], 200)
-        bad = json.dumps({"events": [], "extra": 1}).encode()
-        self.assertEqual(request(server.port, "POST", "/api/events", headers=h, body=bad)[0], 400)
+        later = json.dumps({"events": [], "a_later_field": 1}).encode()
+        self.assertEqual(request(server.port, "POST", "/api/events", headers=h, body=later)[0], 200,
+                         "a field from a newer machine is left alone")
         session = session_of(self.sign_in(server)[1])
         listed = json.loads(request(server.port, "GET", "/api/machines", cookie=session)[2])["machines"]
         self.assertEqual(listed[0]["skills"], 2)

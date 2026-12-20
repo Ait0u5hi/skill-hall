@@ -23,7 +23,8 @@ from ._common import UI_PORT, config_path, home_dir
 CONFIG_KEYS = {"ui.host": ("ui", "host", "SKILL_HALL_HOST", LOOPBACK), "ui.port": ("ui", "port", "SKILL_HALL_PORT", UI_PORT),
                "ui.public_url": ("ui", "public_url", None, "not set"),
                "usage.window_days": ("usage", "window_days", None, 30),
-               "hub.send_snags": ("hub", "send_snags", None, False)}
+               "hub.send_snags": ("hub", "send_snags", None, False),
+               "hub.send_skills": ("hub", "send_skills", None, True)}
 
 
 def _config_text(text: str, field: str, value: str | None, block: str = "ui") -> str | None:
@@ -105,9 +106,9 @@ def cmd_config(args: argparse.Namespace) -> int:
                       file=sys.stderr)
                 return 2
             value = args.value.strip()
-        elif field == "send_snags":
+        elif field in ("send_snags", "send_skills"):
             if args.value.strip().lower() not in ("true", "false"):
-                print("skill-hall config: hub.send_snags is true or false", file=sys.stderr)
+                print(f"skill-hall config: hub.{field} is true or false", file=sys.stderr)
                 return 2
             value = args.value.strip().lower()
         elif field == "public_url":

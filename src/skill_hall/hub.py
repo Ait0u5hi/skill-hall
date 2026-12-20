@@ -381,14 +381,27 @@ class Hub:
     def inventory_dir(self) -> Path:
         return self.state / INVENTORY_DIR
 
-    def take_skills(self, machine: str, skills: Any) -> int:
+    def take_skills(self, machine: str, skills: Any) -> bool:
         """Keep the list of skills a machine has (replacing the one it sent before): names, versions, the agent tools
-        that load each and its one-line description, never a file. The number kept."""
+        that load each and its one-line description, never a file. Whether the list changed (so the page needs a
+        rescan). HubError when the machine no longer has a key (revoked or renamed while this was on its way)."""
         rows = clean_inventory(skills)
-        record = {"schema": INVENTORY_SCHEMA, "machine": machine, "at": _now(), "skills": rows}
+        path = self.inventory_dir() / f"{machine}.json"
         with self.lock:
-            _write_private(self.inventory_dir() / f"{machine}.json", json.dumps(record, indent=2) + "\n")
-        return len(rows)
+            if machine not in self.keys.read():
+                raise HubError("this machine's key was revoked or renamed")
+            try:
+                before = json.loads(path.read_text(encoding="utf-8")).get("skills")
+            except (OSError, ValueError, AttributeError):
+                before = None
+            record = {"schema": INVENTORY_SCHEMA, "machine": machine, "at": _now(), "skills": rows}
+            _write_private(path, json.dumps(record, indent=2) + "\n")
+        return before != rows
+
+    def forget(self, machine: str) -> None:
+        """A revoked machine's list of skills goes too, so the page stops showing them."""
+        with self.lock:
+            (self.inventory_dir() / f"{machine}.json").unlink(missing_ok=True)
 
     def inventories(self) -> dict[str, dict]:
         """Each machine's last list of skills, by machine name."""
@@ -407,6 +420,22 @@ class Hub:
         """Rename a machine: its key, its list of skills, and the machine field of every event it sent, so the page
         shows one name. The number of events renamed. HubError as Keys.rename says."""
         with self.lock:
+            machines = self.keys.read()
+            if name not in machines:
+                raise HubError(f"no machine named {name} has a key")
+            if to in machines:
+                raise HubError(f"a machine named {to} has a key already")
+            # The events first: rewriting them again is harmless, so a rename that fails part way can be sent again.
+            # (A line the hub machine's own usage hook appends to a file while it is rewritten can be lost.)
+            changed = 0
+            try:
+                for folder in (usage_dir(self.state), cost_dir(self.state), snags_dir(self.state)):
+                    for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
+                        changed += _rename_in(path, name, to)
+            except OSError as exc:
+                raise HubError(f"the events could not all be renamed ({exc.__class__.__name__}); the name is "
+                               "unchanged, so try again") from None
+            (self.inventory_dir() / f"{to}.json").unlink(missing_ok=True)  # a revoked machine's leftover, if any
             self.keys.rename(name, to)
             old = self.inventory_dir() / f"{name}.json"
             if old.is_file():
@@ -417,16 +446,14 @@ class Hub:
                     old.unlink()
                 except (OSError, ValueError, TypeError):
                     old.unlink(missing_ok=True)
-            changed = 0
-            for folder in (usage_dir(self.state), cost_dir(self.state), snags_dir(self.state)):
-                for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
-                    changed += _rename_in(path, name, to)
         return changed
 
     def take(self, machine: str, events: list) -> tuple[int, int]:
         """Write the events that are well formed; (taken, dropped)."""
         taken = dropped = 0
         with self.lock:
+            if machine not in self.keys.read():  # revoked or renamed while this push was on its way: sent again later
+                raise HubError("this machine's key was revoked or renamed")
             for given in events:
                 event = clean_event(given, machine)
                 if event is None:
@@ -742,9 +769,15 @@ def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags:
     (its last-seen time). With skills (inventory()), the list of this machine's skills goes first, which is a
     check-in too. HubError when the hub refuses any of it."""
     calls = 0
-    if skills is not None:
-        calls += 1
-        _check_in(url, key, sender, json.dumps({"events": [], "skills": skills}).encode("utf-8"))
+    body = _skills_body(skills) if skills is not None else None
+    if body is not None:
+        try:
+            _check_in(url, key, sender, body)
+            calls += 1
+        except HubError as exc:
+            if "key any more" in str(exc):
+                raise
+            # The list could not go (too big, an older hub): the usage still goes, and the list goes next time.
 
     def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
         nonlocal calls
@@ -755,6 +788,23 @@ def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags:
     if calls == 0:
         _check_in(url, key, sender, b'{"events": []}')
     return result
+
+
+SKILLS_BODY_MAX = 900_000  # bytes: under the hub's 1 MiB body limit, with room to spare
+
+
+def _skills_body(skills: list[dict]) -> bytes:
+    """The list of skills as a push body that fits the hub's limit: with descriptions when they fit, else without,
+    else as many skills as fit."""
+    body = json.dumps({"events": [], "skills": skills}).encode("utf-8")
+    if len(body) <= SKILLS_BODY_MAX:
+        return body
+    bare = [{**s, "description": None} for s in skills]
+    while True:
+        body = json.dumps({"events": [], "skills": bare}).encode("utf-8")
+        if len(body) <= SKILLS_BODY_MAX or not bare:
+            return body
+        bare = bare[: len(bare) * 9 // 10]
 
 
 def _check_in(url: str, key: str, sender: Sender, body: bytes) -> None:

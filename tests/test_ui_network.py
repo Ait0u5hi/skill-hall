@@ -520,6 +520,7 @@ class Roles(_Served):
         editor = self.invite(server, self.admin(server), "editor", "eve")
         self.assertEqual(self.write(server, "/api/rescan", editor), 503, "past the role check: no jobs here")
         self.assertEqual(self.write(server, "/api/machines/revoke", editor), 403)
+        self.assertEqual(self.write(server, "/api/machines/rename", editor, {"name": "a", "to": "b"}), 403)
         self.assertEqual(self.write(server, "/api/accounts/invite", editor, {"role": "reader"}), 403)
 
     def test_an_admin_manages_accounts(self):
@@ -774,7 +775,7 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
                                   "ui.port = 9100  (the file)", "ui.public_url = not set  (default)",
                                   "usage.window_days = 30  (default)",
-                                  "hub.send_snags = false  (default)"])
+                                  "hub.send_snags = false  (default)", "hub.send_skills = true  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
 
     def test_the_usage_window_is_set_read_back_and_unset(self):

@@ -867,13 +867,13 @@ class Handler(BaseHTTPRequestHandler):
         events = given.get("events")
         if not isinstance(events, list) or len(events) > EVENTS_PER_POST:
             raise Refused(400, f"send {{\"events\": [...]}} with at most {EVENTS_PER_POST} events")
-        if set(given) - {"events", "skills"}:
-            raise Refused(400, "send {\"events\": [...]} and, if you like, \"skills\": [...]")
-        taken, dropped = hub.take(machine, events)
-        if "skills" in given:
-            hub.take_skills(machine, given["skills"])
-            if self.server.jobs is not None:
-                self.server.jobs.rescan_soon()
+        try:
+            taken, dropped = hub.take(machine, events)
+            changed = hub.take_skills(machine, given["skills"]) if "skills" in given else False
+        except HubError:
+            raise Refused(401, "this machine's key was revoked or renamed: join again with a new join line") from None
+        if changed and self.server.jobs is not None:
+            self.server.jobs.rescan_soon()
         if taken and self.server.jobs is not None:
             self.server.jobs.rescan_soon()  # the page shows them on its next load, with no restart
         self._json(200, {"machine": machine, "taken": taken, "dropped": dropped})

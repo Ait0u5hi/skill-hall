@@ -270,9 +270,13 @@ def _hub_status(config_file: Path, home: Path, scrub: HomeScrubber) -> int:
 
 
 def _skills_here(config_file: Path, home: Path) -> list[dict] | None:
-    """This machine's skills as the hub keeps them, from a fresh scan; None when the scan fails (nothing is sent)."""
+    """This machine's skills as the hub keeps them, from a fresh scan; None when the scan fails or the configuration
+    says hub.send_skills: false (nothing is sent)."""
     try:
-        return inventory(build_catalog(load_config(config_file, home), home))
+        cfg = load_config(config_file, home)
+        if cfg.hub_send_skills is False:
+            return None
+        return inventory(build_catalog(cfg, home))
     except (ConfigError, OSError, ValueError):
         return None
 
@@ -292,6 +296,6 @@ def _first_push(config_file: Path, home: Path, scrub: HomeScrubber) -> None:
     except (HubError, OSError, ValueError) as exc:
         print(f"First send: did not go ({scrub.text(str(exc))}); the background job sends it", file=sys.stderr)
         return
-    listed = "no list of skills (the scan failed)" if skills is None else (
+    listed = "no list of skills (the scan failed, or hub.send_skills is false)" if skills is None else (
         f"its list of {len(skills)} skill{'' if len(skills) == 1 else 's'}")
     print(f"First send: {taken} usage event{'' if taken == 1 else 's'} recorded here before, and {listed}")
