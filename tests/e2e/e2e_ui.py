@@ -639,10 +639,10 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
         cmds = [t.strip() for t in p.locator('main [data-snippet="config-command"]').all_text_contents()]
         r.check("skill-hall config set ui.host 0.0.0.0" in cmds, f"{label}: page access offers the config command", str(cmds))
         r.check(p.locator("main button", has_text="Save").count() == 0, f"{label}: no button pretends to save")
-        p.wait_for_selector('[data-machines]:not([data-machines="loading"])')
-        r.check(p.locator('[data-machines="0"]').count() == 1
-                and "this skill-hall ui is not a hub" in (p.locator('[data-machines]').text_content() or ""),
-                f"{label}: page access says no machine sends usage here, and why")
+        w.go(base + "#/settings/machines")
+        p.wait_for_selector('[data-state="not-hub"]')
+        r.check("no other machine sends to it" in (p.locator('[data-state="not-hub"]').text_content() or ""),
+                f"{label}: Machines says no machine sends usage here, and why")
         w.go(base + "#/settings/other")
         r.check(p.locator('[data-state="not-in-file"]').count() == 1, f"{label}: the usage window says when a change is read")
         w.go(base + "#/sources")

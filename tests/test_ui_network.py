@@ -741,6 +741,14 @@ class Settings(unittest.TestCase):
 
 
 class ConfigCommand(unittest.TestCase):
+    def test_the_page_offers_a_command_for_every_key_config_takes(self):
+        from skill_hall.cli.settings import CONFIG_KEYS
+        model = (Path(__file__).resolve().parents[1] / "src" / "skill_hall" / "web" / "model.js").read_text(encoding="utf-8")
+        listed = re.search(r"CONFIG_CLI_KEYS = new Set\(\[([^\]]*)\]\)", model)
+        self.assertIsNotNone(listed)
+        self.assertEqual(set(re.findall(r'"([^"]+)"', listed.group(1))), set(CONFIG_KEYS),
+                         "a key missing on the page shows an empty command box")
+
     """`skill-hall config path | list | get | set | unset` for ui.host and ui.port, as `workroom config` does: the
     rest of the file kept line for line, and a flag or variable still wins over it."""
 

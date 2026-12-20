@@ -14080,7 +14080,10 @@ function Ch(e) {
 var wh = new Set([
 	"ui.host",
 	"ui.port",
-	"usage.window_days"
+	"ui.public_url",
+	"usage.window_days",
+	"hub.send_snags",
+	"hub.send_skills"
 ]), Th = [
 	30,
 	60,
@@ -33003,7 +33006,7 @@ function sJ({ s: e }) {
 					children: n === "on" ? C.jsxs(C.Fragment, { children: [
 						"on (",
 						C.jsx("a", {
-							className: "text-primary hover:underline",
+							className: "text-primary underline underline-offset-2",
 							href: n1({
 								view: "settings",
 								section: "accounts"
@@ -33047,7 +33050,7 @@ function sJ({ s: e }) {
 			children: [
 				"The machines that send their usage here are under ",
 				C.jsx("a", {
-					className: "text-primary hover:underline",
+					className: "text-primary underline underline-offset-2",
 					href: n1({
 						view: "settings",
 						section: "machines"
@@ -33301,7 +33304,7 @@ function pJ() {
 			C.jsxs(Z, { children: [
 				"Each machine that joined sends its usage and its list of skills every 5 minutes with a key of its own. Rename keeps the key; Revoke stops it. To add a machine, make a join line in ",
 				C.jsx("a", {
-					className: "text-primary hover:underline",
+					className: "text-primary underline underline-offset-2",
 					href: n1({
 						view: "settings",
 						section: "start"

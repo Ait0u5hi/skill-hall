@@ -637,6 +637,7 @@ test("a config command is offered only for the keys the command line sets", () =
   assert.equal(m.configCommand("ui.host", "0.0.0.0"), "skill-hall config set ui.host 0.0.0.0");
   assert.equal(m.configCommand("ui.port", 8765), "skill-hall config set ui.port 8765");
   assert.equal(m.configCommand("ui.host", null), "skill-hall config unset ui.host");
+  assert.equal(m.configCommand("ui.public_url", "https://skills.example.com"), "skill-hall config set ui.public_url https://skills.example.com");
   assert.equal(m.configCommand("sources", "~/x"), null);
   assert.equal(m.configCommand("ignore", "*.log"), null);
 });
