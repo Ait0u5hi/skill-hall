@@ -17,7 +17,7 @@ from .. import addskill, service
 from ..bundle import BundleError, remove_marked_folder, settings_view, write_bundle
 from ..catalog import build_catalog
 from ..config import UI_MODES, Config, ConfigError, load_config
-from ..hub import MACHINE, Hub, HubError, Keys, keys_file
+from ..hub import MACHINE, Hub, HubError, Keys, keys_file, read_inventories, with_machine_skills
 from ..jobs import JobRefused, Jobs
 from ..improve import ImproveError, apply_proposal, apply_targets, improve_view
 from ..library import LibraryError, find_skills_ref
@@ -227,6 +227,8 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
     """Read the skills again, write the page's files into a new folder of the run (export, export-1, ...) and serve
     them; returns the catalog. The folder served before is removed once the new one is in place."""
     catalog = build_catalog(cfg, home)
+    if server.network and not published:  # a hub: the skills its joined machines have, with or without a copy here
+        with_machine_skills(catalog, read_inventories(state_dir(os.environ, home)))
     measures = None if published else ui_measures(catalog, state_dir(os.environ, home), days=cfg.usage_window)
     if measures is not None:  # Claude Code's listing against its budget, for Needs attention to show
         measures["listing"] = listing_summary(listing_from_state(catalog, home, os.environ, state_dir(os.environ, home),
@@ -253,11 +255,16 @@ def _ui_build(cfg: Config, home: Path, run: Path, server: UiServer, host: str, p
     return catalog
 
 
+def _with_files(catalog: dict) -> set[str]:
+    """The skills with a copy here, which an eval or a proposal can work on: not those only joined machines have."""
+    return {s["name"] for s in catalog.get("skills", []) if isinstance(s.get("name"), str) and not s.get("machine_only")}
+
+
 def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, catalog: dict) -> Jobs:
     """The rescan and eval jobs the page can start (the local view only: a published view starts nothing)."""
     lock = threading.Lock()
     acting = threading.Lock()
-    state = {"n": 0, "skills": {s["name"] for s in catalog.get("skills", []) if isinstance(s.get("name"), str)},
+    state = {"n": 0, "skills": _with_files(catalog),
              "catalog": catalog}
 
     def rescan() -> str:
@@ -269,7 +276,7 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
                                   host, False, state["n"])
             finally:
                 os.umask(umask)
-            state["skills"] = {s["name"] for s in fresh.get("skills", []) if isinstance(s.get("name"), str)}
+            state["skills"] = _with_files(fresh)
             state["catalog"] = fresh
             s = fresh["summary"]
             return f"{s['skills']} skills, check {check_word(s)}"

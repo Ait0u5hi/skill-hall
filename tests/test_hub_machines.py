@@ -177,3 +177,29 @@ class ServedMachines(_Served):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MachineCatalogTest(Temp):
+    def test_machine_skills_join_the_catalog_once_each_with_their_machines(self) -> None:
+        from skill_hall.hub import read_inventories, with_machine_skills
+        keys = Keys(self.root / "k.json")
+        for name in ("desk", "laptop"):
+            keys.add(name)
+        state = self.root / "state"
+        hub = Hub(keys, state)
+        hub.take_skills("desk", [{"name": "alpha"}, {"name": "remote", "agent_tools": ["codex"], "description": "Far"}])
+        hub.take_skills("laptop", [{"name": "remote", "agent_tools": ["claude-code"]}])
+        catalog = {"skills": [{"name": "alpha", "instances": ["i1"], "variants": [{}], "agent_tools": ["claude-code"]}],
+                   "summary": {"skills": 1}}
+        with_machine_skills(catalog, read_inventories(state))
+        by = {s["name"]: s for s in catalog["skills"]}
+        self.assertEqual((by["alpha"]["machines"], by["alpha"]["machine_only"]), (["desk"], False))
+        self.assertEqual(by["remote"], {"name": "remote", "instances": [], "reference_variant": None, "variants": [],
+                                        "agent_tools": ["claude-code", "codex"], "machines": ["desk", "laptop"],
+                                        "machine_only": True, "description": "Far"})
+        self.assertEqual((catalog["summary"]["skills"], catalog["summary"]["machine_only"]), (2, 1))
+        self.assertEqual([r["name"] for r in inventory(catalog)], ["alpha"], "a hub never sends on what others sent")
+
+    def test_a_test_or_proposal_is_offered_only_for_skills_with_a_copy_here(self) -> None:
+        from skill_hall.cli.ui import _with_files
+        self.assertEqual(_with_files({"skills": [{"name": "a"}, {"name": "b", "machine_only": True}]}), {"a"})

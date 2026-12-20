@@ -405,16 +405,7 @@ class Hub:
 
     def inventories(self) -> dict[str, dict]:
         """Each machine's last list of skills, by machine name."""
-        out = {}
-        folder = self.inventory_dir()
-        for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(record, dict) and MACHINE.match(str(record.get("machine", ""))):
-                out[record["machine"]] = record
-        return out
+        return read_inventories(self.state)
 
     def rename(self, name: str, to: str) -> int:
         """Rename a machine: its key, its list of skills, and the machine field of every event it sent, so the page
@@ -519,11 +510,58 @@ def clean_inventory(given: Any) -> list[dict]:
     return rows
 
 
+def read_inventories(state: Path) -> dict[str, dict]:
+    """Each machine's last list of skills on this hub (hub-inventory/), by machine name; {} when there is none."""
+    out = {}
+    folder = state / INVENTORY_DIR
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and MACHINE.match(str(record.get("machine", ""))):
+            out[record["machine"]] = record
+    return out
+
+
+def with_machine_skills(catalog: dict, inventories: dict[str, dict]) -> dict:
+    """The hub's catalog with the skills its joined machines have: each catalogued skill gets "machines" (the machines
+    that have it), and a skill only machines have is added with no copy here ("machine_only": true, no instances, its
+    description and agent tools from the machines' lists). Changes catalog in place and returns it. One row per name,
+    however many machines have it."""
+    have: dict[str, dict] = {}
+    for machine, record in sorted(inventories.items()):
+        for row in clean_inventory(record.get("skills")):
+            seen = have.setdefault(row["name"], {"machines": set(), "tools": set(), "description": None})
+            seen["machines"].add(machine)
+            seen["tools"].update(row["agent_tools"])
+            seen["description"] = seen["description"] or row["description"]
+    known = {s["name"]: s for s in catalog["skills"]}
+    for skill in catalog["skills"]:
+        skill["machines"] = sorted(have[skill["name"]]["machines"]) if skill["name"] in have else []
+        skill["machine_only"] = False
+    added = 0
+    for name, seen in have.items():
+        if name in known:
+            continue
+        catalog["skills"].append({"name": name, "instances": [], "reference_variant": None, "variants": [],
+                                  "agent_tools": sorted(seen["tools"]), "machines": sorted(seen["machines"]),
+                                  "machine_only": True, "description": seen["description"]})
+        added += 1
+    catalog["skills"].sort(key=lambda s: s["name"])
+    summary = catalog.setdefault("summary", {})
+    summary["skills"] = len(catalog["skills"])
+    summary["machine_only"] = added
+    return catalog
+
+
 def inventory(catalog: dict) -> list[dict]:
     """This machine's skills as a hub keeps them (clean_inventory's fields), from its catalog."""
     by_id = {i["id"]: i for i in catalog.get("instances", [])}
     out = []
     for skill in catalog.get("skills", []):
+        if skill.get("machine_only"):
+            continue
         ref = next((by_id[i] for i in skill.get("instances", []) if i in by_id
                     and by_id[i].get("variant") == skill.get("reference_variant")), None)
         out.append({"name": skill["name"], "variant": skill.get("reference_variant"),
