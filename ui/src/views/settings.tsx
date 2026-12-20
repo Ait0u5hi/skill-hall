@@ -135,13 +135,28 @@ function Agents({ s }: { s: Any }) {
   );
 }
 
-// The machines that send their usage here, read live, each with Revoke.
+// Live, silent or stale, from when the hub last heard from the machine.
+function Liveness({ m }: { m: Machine }) {
+  const l = M.machineLiveness(m);
+  const tone = l.state === "live" ? "bg-helps-bg text-helps" : l.state === "silent" ? "bg-caution-bg text-caution" : "bg-muted text-muted-foreground";
+  return (
+    <span data-liveness={l.state} className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>
+      <span aria-hidden className="size-1.5 rounded-full bg-current" />{l.label}
+    </span>
+  );
+}
+
+// The machines that send their usage here, read live (every 30 seconds), each with Revoke.
 function Machines() {
   const [machines, setMachines] = useState<Machine[] | null | undefined>(undefined);
   const [said, setSaid] = useState("");
   const [dialog, confirm] = useConfirm();
   const read = useCallback(() => { listMachines().then(setMachines, () => setMachines(null)); }, []);
-  useEffect(read, [read]);
+  useEffect(() => {
+    read();
+    const every = window.setInterval(() => { if (document.visibilityState === "visible") read(); }, 30000);
+    return () => window.clearInterval(every);
+  }, [read]);
   const revoke = async (m: Machine) => {
     if (!(await confirm({ name: "machine.revoke", danger: true, yes: "Revoke", title: `Revoke the key of ${m.name}?`,
       body: `Its next push is refused; a new key needs skill-hall hub keys add ${m.name}.` }))) return;
@@ -157,13 +172,14 @@ function Machines() {
   return (
     <div className="space-y-2 border-t pt-4" data-machines={machines === undefined ? "loading" : machines === null ? "unknown" : String(machines.length)}>
       <h3 className="sh-mono-label">Machines that send usage here</h3>
-      <Note className="text-xs">On a hub, each machine pushes its usage with a key of its own. Revoking a key is the one change this page makes here.</Note>
+      <Note className="text-xs">On a hub, each machine pushes its usage with a key of its own, and checks in every 5 minutes while its background job runs. Revoking a key is the one change this page makes here.</Note>
       {machines === undefined ? <Note>Reading the machines...</Note> : machines === null ? <Note>The machines could not be read.</Note>
         : machines.length === 0 ? <Note>No machine sends its usage here: this skill-hall ui is not a hub, or no machine has a key yet (skill-hall hub keys add NAME).</Note> : (
           <ul className="divide-y rounded-xl bg-muted/40">
             {machines.map((m) => (
               <li key={m.name} data-machine={m.name} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <strong>{m.name}</strong>
+                <Liveness m={m} />
                 <span className="font-mono text-xs text-muted-foreground">{M.countOf(m.events || 0, "event")} · last push {m.last_push || "never"}</span>
                 <button type="button" onClick={() => revoke(m)} className="ml-auto h-8 rounded-full bg-hurts-bg px-3 text-xs font-semibold text-hurts hover:ring-1 hover:ring-hurts/40">Revoke</button>
               </li>

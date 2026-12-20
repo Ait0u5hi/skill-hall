@@ -146,7 +146,7 @@ export function JoinMachine() {
       {made && line && !joined && (
         <>
           <CopyBlock text={line} label={`Join ${made.name} to this hub`} name="start-join-line" />
-          <p className="text-xs text-muted-foreground" data-join="waiting">Works once, for 10 minutes, on Linux, macOS or WSL on Windows, with no sudo: it gets uv, which brings its own Python, if the machine has none. Waiting for <b>{made.name}</b> to join&#8230;</p>
+          <p className="text-xs text-muted-foreground" data-join="waiting">Works once, for 10 minutes, on Linux, macOS or WSL on Windows, with no sudo: it gets uv, which brings its own Python, if the machine has none. From then on the machine sends its usage every 5 minutes, and Claude Code there records which skills run. Waiting for <b>{made.name}</b> to join&#8230;</p>
         </>
       )}
       {joined && <p data-join="joined" className="text-sm"><StateBadge tone="positive" label="joined" icon={Check} /> <b>{joined.name}</b> joined this hub. To send which skills run there, run <code>skill-hall hub push --every 300</code> on it.</p>}
@@ -271,7 +271,7 @@ function StepBody({ id, hub, role }: { id: string; hub: boolean; role: string | 
     <>
       <p>To see usage from several machines in one place, run one Skill Hall as a hub (skill-hall ui --host 0.0.0.0) and join it from each machine.</p>
       <CopyBlock text={M.joinCommand(null)} label="Join a hub" name="start-join" />
-      <p className="text-xs text-muted-foreground">Ticks when this machine has joined a hub.</p>
+      <p className="text-xs text-muted-foreground">Joining also keeps this machine sending every 5 minutes. Ticks when this machine has joined a hub.</p>
     </>
   );
   return (

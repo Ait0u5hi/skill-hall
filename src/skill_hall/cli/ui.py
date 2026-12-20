@@ -435,7 +435,10 @@ def cmd_ui(args: argparse.Namespace) -> int:
                 server.hub = Hub(Keys(keys_file(cfg.path)), state_dir(os.environ, home))
         s = catalog["summary"]
         print(f"skill-hall ui: {s['skills']} skills, check {check_word(s)}")
-        print(f"Open {server.url}" + (f"  (from another machine: {server.lan_url})" if server.lan_url else ""))
+        # lan_url is this machine's own network address: right on a flat network, wrong behind port forwarding (a VM or
+        # container answers at its host's address). The page's join lines use the address the browser opened it at.
+        print(f"Open {server.url}" + (f"  (from another machine: {cfg.ui_public_url or server.lan_url}, or the address "
+                                      "that forwards to this machine)" if server.lan_url else ""))
         if server.network:
             own = (f"your own browser on this machine at http://{LOOPBACK}:{server.port}/ needs none"
                    if server.serves_loopback else
@@ -452,7 +455,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
                       "an admin\n(it works for a day, until it is used or a new start prints another; only this "
                       f"terminal shows it):\n  {server.setup_url}")
                 if server.lan_url and not cfg.ui_public_url:
-                    print(f"  (from another machine: {server.lan_url}#setup={server.setup_code})")
+                    print(f"  (from another machine: {server.lan_url}#setup={server.setup_code}; behind port "
+                          f"forwarding, the forwarded address with #setup={server.setup_code})")
                 if server.first_account_seconds and not (cfg.ui_public_url or "").startswith("https://"):
                     print(f"Or, for the next {server.first_account_seconds // 60} minutes, open this page from a "
                           "browser on your local network: it offers to make the first account itself "
