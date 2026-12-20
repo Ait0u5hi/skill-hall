@@ -137,21 +137,24 @@ SHOTS = [  # file stem, route, full page
 ]
 
 
-# The repository's social preview: 1280 x 640, a solid background (GitHub's advice), the name, the line and the
-# overview screenshot cut to fit.
+# The repository's social preview: 1280 x 640 on a solid background (GitHub's advice). GitHub's card template asks for a
+# 40pt (80 px) border that may be cropped, so the name, the line and the screenshot's frame all sit inside 80..1200 x
+# 80..560; only the background reaches the edge.
 CARD = """<!doctype html><html><head><style>
 body {{ margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #09090b; color: #fafafa;
-  font-family: system-ui, sans-serif; display: flex; }}
-.text {{ flex: 0 0 540px; padding: 96px 40px 0 72px; box-sizing: border-box; }}
-h1 {{ font-size: 72px; margin: 0 0 28px; letter-spacing: -2px; white-space: nowrap; }}
-p {{ font-size: 34px; line-height: 1.3; margin: 0 0 28px; color: #d4d4d8; }}
-.tools {{ font-size: 20px; color: #22d3ee; font-family: ui-monospace, monospace; line-height: 1.6; }}
-.shot {{ flex: 1; padding-top: 72px; overflow: hidden; }}
-.shot img {{ width: 980px; border-radius: 16px 0 0 0; border: 1px solid #27272a; }}
-</style></head><body><div class="text"><h1>skill-hall</h1>
+  font-family: system-ui, sans-serif; }}
+.safe {{ position: absolute; left: 96px; top: 96px; width: 1088px; height: 448px; display: flex; gap: 40px;
+  align-items: center; }}
+.text {{ flex: 0 0 420px; }}
+h1 {{ font-size: 68px; margin: 0 0 24px; letter-spacing: -2px; white-space: nowrap; }}
+p {{ font-size: 32px; line-height: 1.3; margin: 0 0 28px; color: #d4d4d8; }}
+.tools {{ font-size: 19px; color: #22d3ee; font-family: ui-monospace, monospace; line-height: 1.6; }}
+.shot {{ flex: 1; height: 448px; overflow: hidden; border-radius: 14px; border: 1px solid #3f3f46; }}
+.shot img {{ width: 900px; display: block; }}
+</style></head><body><div class="safe"><div class="text"><h1>skill-hall</h1>
 <p>Know which agent skills earn their place.</p>
 <div class="tools">catalog &middot; usage &middot; cost<br>with/without evals<br>lint &middot; security scan</div></div>
-<div class="shot"><img src="data:image/png;base64,{shot}"></div></body></html>"""
+<div class="shot"><img src="data:image/png;base64,{shot}"></div></div></body></html>"""
 
 
 def social_card(browser, shot: Path, out: Path) -> None:
