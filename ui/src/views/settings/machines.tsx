@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConfirm } from "@/components/workbench/confirm";
 import { logAction } from "@/components/workbench/log";
-import { listMachines, type Machine, renameMachine, revokeMachine, signinState } from "../../api";
-import { hashHref, M, Note, useApp } from "../../app/core";
+import { listMachines, type Machine, renameMachine, revokeMachine, signinState, waitingCodes } from "../../api";
+import { CopyBlock, Facts, hashHref, M, Note, useApp } from "../../app/core";
 
 // Live, silent or stale, from when the hub last heard from the machine.
 function Liveness({ m }: { m: Machine }) {
@@ -66,7 +66,11 @@ export function Machines() {
     signinState().then((s) => live && setAdmin(s.role === "admin"), () => live && setAdmin(false));
     return () => { live = false; };
   }, [hub]);
-  const read = useCallback(() => { listMachines().then(setMachines, () => setMachines(null)); }, []);
+  const [waiting, setWaiting] = useState<Array<{ name: string; seconds_left: number }>>([]);
+  const read = useCallback(() => {
+    listMachines().then(setMachines, () => setMachines(null));
+    waitingCodes().then(setWaiting, () => setWaiting([]));
+  }, []);
   useEffect(() => {
     if (!hub) return undefined;
     read();
@@ -107,6 +111,19 @@ export function Machines() {
             {machines.map((m) => <MachineRow key={m.name} m={m} admin={admin} onRename={rename} onRevoke={revoke} />)}
           </ul>
         )}
+      {waiting.length > 0 && (
+        <div className="space-y-1 border-t pt-3" data-waiting={waiting.length}>
+          <h3 className="sh-mono-label">Join lines waiting</h3>
+          <ul className="text-sm">{waiting.map((w) => <li key={w.name}><strong>{w.name}</strong> <span className="text-xs text-muted-foreground">works for {Math.max(1, Math.ceil(w.seconds_left / 60))} more min, once</span></li>)}</ul>
+          <Note className="text-xs">A line that is not used simply runs out; a new line for the same name ends the old one.</Note>
+        </div>
+      )}
+      <div className="space-y-2 border-t pt-3">
+        <h3 className="sh-mono-label">What machines send</h3>
+        <Facts rows={[["Usage and skill lists", "every 5 minutes, and at once when a machine joins"],
+          ["Snags (free text)", ctx.bundle.settings && ctx.bundle.settings.hub && ctx.bundle.settings.hub.send_snags ? "on, for this machine's own pushes (hub.send_snags)" : "off unless a machine turns it on: skill-hall config set hub.send_snags true, there"]]} />
+        <CopyBlock text="skill-hall hub status" label="On a machine: what it sends, and how the last send went" name="hub-status" />
+      </div>
       <p role="status" aria-live="polite" className="text-sm">{said}</p>
       {dialog}
     </div>

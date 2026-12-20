@@ -19,6 +19,11 @@ export function Other({ s }: { s: Any }) {
         {usage.window_days && <div className="space-y-1"><p className="text-xs text-muted-foreground">Back to the default (30 days)</p><CopyBlock text={M.configCommand("usage.window_days", null)} label="Back to the default" name="config-command" /></div>}
       </div>
       <Note className="text-xs"><span data-state="not-in-file">The page picks a new window up when skill-hall ui starts again.</span></Note>
+      <div className="space-y-2 border-t pt-4">
+        <h3 className="sh-mono-label">Security scan</h3>
+        <Facts rows={[["Lists and fails on", `${(s.scan && s.scan.min_severity) || "medium"} and above${s.scan && s.scan.min_severity ? " (from the file)" : " (the default)"}`]]} />
+        <Note className="text-xs">Set it in the file under <code className="sh-code">scan: min_severity:</code> (low, medium, high or critical).</Note>
+      </div>
     </>
   );
 }

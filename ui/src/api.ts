@@ -170,6 +170,9 @@ export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines
 /** Get started's first answer, kept in the configuration file (an admin only): "hub" or "local". */
 export const setMode = (mode: "hub" | "local") => postJSON<{ mode: string; job: Job | null }>("api/settings/mode", { mode });
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
+// The join lines made on this hub and not used yet (an admin's view): each name and how long it still works.
+export const waitingCodes = () => getJSON<{ waiting?: Array<{ name: string; seconds_left: number }> }>("api/machines")
+  .then((r) => (r && Array.isArray(r.waiting) ? r.waiting : []));
 export const renameMachine = (name: string, to: string) =>
   postJSON<{ renamed: string; to: string; events: number }>("api/machines/rename", { name, to });
 /** A one-time code for a machine to join this hub with (an admin only): `hub join URL --pair CODE`. */
