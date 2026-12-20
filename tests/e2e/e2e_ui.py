@@ -472,12 +472,27 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
         r.check(not stray_words(w), f"{label}: the first-run state prints no empty part", str(stray_words(w)))
         welcome = p.locator('[data-state="welcome"]').text_content() or ""
         r.check("Welcome to Skill Hall" in welcome, f"{label}: an empty page welcomes and says what Skill Hall is", welcome[:200])
-        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("skills", "usage", "machines", "see")}
-        r.check(steps == {"skills": "no", "usage": "no", "machines": "no", "see": "no"},
-                f"{label}: no Get started step is ticked on an empty home", str(steps))
+        # Get started asks first: a hub, or just this machine (suggested here: the page is this machine's own).
+        r.check(p.locator('[data-part="choose-mode"] button[data-mode]').count() == 2
+                and p.locator("[data-step]").count() == 0,
+                f"{label}: Get started first asks how this Skill Hall is used, with no steps yet")
+        p.locator('[data-mode="local"]').click()
+        p.wait_for_selector('[data-step="skills"]', timeout=60000)
+        order = [p.locator("[data-step]").nth(i).get_attribute("data-step")
+                 for i in range(p.locator("[data-step]").count())]
+        r.check(order == ["skills", "more", "usage", "machines"],
+                f"{label}: just this machine starts from its own folders, then more skills, usage, a hub", str(order))
+        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in order}
+        r.check(set(steps.values()) == {"no"}, f"{label}: no Get started step is ticked on an empty home", str(steps))
+        r.check(p.locator('[data-step="skills"] [data-state="no-skills"]').count() == 1
+                and p.locator("#first-run").count() == 0,
+                f"{label}: the folder scan is the first step itself, not a second panel")
+        r.check(p.locator('[data-step="usage"]').get_attribute("data-later") == "yes",
+                f"{label}: later steps wait, one step at a time")
         r.check(p.locator('[data-step="skills"] button', has_text="Add a skill").count() == 1
-                and p.locator('[data-step="skills"] button', has_text="Add a source folder").count() == 1,
+                and p.locator('[data-step="skills"] button', has_text="Add your skills folder").count() == 1,
                 f"{label}: the first step opens the existing Add a skill and Add a source dialogs")
+        p.locator('[data-step="more"] > button').click()
         listed = p.locator('[data-part="find-skills"] li[data-skill]')
         names = [listed.nth(i).get_attribute("data-skill") for i in range(listed.count())]
         r.check(len(names) == 8 and "skill-creator" in names and all(
@@ -1019,6 +1034,9 @@ def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
     config = hub.config({"sources": [
         {"path": "~/library/team", "from": {"machine": "workstation", "path": "~/src/team", "how": "copied every hour"}},
         "~/notes"]})
+    # As a person writes it (block YAML), so the page can add ui.mode to it; the fixture's JSON is a flow mapping.
+    config.write_text("sources:\n  - path: ~/library/team\n    from:\n      machine: workstation\n"
+                      "      path: ~/src/team\n      how: copied every hour\n  - ~/notes\n", encoding="utf-8")
     state = hub.home / ".local" / "state" / "skill-hall"
     state.mkdir(parents=True, exist_ok=True)
     (state / "added.jsonl").write_text(json.dumps({"at": "2026-12-18T13:40:00Z", "name": "from-link",
@@ -1074,10 +1092,15 @@ def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
         rows = {k: (p.locator(f'[data-origin="{k}"] td').last.text_content() or "").strip() for k in ("from", "added")}
         r.check(rows == {"from": "2", "added": "1"}, "populated: two skills from workstation, one added on the page", str(rows))
         w.go(url + "#/settings/start")
-        p.wait_for_selector('[data-step="machines"][data-done="yes"]', timeout=20000)
-        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("skills", "usage", "machines")}
-        r.check(steps == {"skills": "yes", "usage": "yes", "machines": "yes"},
-                "populated: skills, usage and the machine tick from real state", str(steps))
+        r.check(p.locator('[data-part="choose-mode"] [data-mode="hub"][aria-pressed="false"]').count() == 1,
+                "populated: Get started asks the way first, suggesting a hub on a served address")
+        p.locator('[data-mode="hub"]').first.click()
+        p.wait_for_selector('[data-step="machines"][data-done="yes"]', timeout=60000)
+        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("machines", "skills")}
+        r.check(steps == {"machines": "yes", "skills": "yes"},
+                "populated: as a hub, the machine and the skills tick from real state", str(steps))
+        r.check(p.locator('[data-part="choose-mode"] [data-mode="hub"][aria-pressed="true"]').count() == 1,
+                "populated: Settings shows the way chosen, to change it")
         w.go(url + "#/")
         p.locator('[data-welcome="dismiss"]').click()
         r.check(p.locator('[data-state="origin-welcome"]').count() == 0, "populated: Got it hides the welcome")
@@ -1359,7 +1382,7 @@ def eval_home(h) -> str:
     (folder / "tidy-1.json").write_text(json.dumps(record), encoding="utf-8")
     # A few weeks of runs and their ends, so the Trends page draws its charts.
     events = []
-    for days in (1, 3, 9, 10, 16, 30, 45):
+    for days in (1, 3, 9, 10, 16, 29, 45):  # 29, not 30: a run exactly 30 days old leaves the window as the test runs
         ts = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         events.append({"schema": "skill-use/0", "ts": ts, "skill": RESULT_SKILL, "invoked_by": "user" if days == 10 else "model",
                        "tool": "claude-code", "session": f"s{days}"})

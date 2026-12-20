@@ -10,7 +10,7 @@ import { StateBadge } from "@/components/workbench/state-badge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { listMachines, pairMachine, type Machine } from "../api";
+import { listMachines, pairMachine, setMode, waitForJob, type Machine } from "../api";
 import { AddSkill } from "./add-skill";
 import { AddSource } from "./add-source";
 import { type Any, Card, CopyBlock, Link, M, Note, useApp, When } from "./core";
@@ -38,7 +38,7 @@ export function useFlag(key: string): [boolean, (on: boolean) => void] {
 // poll reads them again every few seconds while true (a join line is waiting), so a machine that joins shows here.
 export function useMachines(poll = false): Machine[] | null | undefined {
   const { bundle } = useApp();
-  const hub = bundle.signin === true;
+  const hub = M.servedOnNetwork(bundle) as boolean;
   const [machines, setMachines] = useState<Machine[] | null | undefined>(hub ? undefined : null);
   useEffect(() => {
     if (!hub) return;
@@ -165,7 +165,100 @@ export function JoinMachine() {
   );
 }
 
-function StepBody({ id, hub }: { id: string; hub: boolean }) {
+/** Where the scan looked for skills on this machine, each folder with what it held, and how to add one. */
+export function ScanFolders() {
+  const { idx } = useApp();
+  const { folders, config } = M.searchedFolders(idx.catalog);
+  return (
+    <div data-state="no-skills" className="space-y-3 text-sm">
+      <p>skill-hall looked in {M.countOf(folders.length, "folder")} and found no SKILL.md. Add the folder where your skills
+        live; the scan then runs again.</p>
+      <ul aria-label="Where the scan looked" className="space-y-1">
+        {folders.map((f: Any) => <li key={f.path}><code className="sh-code">{f.path}</code> <span className="text-muted-foreground">{f.what}</span></li>)}
+        <li data-config="line"><code className="sh-code">{config.path}</code> <span className="text-muted-foreground">{config.what}</span></li>
+      </ul>
+      <div className="flex flex-wrap gap-2"><AddSource label="Add your skills folder" /><AddSkill variant="outline" /></div>
+      <p>Or add to <code className="sh-code">{config.path}</code>, with your own folder:</p>
+      <CopyBlock text={M.SOURCE_SNIPPET} label="The lines to add" name="sources" />
+    </div>
+  );
+}
+
+/** Get started's first question: a hub for several machines, or just this machine. The answer (an admin's) goes in
+ *  the configuration file, so every browser gets the same guide; a rescan brings it to the page. */
+export function ChooseMode({ onDone }: { onDone?: () => void }) {
+  const { bundle } = useApp();
+  const current = M.startMode(bundle.settings);
+  const suggested = M.suggestedMode(bundle);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const choose = async (role: "hub" | "local") => {
+    setBusy(true); setError("");
+    try {
+      const r = await setMode(role);
+      logAction("start.mode", { mode: role });
+      await waitForJob(r.job);
+      onDone?.();
+      window.location.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "It was not kept.");
+      setBusy(false);
+    }
+  };
+  const choice = (role: "hub" | "local", title: string, what: string, note: string) => (
+    <button type="button" data-mode={role} disabled={busy} aria-pressed={current === role} onClick={() => void choose(role)}
+      className={cn("block rounded-xl bg-background p-4 text-left ring-1 ring-border hover:ring-primary focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60",
+        (current ?? suggested) === role && "ring-2 ring-primary")}>
+      <span className="block text-base font-semibold">{title}</span>
+      <span className="mt-1 block text-sm">{what}</span>
+      <span className="mt-2 block text-xs text-muted-foreground">{note}</span>
+    </button>
+  );
+  return (
+    <div data-part="choose-mode" className="space-y-3">
+      <p className="font-semibold">How will you use this Skill Hall?</p>
+      <p className="text-sm text-muted-foreground">This picks the steps below. You can change it later in Settings, Get started.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {choice("hub", "A hub for several machines", "Your laptops and servers send which skills their agents run to this page; keep a shared set of skills here for them.",
+          suggested === "hub" ? "Suggested: this page is open on the network." : "Other machines join it with one line each.")}
+        {choice("local", "Just this machine", "Find the skills in this machine's folders, add more, and see which ones your agents run.",
+          suggested === "local" ? "Suggested: this page is for this machine's own browser." : "Its own scan of ~/.claude/skills and the other agent folders.")}
+      </div>
+      {error && <p role="alert" className="text-sm text-[var(--wb-s-red,var(--destructive))]">{error}</p>}
+    </div>
+  );
+}
+
+function StepBody({ id, hub, role }: { id: string; hub: boolean; role: string | null }) {
+  if (id === "skills" && role === "local") return (
+    <>
+      <ScanFolders />
+      <p className="text-xs text-muted-foreground">Ticks when the scan finds a skill. With no source yet, the first skill you add goes into a new ~/skills folder.</p>
+    </>
+  );
+  if (id === "more") return (
+    <>
+      <FindSkills />
+      <div><AddSkill variant="outline" label="Add from a link or file" /></div>
+      <p className="text-xs text-muted-foreground">Ticks when a skill is added on this page.</p>
+    </>
+  );
+  if (id === "skills" && role === "hub") return (
+    <>
+      <p>Skills kept on this hub are served to your machines. Start with a few well-known ones, or add any GitHub link.</p>
+      <FindSkills />
+      <div className="flex flex-wrap gap-2"><AddSkill variant="outline" label="Add from a link or file" /><AddSource variant="outline" label="Add a source folder" /></div>
+      <p className="text-xs text-muted-foreground">Ticks when this hub has a skill.</p>
+    </>
+  );
+  if (id === "see" && role === "hub") return (
+    <>
+      <p>Each joined machine sends which skills its agents run. Runs show on Skills and Trends, per machine.</p>
+      <p>On each machine, keep it sending with <code className="sh-code">skill-hall hub push --every 300</code>, and record runs with the usage hook:</p>
+      <CopyBlock text="skill-hall usage install claude-code" label="Install the usage hook for Claude Code" name="start-usage-hub" />
+      <p className="text-xs text-muted-foreground">Ticks when the first run arrives.</p>
+    </>
+  );
   if (id === "skills") return (
     <>
       <FindSkills />
@@ -206,14 +299,28 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
   const { bundle } = useApp();
   const [hidden, setHidden] = useFlag(HIDE_STEPS);
   const [open, setOpen] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
   const doneCount = steps.filter((s: Any) => s.done).length;
-  const hub = bundle.signin === true;
+  const hub = M.servedOnNetwork(bundle) as boolean;
+  const role = M.startMode(bundle.settings) as string | null;
+  const nextAt = next ? steps.findIndex((s: Any) => s.id === next.id) : -1;
   if (place === "overview" && hidden) return null;
+  if (bundle.settings && (role === null || changing)) return (
+    <Card id="get-started" title="Get started" actions={changing ? (
+      <button type="button" onClick={() => setChanging(false)} className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Keep it as it is</button>
+    ) : null}>
+      <ChooseMode />
+    </Card>
+  );
   return (
-    <Card id="get-started" title="Get started" eyebrow={`${doneCount} of ${steps.length} done`}
+    <Card id="get-started" title="Get started" eyebrow={`${doneCount} of ${steps.length} done${role === "hub" ? " · a hub" : role === "local" ? " · just this machine" : ""}`}
       actions={place === "overview" ? (
-        <button type="button" data-start="hide" onClick={() => { logAction("start.hide"); setHidden(true); }}
-          className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Hide</button>
+        <>
+          {role && <button type="button" data-start="change" onClick={() => setChanging(true)}
+            className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Change</button>}
+          <button type="button" data-start="hide" onClick={() => { logAction("start.hide"); setHidden(true); }}
+            className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Hide</button>
+        </>
       ) : hidden ? (
         <button type="button" data-start="show" onClick={() => { logAction("start.show"); setHidden(false); }}
           className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Show on the Overview again</button>
@@ -226,9 +333,10 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
         <ol className="space-y-2">
           {steps.map((s: Any, n: number) => {
             const shown = open === s.id || (open === null && next && next.id === s.id && !s.done);
+            const later = role !== null && !s.done && nextAt >= 0 && n > nextAt && !shown;  // one step at a time
             return (
-              <li key={s.id} data-step={s.id} data-done={s.done ? "yes" : "no"}
-                className={cn("rounded-xl bg-muted/40 p-4 ring-1 ring-border", shown && !s.done && "ring-primary")}>
+              <li key={s.id} data-step={s.id} data-done={s.done ? "yes" : "no"} data-later={later ? "yes" : "no"}
+                className={cn("rounded-xl bg-muted/40 p-4 ring-1 ring-border", shown && !s.done && "ring-primary", later && "bg-transparent")}>
                 <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : s.id)}
                   className="flex w-full items-center gap-3 text-left">
                   <span aria-hidden className={cn("grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ring-2",
@@ -242,7 +350,7 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
                   </span>
                   {s.done && <StateBadge tone="positive" label="done" icon={Check} />}
                 </button>
-                {shown && <div className="mt-3 space-y-3 pl-10 text-sm">{<StepBody id={s.id} hub={hub} />}</div>}
+                {shown && <div className="mt-3 space-y-3 pl-10 text-sm">{<StepBody id={s.id} hub={hub} role={role} />}</div>}
               </li>
             );
           })}
@@ -282,7 +390,7 @@ export function OriginWelcome({ force = false }: { force?: boolean }) {
   const { steps } = useSteps();
   if (!bundle.settings || catalog.skills.length === 0 || (welcomed && !force)) return null;
   const groups = M.originGroups(idx, bundle.settings);
-  const hub = bundle.signin === true;
+  const hub = M.servedOnNetwork(bundle) as boolean;
   const total = catalog.skills.length;
   const machines = groups.filter((g: Any) => g.kind === "from" && g.machine);
   const doneCount = steps.filter((s: Any) => s.done).length;

@@ -117,3 +117,22 @@ test("the join command uses this page's origin, or a placeholder for anything od
 test("Get started is a settings section", () => {
   assert.deepEqual(m.parseRoute("#/settings/start"), { view: "settings", section: "start" });
 });
+
+test("once the way is chosen, a hub connects machines first and this machine starts from its folders", () => {
+  const hub = m.startSteps(catalog(false), { ...SETTINGS, ui: { mode: "hub" } }, [], null);
+  assert.deepEqual(hub.map((s) => s.id), ["machines", "skills", "see"]);
+  assert.equal(m.startNext(hub).id, "machines");
+  assert.equal(hub.find((s) => s.id === "machines").optional, false, "on a hub, a machine is the point");
+  const local = m.startSteps(catalog(false), { ...SETTINGS, ui: { mode: "local" }, added: [] }, null, null);
+  assert.deepEqual(local.map((s) => s.id), ["skills", "more", "usage", "machines"]);
+  assert.deepEqual(local.filter((s) => s.optional).map((s) => s.id), ["more", "machines"]);
+  const added = m.startSteps(catalog(), { ...SETTINGS, ui: { mode: "local" }, added: [{ name: "pdf" }] }, null, null);
+  assert.equal(added.find((s) => s.id === "more").done, true);
+  assert.equal(m.startMode({ ui: { mode: "elsewhere" } }), null);
+  assert.equal(m.startMode(null), null);
+  const at = (host) => ({ signin: true, settings: { ui: { served_host: host } } });
+  assert.equal(m.suggestedMode(at("0.0.0.0")), "hub");
+  assert.equal(m.suggestedMode(at("192.0.2.10")), "hub");
+  assert.equal(m.suggestedMode(at("127.0.0.1")), "local", "every ui run signs in; only the address says hub");
+  assert.equal(m.suggestedMode({}), "local");
+});

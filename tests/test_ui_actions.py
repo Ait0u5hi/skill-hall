@@ -330,6 +330,29 @@ class QuickChanges(Home):
         self.assertEqual(jobs.act("/api/machines/revoke", {"name": "laptop"}), {"revoked": "laptop"})
         self.assertEqual(keys.listing(), [])
 
+    def test_the_mode_is_hub_or_local_and_nothing_else(self):
+        jobs = self.jobs(None)
+        for given in ({"mode": "both"}, {"mode": "hub", "also": 1}, {}, {"mode": 1}):
+            with self.subTest(given=given), self.assertRaises(JobRefused) as caught:
+                jobs.act("/api/settings/mode", given)
+            self.assertEqual(caught.exception.status, 400)
+
+    def test_the_mode_is_written_into_the_file_keeping_the_rest(self):
+        from skill_hall.cli.ui import _set_mode
+        from skill_hall.config import load_config
+        file = self.home / ".config" / "skill-hall" / "config.yaml"
+        _set_mode(file, "hub", self.home)
+        self.assertEqual(file.read_text(), "ui:\n  mode: hub\n")
+        file.write_text("sources:\n  - ~/skills  # mine\nui:\n  port: 9000\n  mode: hub\n")
+        _set_mode(file, "local", self.home)
+        self.assertEqual(file.read_text(), "sources:\n  - ~/skills  # mine\nui:\n  port: 9000\n  mode: local\n")
+        self.assertEqual(load_config(file, self.home).ui_mode, "local")
+        file.write_text("ui: {port: 9000}\n")
+        with self.assertRaises(Exception):
+            _set_mode(file, "hub", self.home)
+        self.assertEqual(file.read_text(), "ui: {port: 9000}\n", "a file it cannot edit is left as it was")
+        self.assertEqual(sorted(p.name for p in file.parent.iterdir()), ["config.yaml"], "no temp file left")
+
     def test_revoke_on_a_view_that_is_not_a_hub_is_404(self):
         with self.assertRaises(JobRefused) as caught:
             self.jobs(None).act("/api/machines/revoke", {"name": "laptop"})

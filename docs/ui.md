@@ -369,6 +369,17 @@ Sources, Settings) with counts, the New evaluation button, and at its foot when 
 scanned, the check, where the page runs and the theme switch. At 767 px and under a tab bar at the
 bottom holds Overview, Skills, Evals, Trends and More, which opens the sidebar as a sheet.
 
+**Get started.** A new page first asks how it is used: **a hub for several machines** or **just
+this machine** (suggested from how it is served: a hub when other machines can reach it). An admin's
+answer goes in the configuration file as `ui: mode: hub` or `mode: local`, so every browser gets the
+same guide; Settings, Get started (or Change beside the steps) changes it. Then one step at a time:
+
+- a hub: connect your first machine (a join line made on the page), add skills to share (a short
+  list of well-known ones, or any GitHub link), see which skills run. The folder scan of the hub's
+  own folders, usually empty on a server, is left out.
+- just this machine: the folders the scan looked in and what each held (the first step itself),
+  more skills to add, the usage hook, and, optionally, sending to a hub.
+
 - **Overview**: harm first. A skill whose latest with/without test says it makes answers worse
   opens the page in red, with its win rate and the two ways forward. Then the numbers (hurts,
   helps, skills, runs), how many skills help, have no detectable effect or were never tested, the

@@ -164,6 +164,8 @@ export const passkeyOptions = () => postJSON<{ options: Record<string, unknown> 
 export const addPasskey = (credential: object, label: string) => postJSON<{ added: string }>("api/passkeys/add", { credential, label });
 export const removePasskey = (id: string) => postJSON<{ ok: boolean }>("api/passkeys/remove", { id });
 export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
+/** Get started's first answer, kept in the configuration file (an admin only): "hub" or "local". */
+export const setMode = (mode: "hub" | "local") => postJSON<{ mode: string; job: Job | null }>("api/settings/mode", { mode });
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
 /** A one-time code for a machine to join this hub with (an admin only): `hub join URL --pair CODE`. */
 export const pairMachine = (name: string) =>

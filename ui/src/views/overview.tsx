@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { AddSkill } from "../app/add-skill";
 import { AddSource } from "../app/add-source";
 import { Page, ToolPicker } from "../app/page";
-import { GetStarted, HIDE_STEPS, OriginWelcome, useFlag, useSteps, Welcome } from "../app/get-started";
+import { GetStarted, HIDE_STEPS, OriginWelcome, ScanFolders, useFlag, useSteps, Welcome } from "../app/get-started";
 import { Attention } from "./attention";
 import {
   type Any, Card, CopyBlock, Finding, Link, M, NO_MEASURES, Note, Paths, Track, Verdict, When, useApp,
@@ -211,24 +211,11 @@ function Tiers() {
   );
 }
 
+// The folder scan's own panel, only where Get started does not hold it: no way chosen yet, on a page that is not a hub.
 function FirstRun() {
   const ctx = useApp();
-  const { folders, config } = M.searchedFolders(ctx.idx.catalog);
-  return (
-    <Card title="No skills found yet" id="first-run">
-      <div data-state="no-skills" className="space-y-3 text-sm">
-        <p>skill-hall looked in {M.countOf(folders.length, "folder")} and found no SKILL.md. Add the folder where your skills
-          live; the scan then runs again.</p>
-        <ul aria-label="Where the scan looked" className="space-y-1">
-          {folders.map((f: Any) => <li key={f.path}><code className="sh-code">{f.path}</code> <span className="text-muted-foreground">{f.what}</span></li>)}
-          <li data-config="line"><code className="sh-code">{config.path}</code> <span className="text-muted-foreground">{config.what}</span></li>
-        </ul>
-        <AddSource label="Add your skills folder" />
-        <p>Or add to <code className="sh-code">{config.path}</code>, with your own folder:</p>
-        <CopyBlock text={M.SOURCE_SNIPPET} label="The lines to add" name="sources" />
-      </div>
-    </Card>
-  );
+  if (M.startMode(ctx.bundle.settings) !== null || M.suggestedMode(ctx.bundle) === "hub") return null;
+  return <Card title="No skills found yet" id="first-run"><ScanFolders /></Card>;
 }
 
 // The Get started steps over the overview until every required step is done or they are hidden in this browser.
