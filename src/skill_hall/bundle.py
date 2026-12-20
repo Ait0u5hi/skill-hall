@@ -263,8 +263,12 @@ def settings_view(cfg: Config, home: Path, served_host: str | None = None, serve
         "ignore": list(cfg.ignore),
         "ui": {"host": cfg.ui_host, "port": cfg.ui_port, "public_url": cfg.ui_public_url, "mode": cfg.ui_mode,
                "served_host": served_host,
-               "served_port": served_port, "password_set": password_set},
+               "served_port": served_port, "password_set": password_set,
+               "first_account_minutes": cfg.ui_first_account_minutes,
+               "org_login": cfg.ui_org_login is not None},  # whether it is on; never its settings
         "usage": {"window_days": cfg.usage_window_days, "in_use": cfg.usage_window},
+        "hub": {"send_snags": cfg.hub_send_snags is True},
+        "scan": {"min_severity": cfg.scan_min_severity},
         "start": start_state(cfg, home, state),
         "added": added_skills(home, state),
     }

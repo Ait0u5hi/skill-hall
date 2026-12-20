@@ -94,6 +94,9 @@ export interface Machine {
   /** When it last checked in, with or without events (a join counts). */
   last_seen?: string | null;
   events: number;
+  /** How many skills its last list named, and when it sent it; null before it sends one. */
+  skills?: number | null;
+  skills_at?: string | null;
 }
 
 // A refusal from the server: its status and the reason it gave ({"error": ...}), and the job it names, if any (a
@@ -167,6 +170,11 @@ export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines
 /** Get started's first answer, kept in the configuration file (an admin only): "hub" or "local". */
 export const setMode = (mode: "hub" | "local") => postJSON<{ mode: string; job: Job | null }>("api/settings/mode", { mode });
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
+// The join lines made on this hub and not used yet (an admin's view): each name and how long it still works.
+export const waitingCodes = () => getJSON<{ waiting?: Array<{ name: string; seconds_left: number }> }>("api/machines")
+  .then((r) => (r && Array.isArray(r.waiting) ? r.waiting : []));
+export const renameMachine = (name: string, to: string) =>
+  postJSON<{ renamed: string; to: string; events: number }>("api/machines/rename", { name, to });
 /** A one-time code for a machine to join this hub with (an admin only): `hub join URL --pair CODE`. */
 export const pairMachine = (name: string) =>
   postJSON<{ code: string; seconds: number; made: string; replaces: boolean }>("api/machines/pair", { name });

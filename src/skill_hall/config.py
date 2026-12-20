@@ -24,7 +24,7 @@ UI_MODES = ("hub", "local")  # `ui: mode:`: what Get started guides: a hub for s
 ORG_LOGIN_KEYS = ("issuer", "client_id", "roles", "groups_claim", "scope")
 ROLES = ("reader", "editor", "admin")
 USAGE_KEYS = ("window_days",)
-HUB_KEYS = ("send_snags",)
+HUB_KEYS = ("send_snags", "send_skills")
 SCAN_KEYS = ("min_severity",)
 SCAN_SEVERITIES = ("low", "medium", "high")  # skillscan.SEVERITIES
 # How far back use is counted (the Overview, the skills' measures and `scorecard`): one of these, 30 by default.
@@ -130,6 +130,7 @@ class Config:
     ui_mode: str | None = None  # `ui: mode:` hub or local, chosen on the page's Get started; None until then
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
     hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
+    hub_send_skills: bool | None = None  # `hub: send_skills:`, whether pushes send the list of skills (on unless false)
     scan_min_severity: str | None = None  # `scan: min_severity:`, what `scan` lists and fails on (medium unless set)
 
     @property
@@ -301,12 +302,16 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
     if hub is None:
         hub = {}
     if not isinstance(hub, dict):
-        raise ConfigError("hub: a mapping with 'send_snags'")
+        raise ConfigError("hub: a mapping with 'send_snags' and/or 'send_skills'")
     _no_extra(hub, HUB_KEYS, "hub")
     if "send_snags" in hub:
         if not isinstance(hub["send_snags"], bool):
             raise ConfigError("hub.send_snags: true or false")
         cfg.hub_send_snags = hub["send_snags"]
+    if "send_skills" in hub:
+        if not isinstance(hub["send_skills"], bool):
+            raise ConfigError("hub.send_skills: true or false")
+        cfg.hub_send_skills = hub["send_skills"]
 
     scan = data.get("scan")
     if scan is None:

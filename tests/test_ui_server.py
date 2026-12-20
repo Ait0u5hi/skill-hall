@@ -367,7 +367,8 @@ class SettingsSection(unittest.TestCase):
         self.assertEqual(settings["agents"]["pi"], {"enabled": True, "folders": ["~/pi-skills"], "listed": True})
         self.assertEqual(settings["agents"]["claude-code"], {"enabled": True, "folders": None, "listed": False})
         self.assertEqual(settings["ui"], {"host": None, "port": 8899, "public_url": None, "mode": None, "served_host": "127.0.0.1",
-                                          "served_port": local.port, "password_set": False})
+                                          "served_port": local.port, "password_set": False,
+                                          "first_account_minutes": 15, "org_login": False})
         self.assertNotIn(str(h.home).encode(), data)
         listing = json.loads(data)["measures"]["listing"]  # Claude Code's listing estimate, local view only
         self.assertEqual(listing["schema"], "skill-hall/listing@0")

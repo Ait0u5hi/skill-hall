@@ -69,13 +69,13 @@ SIGNIN_POSTS = ("/api/signin", "/api/signout", "/api/setup", "/api/accept", "/ap
 ROLES = ("reader", "editor", "admin")
 PAIR_MAKE = "/api/machines/pair"  # an admin makes a one-time code for a machine to join with (hub.Pairings)
 MODE_PATH = "/api/settings/mode"  # Get started's choice: a hub for several machines, or just this machine
-ADMIN_PATHS = ("/api/machines/revoke", PAIR_MAKE, MODE_PATH)  # write actions only an admin takes
+ADMIN_PATHS = ("/api/machines/revoke", "/api/machines/rename", PAIR_MAKE, MODE_PATH)  # write actions only an admin takes
 ACCOUNT_POSTS = ("/api/accounts/invite", "/api/accounts/role", "/api/accounts/delete", "/api/accounts/reset")
 PASSKEY_POSTS = ("/api/passkeys/add-options", "/api/passkeys/add", "/api/passkeys/remove")  # a person's own passkeys
 ACCOUNTS_DB, AUDIT_LOG = "accounts.db", "audit.log"  # beside the page password's old file
 OWNER = Who("owner", "owner", "person", "admin", "owner")  # this user's own browser on this machine (SI-1)
 JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
-ACT_PATHS = ("/api/machines/revoke", PAIR_MAKE, MODE_PATH, "/api/improve/apply",  # the quick changes it can ask for, done at once
+ACT_PATHS = ("/api/machines/revoke", "/api/machines/rename", PAIR_MAKE, MODE_PATH, "/api/improve/apply",  # the quick changes it can ask for, done at once
              "/api/sources/check", "/api/sources/add", "/api/skills/check", "/api/skills/add")
 UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger body
 UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
@@ -532,7 +532,13 @@ class Handler(BaseHTTPRequestHandler):
         accounts.require(who, "reader")
         if path == "/api/machines":
             hub = self.server.hub
-            self._json(200, {"machines": hub.keys.listing() if hub else [],
+            listed = hub.keys.listing() if hub else []
+            kept = hub.inventories() if hub else {}
+            for m in listed:  # how many skills each machine said it has, and when it last said so
+                record = kept.get(m["name"]) or {}
+                m["skills"] = len(record.get("skills") or []) if record else None
+                m["skills_at"] = record.get("at")
+            self._json(200, {"machines": listed,
                              "waiting": self.server.pairings.waiting() if hub and who.role == "admin" else []},
                        body=body)
         elif path == "/api/jobs" or JOB_PATH.match(path):
@@ -861,7 +867,13 @@ class Handler(BaseHTTPRequestHandler):
         events = given.get("events")
         if not isinstance(events, list) or len(events) > EVENTS_PER_POST:
             raise Refused(400, f"send {{\"events\": [...]}} with at most {EVENTS_PER_POST} events")
-        taken, dropped = hub.take(machine, events)
+        try:
+            taken, dropped = hub.take(machine, events)
+            changed = hub.take_skills(machine, given["skills"]) if "skills" in given else False
+        except HubError:
+            raise Refused(401, "this machine's key was revoked or renamed: join again with a new join line") from None
+        if changed and self.server.jobs is not None:
+            self.server.jobs.rescan_soon()
         if taken and self.server.jobs is not None:
             self.server.jobs.rescan_soon()  # the page shows them on its next load, with no restart
         self._json(200, {"machine": machine, "taken": taken, "dropped": dropped})

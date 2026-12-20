@@ -1103,7 +1103,8 @@ export function searchedFolders(catalog) {
 
 export const SETTINGS_SECTIONS = [
   ["sources", "Sources"], ["ignore", "Ignore list"], ["forks", "Known forks"], ["agents", "Agent tool folders"],
-  ["access", "Page access"], ["accounts", "Accounts"], ["other", "Usage and checks"], ["start", "Get started"],
+  ["machines", "Machines"], ["access", "Page access"], ["accounts", "Accounts"], ["other", "Usage and checks"],
+  ["start", "Get started"],
 ];
 
 // The roles an account may have, least first, with what each may do (server.py ROLES).
@@ -1491,9 +1492,11 @@ export function totalRuns(measures) {
   return Object.values(skills).reduce((n, s) => n + (s && typeof s.runs === "number" ? s.runs : 0), 0);
 }
 
-export function startSteps(catalog, settings, machines, measures) {
+export function startSteps(catalog, settings, machines, measures, skipped = []) {
   const start = (settings && settings.start) || {};
   const skills = catalog.skills.length;
+  // On a hub, the machines that sent a list of their skills: they bring skills the hub need not hold itself.
+  const bringing = (machines || []).filter((x) => x && typeof x.skills === "number" && x.skills > 0);
   const pushed = (machines || []).filter((x) => x && (x.last_push || x.events > 0));
   // A machine that joined checks in at once, before it has usage to send: it counts as connected.
   const joined = (machines || []).filter((x) => x && (x.last_seen || x.last_push || x.events > 0));
@@ -1518,22 +1521,35 @@ export function startSteps(catalog, settings, machines, measures) {
     done.more = added > 0;
     detail.more = added ? `${countOf(added, "skill")} added on this page.` : "";
     if (role === "hub") {
-      done.see = runs > 0;
-      detail.see = runs > 0 ? `${countOf(runs, "run")} so far.` : "";
+      const elsewhere = ((measures && measures.on_machines) || []).reduce((n, r) => n + (r && r.runs ? r.runs : 0), 0);
+      done.see = runs > 0 || elsewhere > 0;
+      detail.see = done.see ? `${countOf(runs + elsewhere, "run")} so far.` : "";
+      if (bringing.length) {
+        done.skills = true;
+        const brought = bringing.map((x) => `${x.name} brings ${countOf(x.skills, "skill")}`).join(", ");
+        detail.skills = skills > 0 ? `${countOf(skills, "skill")} kept here; ${brought}.` : `${brought}.`;
+      }
     }
-    return MODE_STEPS[role].map(([id, title, optional]) => ({ id, title, done: done[id], optional, detail: detail[id] }));
+    return withSkips(MODE_STEPS[role].map(([id, title, optional]) => ({ id, title, done: done[id], optional, detail: detail[id] })), skipped);
   }
-  return START_STEPS.map(([id, title]) => ({ id, title, done: done[id], optional: id === "machines", detail: detail[id] }));
+  return withSkips(START_STEPS.map(([id, title]) => ({ id, title, done: done[id], optional: id === "machines", detail: detail[id] })), skipped);
+}
+
+// Steps a person chose to skip (in this browser): marked skipped, never done; a step that is done is not skipped.
+function withSkips(steps, skipped) {
+  const set = new Set(Array.isArray(skipped) ? skipped : []);
+  return steps.map((s) => ({ ...s, skipped: !s.done && set.has(s.id) }));
 }
 
 // The required steps all done: the guide folds away (an optional step never holds it open).
 export function startFinished(steps) {
-  return steps.filter((s) => !s.optional).every((s) => s.done);
+  return steps.filter((s) => !s.optional).every((s) => s.done || s.skipped);
 }
 
 // The step to do next: the first required step not done, else the first optional one, else null.
 export function startNext(steps) {
-  return steps.find((s) => !s.optional && !s.done) || steps.find((s) => !s.done) || null;
+  const todo = (s) => !s.done && !s.skipped;
+  return steps.find((s) => !s.optional && todo(s)) || steps.find(todo) || null;
 }
 
 // What another machine runs to join this hub: this page's own origin (what the browser used to reach it); join asks

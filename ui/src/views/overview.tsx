@@ -218,17 +218,22 @@ function MachineSkills() {
   const rows = ((ctx.bundle.measures && ctx.bundle.measures.on_machines) || []) as Any[];
   if (!rows.length) return null;
   return (
-    <Card title="Skills run on joined machines" id="elsewhere" eyebrow={M.countOf(rows.length, "skill")}>
-      <Note className="text-xs">This hub has no copy of these, so it shows their runs only. Add one here (Add a skill) for its details and tests.</Note>
+    <Card title="Skills on joined machines" id="elsewhere" eyebrow={M.countOf(rows.length, "skill")}>
+      <Note className="text-xs">The skills your machines have or ran that this hub keeps no copy of, most runs first. Add one here (Add a skill) for its details and tests.</Note>
       <ul className="divide-y rounded-xl bg-muted/40" data-elsewhere={rows.length}>
-        {rows.map((r: Any) => (
-          <li key={r.name} data-skill={r.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-            <strong className="font-mono">{r.name}</strong>
-            <span className="wb-num text-muted-foreground">{M.countOf(r.runs, "run")}</span>
-            <span className="text-xs text-muted-foreground">on {r.machines.join(", ")}</span>
-            <span className="ml-auto text-xs text-muted-foreground">last {M.relativeTime(r.last_used) || r.last_used}</span>
-          </li>
-        ))}
+        {rows.map((r: Any) => {
+          const on = (r.on || []) as string[];
+          const ran = (r.machines || []) as string[];
+          return (
+            <li key={r.name} data-skill={r.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+              <strong className="font-mono">{r.name}</strong>
+              <span className="wb-num text-muted-foreground">{r.runs ? M.countOf(r.runs, "run") : "no runs yet"}</span>
+              <span className="text-xs text-muted-foreground">{on.length ? `on ${on.join(", ")}` : `ran on ${ran.join(", ")}`}</span>
+              {r.last_used && <span className="ml-auto text-xs text-muted-foreground">last {M.relativeTime(r.last_used) || r.last_used}</span>}
+              {r.description && <span className="basis-full truncate text-xs text-muted-foreground">{r.description}</span>}
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );

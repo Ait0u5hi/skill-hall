@@ -17,7 +17,7 @@ from .. import addskill, service
 from ..bundle import BundleError, remove_marked_folder, settings_view, write_bundle
 from ..catalog import build_catalog
 from ..config import UI_MODES, Config, ConfigError, load_config
-from ..hub import MACHINE, Hub, Keys, keys_file
+from ..hub import MACHINE, Hub, HubError, Keys, keys_file
 from ..jobs import JobRefused, Jobs
 from ..improve import ImproveError, apply_proposal, apply_targets, improve_view
 from ..library import LibraryError, find_skills_ref
@@ -318,7 +318,25 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             with acting:
                 if not server.hub.keys.revoke(name):
                     raise JobRefused(404, f"no machine named {name} has a key")
-            return {"revoked": name}
+                server.hub.forget(name)
+            return {"revoked": name, "rescan": True}
+        if path == "/api/machines/rename":
+            if set(given) - {"name", "to"}:
+                raise JobRefused(400, "send the machine's name and its new name (to)")
+            name, to = given.get("name"), given.get("to")
+            if server.hub is None:
+                raise JobRefused(404, "this skill-hall ui is not a hub")
+            if not isinstance(name, str) or not MACHINE.match(name) or not isinstance(to, str):
+                raise JobRefused(400, "name: a machine name as skill-hall hub keys list shows it; to: its new name")
+            if any(w.get("name") == to for w in (server.pairings.waiting() if getattr(server, "pairings", None) else [])):
+                raise JobRefused(409, f"a join line for {to} is waiting: let it run out (10 minutes) or use it, then rename")
+            with acting:
+                try:
+                    renamed = server.hub.rename(name, to)
+                except HubError as no:
+                    raise JobRefused(409 if "has a key already" in str(no) else
+                                     404 if "no machine named" in str(no) else 400, str(no)) from None
+            return {"renamed": name, "to": to, "events": renamed, "rescan": True}
         if path == "/api/settings/mode":
             if set(given) - {"mode"} or given.get("mode") not in UI_MODES:
                 raise JobRefused(400, "mode: hub or local")

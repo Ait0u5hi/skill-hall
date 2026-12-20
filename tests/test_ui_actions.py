@@ -347,8 +347,44 @@ class QuickChanges(Home):
             with self.subTest(given=given), self.assertRaises(JobRefused) as caught:
                 jobs.act("/api/machines/revoke", given)
             self.assertEqual(caught.exception.status, status)
-        self.assertEqual(jobs.act("/api/machines/revoke", {"name": "laptop"}), {"revoked": "laptop"})
+        self.assertEqual(jobs.act("/api/machines/revoke", {"name": "laptop"})["revoked"], "laptop")
         self.assertEqual(keys.listing(), [])
+
+    def test_rename_keeps_the_key_and_refuses_a_taken_or_bad_name(self):
+        from skill_hall.hub import Hub, Keys
+        keys = Keys(self.home / "hub-keys.json")
+        key = keys.add("laptopdesk")
+        keys.add("other")
+        jobs = self.jobs(Hub(keys, self.home / "state"))
+        for given, status in (({"name": "laptopdesk"}, 400), ({"name": "laptopdesk", "to": "x", "also": 1}, 400),
+                              ({"name": "nope", "to": "x"}, 404), ({"name": "laptopdesk", "to": "other"}, 409),
+                              ({"name": "laptopdesk", "to": "Bad Name"}, 400)):
+            with self.subTest(given=given), self.assertRaises(JobRefused) as caught:
+                jobs.act("/api/machines/rename", given)
+            self.assertEqual(caught.exception.status, status)
+        answer = jobs.act("/api/machines/rename", {"name": "laptopdesk", "to": "desk"})
+        self.assertEqual((answer["renamed"], answer["to"], answer["events"]), ("laptopdesk", "desk", 0))
+        self.assertEqual(keys.machine_of(f"Bearer {key}"), "desk")
+
+    def test_rename_to_a_name_with_a_waiting_join_line_is_refused(self):
+        from types import SimpleNamespace
+
+        from skill_hall.cli.ui import _ui_jobs
+        from skill_hall.hub import Hub, Keys
+        keys = Keys(self.home / "hub-keys.json")
+        keys.add("laptopdesk")
+        server = SimpleNamespace(hub=Hub(keys, self.home / "state"),
+                                 pairings=SimpleNamespace(waiting=lambda: [{"name": "desk", "seconds_left": 300}]))
+        cfg = SimpleNamespace(path=self.home / ".config" / "skill-hall" / "config.yaml")
+        jobs = _ui_jobs(cfg, self.home, self.home / "run", server, "127.0.0.1", {"skills": [], "instances": []})
+        with self.assertRaises(JobRefused) as caught:
+            jobs.act("/api/machines/rename", {"name": "laptopdesk", "to": "desk"})
+        self.assertEqual(caught.exception.status, 409)
+
+    def test_rename_is_for_admins_only(self):
+        from skill_hall import server as srv
+        self.assertIn("/api/machines/rename", srv.ADMIN_PATHS)
+        self.assertIn("/api/machines/rename", srv.ACT_PATHS)
 
     def test_the_mode_is_hub_or_local_and_nothing_else(self):
         jobs = self.jobs(None)

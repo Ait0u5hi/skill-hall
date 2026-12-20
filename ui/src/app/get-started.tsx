@@ -29,6 +29,20 @@ function store(key: string, on: boolean): void {
   } catch { /* storage can be blocked: the choice lasts this visit */ }
 }
 
+// The steps skipped in this browser, one stored flag each; one shared state, so the Overview and Settings agree.
+const SKIPPED = "skill-hall:get-started-skipped:";
+const skipListeners = new Set<() => void>();
+export function useSkipped(ids: string[]): [string[], (id: string, on: boolean) => void] {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const on = () => bump((n) => n + 1);
+    skipListeners.add(on);
+    return () => { skipListeners.delete(on); };
+  }, []);
+  const skipped = ids.filter((id) => stored(SKIPPED + id));
+  return [skipped, (id: string, on: boolean) => { store(SKIPPED + id, on); skipListeners.forEach((f) => f()); }];
+}
+
 export function useFlag(key: string): [boolean, (on: boolean) => void] {
   const [on, setOn] = useState(() => stored(key));
   return [on, (v: boolean) => { store(key, v); setOn(v); }];
@@ -59,8 +73,9 @@ export function useSteps() {
   const machines = useMachines(waiting);
   const anyJoined = (machines || []).some((m) => m.last_seen || m.last_push);
   useEffect(() => { if (anyJoined) setWaiting(false); }, [anyJoined]);
-  const steps = M.startSteps(catalog, bundle.settings, machines, bundle.measures);
-  return { steps, machines, finished: M.startFinished(steps) as boolean, next: M.startNext(steps) };
+  const [skipped, setSkipped] = useSkipped(["skills", "more", "usage", "machines", "see"]);
+  const steps = M.startSteps(catalog, bundle.settings, machines, bundle.measures, skipped);
+  return { steps, machines, finished: M.startFinished(steps) as boolean, next: M.startNext(steps), setSkipped };
 }
 
 // Well-known public skills to start with, each checked before it is added. Anthropic's own collection: open
@@ -238,7 +253,8 @@ function StepBody({ id, hub, role }: { id: string; hub: boolean; role: string | 
   );
   if (id === "skills" && role === "hub") return (
     <>
-      <p>Skills kept on this hub are served to your machines. Start with a few well-known ones, or add any GitHub link.</p>
+      <p>Machines that joined bring their own skills: the Overview lists them under Skills on joined machines. Keep a
+        shared copy here of any you want every machine to have, or start with a few well-known ones.</p>
       <FindSkills />
       <div className="flex flex-wrap gap-2"><AddSkill variant="outline" label="Add from a link or file" /><AddSource variant="outline" label="Add a source folder" /></div>
       <p className="text-xs text-muted-foreground">Ticks when this hub has a skill.</p>
@@ -246,9 +262,10 @@ function StepBody({ id, hub, role }: { id: string; hub: boolean; role: string | 
   );
   if (id === "see" && role === "hub") return (
     <>
-      <p>Each joined machine sends which skills its agents run. Runs show on Skills and Trends, per machine.</p>
-      <p>On each machine, keep it sending with <code className="sh-code">skill-hall hub push --every 300</code>, and record runs with the usage hook:</p>
-      <CopyBlock text="skill-hall usage install claude-code" label="Install the usage hook for Claude Code" name="start-usage-hub" />
+      <p>Each joined machine sends which skills its agents run every 5 minutes; its join line set that up, and turned on
+        Claude Code's usage hook there. Runs show on the Overview, and on Skills and Trends for the skills kept here.</p>
+      <p>For another agent tool on a machine, this prints what to add there:</p>
+      <CopyBlock text="skill-hall usage install codex" label="The usage hook for another agent tool" name="start-usage-hub" />
       <p className="text-xs text-muted-foreground">Ticks when the first run arrives.</p>
     </>
   );
@@ -288,12 +305,12 @@ function StepBody({ id, hub, role }: { id: string; hub: boolean; role: string | 
 
 /** The Get started steps. place "overview" offers Hide; "settings" always shows them and offers to show them again. */
 export function GetStarted({ place }: { place: "overview" | "settings" }) {
-  const { steps, finished, next } = useSteps();
+  const { steps, finished, next, setSkipped } = useSteps();
   const { bundle } = useApp();
   const [hidden, setHidden] = useFlag(HIDE_STEPS);
   const [open, setOpen] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
-  const doneCount = steps.filter((s: Any) => s.done).length;
+  const doneCount = steps.filter((s: Any) => s.done || s.skipped).length;
   const hub = M.servedOnNetwork(bundle) as boolean;
   const role = M.startMode(bundle.settings) as string | null;
   const nextAt = next ? steps.findIndex((s: Any) => s.id === next.id) : -1;
@@ -325,16 +342,16 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
         </div>
         <ol className="space-y-2">
           {steps.map((s: Any, n: number) => {
-            const shown = open === s.id || (open === null && next && next.id === s.id && !s.done);
-            const later = role !== null && !s.done && nextAt >= 0 && n > nextAt && !shown;  // one step at a time
+            const shown = open === s.id || (open === null && next && next.id === s.id && !s.done && !s.skipped);
+            const later = role !== null && !s.done && !s.skipped && nextAt >= 0 && n > nextAt && !shown;  // one step at a time
             return (
-              <li key={s.id} data-step={s.id} data-done={s.done ? "yes" : "no"} data-later={later ? "yes" : "no"}
+              <li key={s.id} data-step={s.id} data-done={s.done ? "yes" : s.skipped ? "skipped" : "no"} data-later={later ? "yes" : "no"}
                 className={cn("rounded-xl bg-muted/40 p-4 ring-1 ring-border", shown && !s.done && "ring-primary", later && "bg-transparent")}>
                 <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : s.id)}
                   className="flex w-full items-center gap-3 text-left">
                   <span aria-hidden className={cn("grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ring-2",
                     s.done ? "bg-helps-bg text-helps ring-helps" : "text-muted-foreground ring-border")}>
-                    {s.done ? <Check className="size-4" /> : n + 1}
+                    {s.done ? <Check className="size-4" /> : s.skipped ? "–" : n + 1}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{s.title}</span>
@@ -342,8 +359,28 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
                     {s.detail && <span className="block text-xs text-muted-foreground">{s.detail}</span>}
                   </span>
                   {s.done && <StateBadge tone="positive" label="done" icon={Check} />}
+                  {s.skipped && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">skipped</span>}
                 </button>
-                {shown && <div className="mt-3 space-y-3 pl-10 text-sm">{<StepBody id={s.id} hub={hub} role={role} />}</div>}
+                {shown && (
+                  <div className="mt-3 space-y-3 pl-10 text-sm">
+                    <StepBody id={s.id} hub={hub} role={role} />
+                    {!s.done && (
+                      <div className="flex flex-wrap gap-2 border-t pt-3">
+                        {s.skipped ? (
+                          <button type="button" data-step-action="unskip" onClick={() => { logAction("start.unskip", { id: s.id }); setSkipped(s.id, false); }}
+                            className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Undo skip</button>
+                        ) : (
+                          <button type="button" data-step-action="skip" onClick={() => { logAction("start.skip", { id: s.id }); setSkipped(s.id, true); setOpen(null); }}
+                            className="h-8 rounded-full px-3 text-sm font-medium text-muted-foreground ring-1 ring-border hover:text-foreground">Skip this step</button>
+                        )}
+                        {n > 0 && (
+                          <button type="button" data-step-action="back" onClick={() => setOpen(steps[n - 1].id)}
+                            className="h-8 rounded-full px-3 text-sm font-medium text-muted-foreground hover:bg-muted">Back</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}

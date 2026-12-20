@@ -156,3 +156,27 @@ test("the machine name is the one typed, trimmed and lower case, or empty until 
   assert.equal(m.machineName(""), "");
   for (const bad of ["-x", "has space", "a/b", "x".repeat(64), null, undefined]) assert.equal(m.machineName(bad), "", String(bad));
 });
+
+test("a skipped step counts toward the guide but is never done, and a done step is never skipped", () => {
+  const hubSettings = { ui: { mode: "hub" }, start: {} };
+  let steps = m.startSteps(catalog(false), hubSettings, [], null, ["machines"]);
+  const by = (id) => steps.find((s) => s.id === id);
+  assert.equal(by("machines").skipped, true);
+  assert.equal(by("machines").done, false);
+  assert.equal(m.startNext(steps).id, "skills", "the next step passes over a skipped one");
+  steps = m.startSteps(catalog(false), hubSettings, [{ name: "desk", last_seen: "2026-12-20T10:00:00Z", events: 0 }],
+    null, ["machines"]);
+  assert.equal(by("machines").skipped, false, "joined after all: done, not skipped");
+  steps = m.startSteps(catalog(false), hubSettings, [], null, ["machines", "skills", "see"]);
+  assert.equal(m.startFinished(steps), true, "every required step skipped folds the guide");
+});
+
+test("on a hub, machines that bring skills tick Add skills and say how many", () => {
+  const steps = m.startSteps(catalog(false), { ui: { mode: "hub" }, start: {} },
+    [{ name: "desk", last_seen: "2026-12-20T10:00:00Z", events: 2, skills: 34 }],
+    { skills: {}, on_machines: [{ name: "pdf", runs: 2 }] });
+  const skills = steps.find((s) => s.id === "skills");
+  assert.equal(skills.done, true);
+  assert.equal(skills.detail, "desk brings 34 skills.");
+  assert.equal(steps.find((s) => s.id === "see").done, true, "runs of skills the hub lacks count as seen");
+});
