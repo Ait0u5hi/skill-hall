@@ -71,15 +71,15 @@ test("a machine that joined counts as connected before it sends usage", () => {
   assert.equal(steps.find((s) => s.id === "machines").detail, "desk joined.");
 });
 
-test("the join line installs skill-hall when missing and joins with the code, or is not made", () => {
-  const line = m.joinLine("http://hub.example:8765", "7F3K-9QXM", "linux");
-  assert.match(line, /sudo apt install -y pipx/);
-  assert.match(line, /pipx install git\+https:\/\/github\.com\/Ait0u5hi\/skill-hall/);
-  assert.ok(line.endsWith("skill-hall hub join http://hub.example:8765 --pair 7F3K-9QXM"), line);
-  assert.match(m.joinLine("http://hub.example:8765", "7F3K-9QXM", "macos"), /brew install pipx/);
+test("the join line gets uv without sudo, installs with its own Python, and joins only after that worked", () => {
+  const line = m.joinLine("http://hub.example:8765", "7F3K-9QXM");
+  assert.doesNotMatch(line, /sudo|apt|brew|pipx/);
+  assert.match(line, /command -v uv >\/dev\/null \|\| \{ curl -LsSf https:\/\/astral\.sh\/uv\/install\.sh/);
+  assert.match(line, /uv tool install --force --python 3\.12 "skill-hall @ https:\/\/github\.com\/Ait0u5hi\/skill-hall\/archive\/refs\/heads\/main\.tar\.gz"/);
+  assert.match(line, /&& "\$\(uv tool dir --bin\)\/skill-hall" hub join http:\/\/hub\.example:8765 --pair 7F3K-9QXM \|\| echo /);
   for (const [origin, code] of [["javascript:alert(1)", "7F3K-9QXM"], ["http://x/$(rm)", "7F3K-9QXM"],
     ["http://hub.example", "7f3k-9qxm"], ["http://hub.example", "7F3K-9QXM; rm -rf ~"], [null, null]]) {
-    assert.equal(m.joinLine(origin, code, "linux"), null, `${origin} ${code}`);
+    assert.equal(m.joinLine(origin, code), null, `${origin} ${code}`);
   }
 });
 

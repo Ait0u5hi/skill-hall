@@ -103,12 +103,9 @@ export function FindSkills() {
   );
 }
 
-const SYSTEMS = [{ key: "linux", label: "Linux" }, { key: "macos", label: "macOS" }];
-
 /** On a hub: name a machine, make a one-time join line for it, and see it join. An admin's action (a pairing code). */
 export function JoinMachine() {
   const [name, setName] = useState("laptop");
-  const [system, setSystem] = useState("linux");
   const [made, setMade] = useState<{ name: string; code: string; at: string; replaces: boolean } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -131,7 +128,7 @@ export function JoinMachine() {
       setBusy(false);
     }
   };
-  const line = made ? M.joinLine(window.location.origin, made.code, system) : null;
+  const line = made ? M.joinLine(window.location.origin, made.code) : null;
   return (
     <div data-part="join-machine" className="space-y-3">
       <p>Name the machine, make its join line, and paste the line in a terminal there. It installs Skill Hall if the
@@ -148,15 +145,8 @@ export function JoinMachine() {
       {error && <p role="alert" className="text-sm text-[var(--wb-s-red,var(--destructive))]">{error}</p>}
       {made && line && !joined && (
         <>
-          <div role="tablist" aria-label="The other machine's system" className="inline-flex gap-1 rounded-lg bg-muted p-1">
-            {SYSTEMS.map(({ key, label }) => (
-              <button key={key} type="button" role="tab" aria-selected={system === key} onClick={() => setSystem(key)}
-                className={cn("rounded-md px-3 py-1 text-xs", system === key ? "bg-background font-semibold shadow-sm" : "text-muted-foreground")}>
-                {label}</button>
-            ))}
-          </div>
           <CopyBlock text={line} label={`Join ${made.name} to this hub`} name="start-join-line" />
-          <p className="text-xs text-muted-foreground" data-join="waiting">Works once, for 10 minutes. Waiting for <b>{made.name}</b> to join&#8230; On Windows, paste the Linux line in WSL.</p>
+          <p className="text-xs text-muted-foreground" data-join="waiting">Works once, for 10 minutes, on Linux, macOS or WSL on Windows, with no sudo: it gets uv, which brings its own Python, if the machine has none. Waiting for <b>{made.name}</b> to join&#8230;</p>
         </>
       )}
       {joined && <p data-join="joined" className="text-sm"><StateBadge tone="positive" label="joined" icon={Check} /> <b>{joined.name}</b> joined this hub. To send which skills run there, run <code>skill-hall hub push --every 300</code> on it.</p>}

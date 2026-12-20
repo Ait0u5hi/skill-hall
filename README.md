@@ -49,24 +49,28 @@ run a command that says it does.
 
 ## Quick start
 
-Python 3.11 or newer, on Linux or macOS. skill-hall is **not on PyPI yet**, so install it from a clone. It needs
-pipx (or uv), which a fresh Ubuntu 24.04 or Debian 12 does not have, and on which `pip install --user` is refused:
+Linux or macOS (on Windows, WSL), with Python 3.11 or newer. skill-hall is **not on PyPI yet**, so install it from
+GitHub. The simplest way needs no sudo and works whatever Python the system has (Ubuntu 22.04 has 3.10): uv puts
+itself in `~/.local/bin` and brings a Python of its own.
 
 ```sh
-sudo apt install pipx          # macOS: brew install pipx
-pipx ensurepath                # then open a new terminal, so ~/.local/bin is on PATH
+command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh     # or: wget -qO- https://astral.sh/uv/install.sh | sh
+uv tool install --python 3.12 "skill-hall @ https://github.com/Ait0u5hi/skill-hall/archive/refs/heads/main.tar.gz"
+skill-hall --version           # in a new terminal, or with ~/.local/bin on PATH
 ```
 
-Then:
+From a clone instead (to change it, or with extras):
 
 ```sh
 git clone https://github.com/Ait0u5hi/skill-hall
 cd skill-hall
-pipx install .                 # or: uv tool install .
-                               # with passkey sign-in (docs/ui.md): pipx install ".[passkeys]"
-                               # with organization sign-in: pipx install ".[org-login]"
+uv tool install --python 3.12 .        # or, where the system Python is 3.11 or newer: pipx install .
+                               # with passkey sign-in (docs/ui.md): uv tool install --python 3.12 ".[passkeys]"
+                               # with organization sign-in: uv tool install --python 3.12 ".[org-login]"
 skill-hall --version
 ```
+
+A hub's page makes the line that installs and joins another machine in one paste (docs/ui.md, Team view).
 
 List every skill on this machine and open the web view:
 
