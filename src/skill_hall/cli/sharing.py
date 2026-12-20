@@ -7,16 +7,22 @@ import getpass
 import os
 import signal
 import ssl
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 from ..catalog import build_catalog
 from ..config import ConfigError, load_config
-from ..hub import HubError, Keys, claim, join, joined, keys_file, push
+from .. import sender as sender_job
+from ..agent_hooks import HooksError, add_claude_code, claude_code_path
+from ..hub import (HubError, Keys, claim, join, joined, joined_record, keys_file, last_push, leave, note_push, push,
+                   push_or_check)
+from ..service import command_parts, lingering
 from ..serve import ServeError, SkillServer, snapshot
 from ..skillscan import DEFAULT_MIN_SEVERITY
 from ..paths import HomeScrubber
-from ..usage import state_dir
+from ..usage import TOOLS, hook_command, state_dir
 from ._common import config_path, home_dir, load, raise_interrupt, user_path
 
 
@@ -63,7 +69,7 @@ def cmd_hub(args: argparse.Namespace) -> int:
     home = home_dir()
     scrub = HomeScrubber(home)
     if args.hub_command is None:
-        print("skill-hall hub: choose keys, join or push (see skill-hall hub --help)", file=sys.stderr)
+        print("skill-hall hub: choose keys, join, push, status or leave (see skill-hall hub --help)", file=sys.stderr)
         return 2
     config_file = config_path(args, home)
     if args.hub_command == "keys":
@@ -122,7 +128,35 @@ def cmd_hub(args: argparse.Namespace) -> int:
             print(f"skill-hall hub join: {scrub.text(str(exc))}", file=sys.stderr)
             return 2
         known = f" as {machine}" if machine else " without checking it"
-        print(f"skill-hall hub: joined {args.url}{known}; send this machine's usage with `skill-hall hub push`")
+        print(f"skill-hall hub: joined {args.url}{known}")
+        ok = _turn_on_usage(home, scrub) if args.usage else True
+        if args.no_service:
+            print("Send this machine's usage with `skill-hall hub push` (or `skill-hall hub push --every 300` to keep "
+                  "sending)")
+        else:
+            ok = _start_sender(config_file, home, scrub) and ok
+        return 0 if ok else 1
+    if args.hub_command == "status":
+        return _hub_status(config_file, home, scrub)
+    if args.hub_command == "leave":
+        try:
+            problems = sender_job.uninstall(home, os.environ, sender_job.installed(home, os.environ))
+        except (OSError, subprocess.SubprocessError) as exc:
+            problems = [str(exc)]
+        if problems:  # keep the address and key while the job may still run, so a second leave can stop it
+            print("skill-hall hub leave: could not stop sending, so the hub's address and key are kept; "
+                  + scrub.text("; ".join(problems)), file=sys.stderr)
+            return 2
+        try:
+            removed = leave(config_file)
+        except OSError as exc:
+            print(f"skill-hall hub leave: {scrub.text(str(exc))}", file=sys.stderr)
+            return 2
+        print("skill-hall hub: " + ("left the hub and stopped sending" if removed
+                                    else "this machine had not joined a hub; nothing to stop"))
+        print("What it sent stays on the hub until a person there revokes this machine (Settings, Machines). Usage "
+              "is still recorded here: to stop that too, remove the skill-hall hooks from the agent tool's settings "
+              "(`skill-hall usage install claude-code` shows the block).")
         return 0
     if args.every is not None and args.every < 60:
         print("skill-hall hub push: --every is 60 seconds or more", file=sys.stderr)
@@ -137,11 +171,13 @@ def cmd_hub(args: argparse.Namespace) -> int:
                     send_snags = load_config(config_file, home).hub_send_snags is True
                 except ConfigError:
                     send_snags = False
-                taken, dropped = push(state, url, key, snags=send_snags)
+                taken, dropped = (push_or_check if args.heartbeat else push)(state, url, key, snags=send_snags)
+                note_push(state, taken)
                 print(f"skill-hall hub push: the hub took {taken} event{'' if taken == 1 else 's'}"
                       + (f" and dropped {dropped} it could not read" if dropped else ""), flush=True)
             except (HubError, OSError, ValueError) as exc:
                 print(f"skill-hall hub push: {scrub.text(str(exc))}", file=sys.stderr, flush=True)
+                note_push(state, 0, scrub.text(str(exc)))
                 if args.every is None:
                     return 1
             if args.every is None:
@@ -149,3 +185,79 @@ def cmd_hub(args: argparse.Namespace) -> int:
             time.sleep(args.every)
     except KeyboardInterrupt:
         return 0
+
+
+def _turn_on_usage(home: Path, scrub: HomeScrubber) -> bool:
+    """--usage: write Claude Code's hooks when Claude Code is here; say how for the other tools."""
+    path = claude_code_path(home, dict(os.environ))
+    try:
+        done, backup = add_claude_code(path, hook_command(home=home))
+    except (HooksError, OSError) as exc:
+        print(f"Usage recording: not turned on for Claude Code: {scrub.text(str(exc))}", file=sys.stderr)
+        done, backup = "failed", None
+    if done == "added":
+        kept = f" (the file as it was is kept as {scrub.path(backup)})" if backup else ""
+        print(f"Usage recording: on for Claude Code, in {scrub.path(path)}{kept}; it counts from new sessions")
+    elif done == "present":
+        print(f"Usage recording: already on for Claude Code ({scrub.path(path)})")
+    elif done == "absent":
+        print("Usage recording: Claude Code is not set up here, so nothing was written")
+    others = ", ".join(t for t in TOOLS if t != "claude-code")
+    print(f"For another agent tool ({others}): `skill-hall usage install TOOL` prints what to add")
+    return done != "failed"
+
+
+def _start_sender(config_file: Path, home: Path, scrub: HomeScrubber) -> bool:
+    """Set up the job that sends every few minutes, or say what to run where there is no scheduler skill-hall knows."""
+    how = sender_job.kind()
+    command = command_parts(hook_command(home=None))
+    every = sender_job.EVERY_SECONDS
+    if how == "none":
+        print(f"Keep this machine sending with `skill-hall hub push --every {every}` (no systemd or launchd here "
+              "for skill-hall to set up)")
+        return True
+    env = {k: v for k, v in os.environ.items() if k == "XDG_STATE_HOME" and v.strip()}
+    try:
+        problems = sender_job.install(command, home, config_file.absolute(), os.environ, how, extra_env=env)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        problems = [str(exc)]
+    if problems:
+        try:  # leave no half-set-up job behind
+            sender_job.uninstall(home, os.environ, sender_job.installed(home, os.environ))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        print("Joined, but sending in the background did not start: " + scrub.text("; ".join(problems))
+              + f". Run `skill-hall hub push --every {every}` instead", file=sys.stderr)
+        return False
+    print(f"Sending: this machine's usage goes to the hub every {every // 60} minutes from now on, and at each "
+          "start-up (see `skill-hall hub status`; `skill-hall hub leave` stops it)")
+    if how == "systemd":
+        if lingering(getpass.getuser()) is False:
+            print("It sends while you are signed in. To send from start-up without signing in, run once: "
+                  "loginctl enable-linger")
+    return True
+
+
+def _hub_status(config_file: Path, home: Path, scrub: HomeScrubber) -> int:
+    record = joined_record(config_file)
+    url = os.environ.get("SKILL_HALL_HUB_URL", "").strip() or record.get("url")
+    if not url:
+        print("skill-hall hub: this machine has not joined a hub (`skill-hall hub join URL --pair CODE`)")
+        return 1
+    print(f"Hub: {url}")
+    print(f"Machine: {record.get('machine') or 'not checked with the hub'}")
+    try:
+        how = sender_job.installed(home, os.environ)
+        running = sender_job.status(home, os.environ, how) if how != "none" else (
+            "not set up" if sender_job.kind() != "none" else "no scheduler here")
+    except (OSError, subprocess.SubprocessError) as exc:
+        running = f"could not ask ({scrub.text(str(exc))})"
+    print(f"Sending in the background: {running}")
+    last = last_push(state_dir(os.environ, home))
+    if not last:
+        print("Last push: none yet")
+    elif last.get("ok"):
+        print(f"Last push: {last.get('at')}, the hub took {last.get('taken', 0)}")
+    else:
+        print(f"Last push: {last.get('at')}, failed: {scrub.text(str(last.get('error', '')))}")
+    return 0

@@ -486,6 +486,13 @@ def build_parser() -> argparse.ArgumentParser:
                              "the hub hands this machine its own key, so there is none to copy")
     join_p.add_argument("--no-check", action="store_true",
                         help="keep the address and key without asking the hub (it is down or not reachable yet)")
+    join_p.add_argument("--no-service", action="store_true",
+                        help="do not set up sending in the background (by default join sets up a systemd user timer "
+                             "on Linux or a launchd agent on macOS that runs `hub push` every 5 minutes and at "
+                             "start-up)")
+    join_p.add_argument("--usage", action="store_true",
+                        help="also turn usage recording on: add skill-hall's hooks to Claude Code's settings "
+                             "(~/.claude/settings.json, copied first; left alone when it has them or does not parse)")
     join_p.add_argument("--config", metavar="PATH", help=config_help)
     push_p = hub_sub.add_parser("push", help="on another machine: send the usage events written since the last push",
                                 description="Sends this machine's skill-use, skill-end and skill-cost events written "
@@ -493,7 +500,18 @@ def build_parser() -> argparse.ArgumentParser:
                                             "never recorded, and the hub keeps only each schema's fields.")
     push_p.add_argument("--every", type=int, metavar="SECONDS",
                         help="keep running and push again every SECONDS (60 or more), as a service would")
+    push_p.add_argument("--heartbeat", action="store_true",
+                        help="with nothing new to send, check in with the hub anyway, so it sees this machine is "
+                             "there (the background job runs this)")
     push_p.add_argument("--config", metavar="PATH", help=config_help)
+    status_p = hub_sub.add_parser("status", help="on another machine: the hub it joined, whether it sends in the "
+                                                 "background, and how the last push went")
+    status_p.add_argument("--config", metavar="PATH", help=config_help)
+    leave_p = hub_sub.add_parser("leave", help="on another machine: stop sending and forget the hub's address and key",
+                                 description="Stops and removes the background job and the address and key `hub join` "
+                                             "kept. What was sent stays on the hub until it revokes the machine; usage "
+                                             "hooks in agent tools stay too.")
+    leave_p.add_argument("--config", metavar="PATH", help=config_help)
 
     hv = sub.add_parser(
         "harvest",
