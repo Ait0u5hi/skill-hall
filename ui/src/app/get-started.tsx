@@ -105,7 +105,8 @@ export function FindSkills() {
 
 /** On a hub: name a machine, make a one-time join line for it, and see it join. An admin's action (a pairing code). */
 export function JoinMachine() {
-  const [name, setName] = useState("laptop");
+  // Empty, with an example as the placeholder: a prefilled name was typed after rather than replaced ("laptopdesk").
+  const [name, setName] = useState("");
   const [made, setMade] = useState<{ name: string; code: string; at: string; replaces: boolean } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,14 +115,15 @@ export function JoinMachine() {
   // Joined: a check-in by that name after this code was made (both times written by the hub, so they compare).
   const joined = made ? (machines || []).find((m) => m.name === made.name && (m.last_seen || "") >= made.at) : undefined;
   useEffect(() => { if (joined) setSeen(true); }, [joined]);
-  const known = (machines || []).some((m) => m.name === name.trim().toLowerCase());
+  const wanted = M.machineName(name);
+  const known = (machines || []).some((m) => m.name === wanted);
   const make = async () => {
     setBusy(true); setError("");
     try {
-      const r = await pairMachine(name.trim().toLowerCase());
+      const r = await pairMachine(wanted);
       logAction("machine.pair", {});
       setSeen(false);
-      setMade({ name: name.trim().toLowerCase(), code: r.code, at: r.made, replaces: r.replaces });
+      setMade({ name: wanted, code: r.code, at: r.made, replaces: r.replaces });
     } catch (e) {
       setError(e instanceof Error ? e.message : "No join line was made.");
     } finally {
@@ -136,12 +138,13 @@ export function JoinMachine() {
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void make(); }}>
         <label className="grid gap-1 text-xs text-muted-foreground">Machine name
           <Input name="machine-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off"
-            spellCheck={false} className="w-48" required pattern="[a-z0-9][a-z0-9.\-]{0,62}" />
+            placeholder="such as laptop or build-box"
+            spellCheck={false} className="w-56" required pattern="[a-z0-9][a-z0-9.\-]{0,62}" />
         </label>
-        <Button type="submit" disabled={busy || !name.trim()} data-action="make-join-line">
+        <Button type="submit" disabled={busy || !wanted} data-action="make-join-line">
           {made ? "Make a new join line" : "Make a join line"}</Button>
       </form>
-      {known && !made && <p className="text-xs text-muted-foreground" data-join="known">A machine named <b>{name.trim().toLowerCase()}</b> is already joined: a join line for it gives it a new key, and its old key stops working once the line is used.</p>}
+      {known && !made && <p className="text-xs text-muted-foreground" data-join="known">A machine named <b>{wanted}</b> is already joined: a join line for it gives it a new key, and its old key stops working once the line is used.</p>}
       {error && <p role="alert" className="text-sm text-[var(--wb-s-red,var(--destructive))]">{error}</p>}
       {made && line && !joined && (
         <>

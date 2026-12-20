@@ -1545,6 +1545,13 @@ export function startNext(steps) {
 // worked; a failure ends with one line saying so. Null when the origin or the code is not one this page made.
 const UV_INSTALLER = "https://astral.sh/uv/install.sh";
 export const SKILL_HALL_ARCHIVE = "https://github.com/Ait0u5hi/skill-hall/archive/refs/heads/main.tar.gz";
+// The name a machine joins under, as the hub keeps it: trimmed and lower case, or "" until it is a valid one
+// (lowercase letters, digits, dots and hyphens, at most 63, starting with a letter or digit).
+export function machineName(raw) {
+  const name = String(raw || "").trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9.-]{0,62}$/.test(name) ? name : "";
+}
+
 export function joinLine(origin, code) {
   if (typeof origin !== "string" || !/^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(origin)) return null;
   if (typeof code !== "string" || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code)) return null;
