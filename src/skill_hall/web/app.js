@@ -29162,10 +29162,12 @@ function SW() {
 						}),
 						e.raw.findings.map((e) => C.jsx(u1, { kind: e }, e)),
 						e.raw.tiers.map((e) => C.jsx(d1, { children: e }, e)),
-						e.raw.machineOnly && C.jsx(d1, {
-							className: "bg-info-bg text-info",
+						e.raw.machineOnly && C.jsx("span", {
 							"data-machine-only": "",
-							children: "on machines only"
+							children: C.jsx(d1, {
+								className: "bg-info-bg text-info",
+								children: "on machines only"
+							})
 						})
 					]
 				}), C.jsx("p", {

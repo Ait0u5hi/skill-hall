@@ -68,7 +68,7 @@ export function SkillsView() {
           <Link to={{ view: "skill", name: r.name }} className="font-semibold hover:underline">{r.name}</Link>
           {r.raw.findings.map((k: string) => <Finding key={k} kind={k} />)}
           {r.raw.tiers.map((t: string) => <Chip key={t}>{t}</Chip>)}
-          {r.raw.machineOnly && <Chip className="bg-info-bg text-info" data-machine-only="">on machines only</Chip>}
+          {r.raw.machineOnly && <span data-machine-only=""><Chip className="bg-info-bg text-info">on machines only</Chip></span>}
         </div>
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{r.description || "No description."}</p>
       </div>

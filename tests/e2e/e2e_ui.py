@@ -640,9 +640,11 @@ def settings(r: Report, browser, base: str, catalog: dict, label: str, local: bo
         r.check("skill-hall config set ui.host 0.0.0.0" in cmds, f"{label}: page access offers the config command", str(cmds))
         r.check(p.locator("main button", has_text="Save").count() == 0, f"{label}: no button pretends to save")
         w.go(base + "#/settings/machines")
-        p.wait_for_selector('[data-state="not-hub"]')
-        r.check("no other machine sends to it" in (p.locator('[data-state="not-hub"]').text_content() or ""),
-                f"{label}: Machines says no machine sends usage here, and why")
+        p.wait_for_selector('[data-machines]:not([data-machines="loading"]), [data-state="not-hub"]')
+        said = p.locator('[data-machines], [data-state="not-hub"]').first.text_content() or ""
+        r.check(p.locator('[data-machines="0"]').count() == 1 and "No machine has joined yet" in said
+                or "no other machine sends to it" in said,
+                f"{label}: Machines says no machine sends usage here, and how to add one")
         w.go(base + "#/settings/other")
         r.check(p.locator('[data-state="not-in-file"]').count() == 1, f"{label}: the usage window says when a change is read")
         w.go(base + "#/sources")
@@ -977,7 +979,7 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
         dialog.wait_for(timeout=10000)
         dialog.get_by_role("button", name="Revoke").click()
         p.wait_for_selector('[data-machines="1"]', timeout=20000)
-        said = p.locator('[data-machines] [role="status"]').text_content() or ""
+        said = p.locator('[data-machines] p[role="status"]').text_content() or ""
         r.check(said == "Revoked laptop-1." and p.locator('li[data-machine="laptop-1"]').count() == 0,
                 "hub: Revoke in the page removes the machine and says so", said)
         for i, name in enumerate(keys, 1):
