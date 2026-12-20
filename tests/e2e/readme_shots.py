@@ -131,7 +131,7 @@ def build(h: Home) -> None:
 
 
 SHOTS = [  # file stem, route, full page
-    ("cockpit", "#/", False),
+    ("overview", "#/", False),
     ("result", "#/result/sql-review/run-1", False),
     ("scorecard", "#/scorecard", False),
 ]
@@ -184,6 +184,12 @@ def main() -> int:
                 for scheme in ("light", "dark"):
                     w = Watched(browser, {"width": 1280, "height": 800}, scheme, scale=2)
                     try:
+                        # The first visit shows a welcome card; a picture of the product shows it dismissed.
+                        w.go(ui.url + "#/")
+                        got = w.page.get_by_role("button", name="Got it")
+                        if got.count():
+                            got.first.click()
+                            w.page.wait_for_timeout(300)
                         for stem, route, full in SHOTS:
                             w.go(ui.url + route)
                             w.page.wait_for_timeout(400)
@@ -196,7 +202,7 @@ def main() -> int:
                             return 1
                     finally:
                         w.close()
-                social_card(browser, args.out / "cockpit-dark.png", args.out / "social-preview.png")
+                social_card(browser, args.out / "overview-dark.png", args.out / "social-preview.png")
                 print(f"wrote {args.out / 'social-preview.png'}", flush=True)
                 browser.close()
         finally:
