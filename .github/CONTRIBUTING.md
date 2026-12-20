@@ -1,5 +1,32 @@
 # Contributing to skill-hall
 
+Thanks for contributing. This repo follows the shared
+[Ait0u5hi contribution standard](https://github.com/Ait0u5hi/gh-workflows/blob/main/docs/CONTRIBUTION-STANDARD.md):
+Conventional Commits, one concern per PR, SHA-pinned Actions, cross-platform Python, contributor attribution, and the
+verification bar. **Read that first.** What follows is only what differs here.
+
+## What this repo is
+
+skill-hall measures agent skills on one machine or for a team: a catalog of every skill an agent tool loads, usage and
+cost per skill, and blind with/without tests. It does not install or distribute skills as files, and it never records
+prompt text. An idea that measures, compares or safely shares skills belongs here; a skill installer or a hosted
+service does not.
+
+## Setup
+
+```bash
+git clone https://github.com/Ait0u5hi/skill-hall && cd skill-hall
+make venv                      # repo-local .venv with the hash-pinned requirements; .venv/bin/skill-hall runs it
+```
+
+## Build and test
+
+```bash
+make ci                        # must be green before you open a PR
+```
+
+### What the checks do
+
 From a clone, `make venv` builds a repo-local `.venv` with the hash-pinned requirements and this
 package, and `.venv/bin/skill-hall` runs it. `make ci` builds the same `.venv` (Python 3.11 or newer; PyYAML and argon2-cffi are
 the run-time dependencies, installed as hash-pinned wheels), checks that the text reads for an outside reader
@@ -33,5 +60,12 @@ git config publictext.names none
 The public-text check also refuses names from a maintainer's private list, which stays outside the
 repository. Without a list, `none` says so; CI reads the list from the secret `PRIVATE_NAMES`.
 
-To report a security problem, see [SECURITY.md](SECURITY.md). Licensed under the Apache License
-2.0 (see [LICENSE](../LICENSE) and [NOTICE](../NOTICE)).
+## Reporting a security issue
+
+Do not open a public issue: see [SECURITY.md](SECURITY.md).
+
+## Code of conduct
+
+By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Licensed under the Apache License 2.0 (see [LICENSE](../LICENSE) and [NOTICE](../NOTICE)).
