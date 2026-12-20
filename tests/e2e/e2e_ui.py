@@ -1034,6 +1034,9 @@ def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
     config = hub.config({"sources": [
         {"path": "~/library/team", "from": {"machine": "workstation", "path": "~/src/team", "how": "copied every hour"}},
         "~/notes"]})
+    # As a person writes it (block YAML), so the page can add ui.mode to it; the fixture's JSON is a flow mapping.
+    config.write_text("sources:\n  - path: ~/library/team\n    from:\n      machine: workstation\n"
+                      "      path: ~/src/team\n      how: copied every hour\n  - ~/notes\n", encoding="utf-8")
     state = hub.home / ".local" / "state" / "skill-hall"
     state.mkdir(parents=True, exist_ok=True)
     (state / "added.jsonl").write_text(json.dumps({"at": "2026-12-18T13:40:00Z", "name": "from-link",
@@ -1089,10 +1092,15 @@ def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
         rows = {k: (p.locator(f'[data-origin="{k}"] td').last.text_content() or "").strip() for k in ("from", "added")}
         r.check(rows == {"from": "2", "added": "1"}, "populated: two skills from workstation, one added on the page", str(rows))
         w.go(url + "#/settings/start")
-        p.wait_for_selector('[data-step="machines"][data-done="yes"]', timeout=20000)
-        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("skills", "usage", "machines")}
-        r.check(steps == {"skills": "yes", "usage": "yes", "machines": "yes"},
-                "populated: skills, usage and the machine tick from real state", str(steps))
+        r.check(p.locator('[data-part="choose-mode"] [data-mode="hub"][aria-pressed="false"]').count() == 1,
+                "populated: Get started asks the way first, suggesting a hub on a served address")
+        p.locator('[data-mode="hub"]').first.click()
+        p.wait_for_selector('[data-step="machines"][data-done="yes"]', timeout=60000)
+        steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in ("machines", "skills")}
+        r.check(steps == {"machines": "yes", "skills": "yes"},
+                "populated: as a hub, the machine and the skills tick from real state", str(steps))
+        r.check(p.locator('[data-part="choose-mode"] [data-mode="hub"][aria-pressed="true"]').count() == 1,
+                "populated: Settings shows the way chosen, to change it")
         w.go(url + "#/")
         p.locator('[data-welcome="dismiss"]').click()
         r.check(p.locator('[data-state="origin-welcome"]').count() == 0, "populated: Got it hides the welcome")

@@ -38,7 +38,7 @@ export function useFlag(key: string): [boolean, (on: boolean) => void] {
 // poll reads them again every few seconds while true (a join line is waiting), so a machine that joins shows here.
 export function useMachines(poll = false): Machine[] | null | undefined {
   const { bundle } = useApp();
-  const hub = bundle.signin === true;
+  const hub = M.servedOnNetwork(bundle) as boolean;
   const [machines, setMachines] = useState<Machine[] | null | undefined>(hub ? undefined : null);
   useEffect(() => {
     if (!hub) return;
@@ -301,7 +301,7 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
   const [open, setOpen] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
   const doneCount = steps.filter((s: Any) => s.done).length;
-  const hub = bundle.signin === true;
+  const hub = M.servedOnNetwork(bundle) as boolean;
   const role = M.startMode(bundle.settings) as string | null;
   const nextAt = next ? steps.findIndex((s: Any) => s.id === next.id) : -1;
   if (place === "overview" && hidden) return null;
@@ -336,7 +336,7 @@ export function GetStarted({ place }: { place: "overview" | "settings" }) {
             const later = role !== null && !s.done && nextAt >= 0 && n > nextAt && !shown;  // one step at a time
             return (
               <li key={s.id} data-step={s.id} data-done={s.done ? "yes" : "no"} data-later={later ? "yes" : "no"}
-                className={cn("rounded-xl bg-muted/40 p-4 ring-1 ring-border", shown && !s.done && "ring-primary", later && "opacity-60")}>
+                className={cn("rounded-xl bg-muted/40 p-4 ring-1 ring-border", shown && !s.done && "ring-primary", later && "bg-transparent")}>
                 <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : s.id)}
                   className="flex w-full items-center gap-3 text-left">
                   <span aria-hidden className={cn("grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ring-2",
@@ -390,7 +390,7 @@ export function OriginWelcome({ force = false }: { force?: boolean }) {
   const { steps } = useSteps();
   if (!bundle.settings || catalog.skills.length === 0 || (welcomed && !force)) return null;
   const groups = M.originGroups(idx, bundle.settings);
-  const hub = bundle.signin === true;
+  const hub = M.servedOnNetwork(bundle) as boolean;
   const total = catalog.skills.length;
   const machines = groups.filter((g: Any) => g.kind === "from" && g.machine);
   const doneCount = steps.filter((s: Any) => s.done).length;

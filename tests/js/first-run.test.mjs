@@ -130,6 +130,9 @@ test("once the way is chosen, a hub connects machines first and this machine sta
   assert.equal(added.find((s) => s.id === "more").done, true);
   assert.equal(m.startMode({ ui: { mode: "elsewhere" } }), null);
   assert.equal(m.startMode(null), null);
-  assert.equal(m.suggestedMode({ signin: true }), "hub");
-  assert.equal(m.suggestedMode({ signin: false }), "local");
+  const at = (host) => ({ signin: true, settings: { ui: { served_host: host } } });
+  assert.equal(m.suggestedMode(at("0.0.0.0")), "hub");
+  assert.equal(m.suggestedMode(at("192.0.2.10")), "hub");
+  assert.equal(m.suggestedMode(at("127.0.0.1")), "local", "every ui run signs in; only the address says hub");
+  assert.equal(m.suggestedMode({}), "local");
 });

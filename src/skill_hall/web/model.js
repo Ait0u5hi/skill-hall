@@ -1458,10 +1458,16 @@ export function startMode(settings) {
   return role === "hub" || role === "local" ? role : null;
 }
 
-// What the page suggests before it is asked: a hub when other machines can reach it (it signs people in), else just
-// this machine.
+// Is this page served where other machines can reach it (skill-hall ui --host), and so a hub that machines can join?
+// Read from the address it was started on; a published copy has no settings and is not.
+export function servedOnNetwork(bundle) {
+  const host = bundle && bundle.settings && bundle.settings.ui && bundle.settings.ui.served_host;
+  return typeof host === "string" && !["127.0.0.1", "localhost", "::1"].includes(host);
+}
+
+// What the page suggests before it is asked: a hub when other machines can reach it, else just this machine.
 export function suggestedMode(bundle) {
-  return bundle && bundle.signin === true ? "hub" : "local";
+  return servedOnNetwork(bundle) ? "hub" : "local";
 }
 
 export function totalRuns(measures) {
