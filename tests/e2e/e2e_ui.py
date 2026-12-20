@@ -473,18 +473,18 @@ def first_run(r: Report, browser, base: str, label: str) -> None:
         welcome = p.locator('[data-state="welcome"]').text_content() or ""
         r.check("Welcome to Skill Hall" in welcome, f"{label}: an empty page welcomes and says what Skill Hall is", welcome[:200])
         # Get started asks first: a hub, or just this machine (suggested here: the page is this machine's own).
-        r.check(p.locator('#get-started [data-part="choose-mode"] button[data-mode]').count() == 2
-                and p.locator("#get-started [data-step]").count() == 0,
+        r.check(p.locator('[data-part="choose-mode"] button[data-mode]').count() == 2
+                and p.locator("[data-step]").count() == 0,
                 f"{label}: Get started first asks how this Skill Hall is used, with no steps yet")
         p.locator('[data-mode="local"]').click()
-        p.wait_for_selector('#get-started [data-step="skills"]', timeout=60000)
-        order = [p.locator("#get-started [data-step]").nth(i).get_attribute("data-step")
-                 for i in range(p.locator("#get-started [data-step]").count())]
+        p.wait_for_selector('[data-step="skills"]', timeout=60000)
+        order = [p.locator("[data-step]").nth(i).get_attribute("data-step")
+                 for i in range(p.locator("[data-step]").count())]
         r.check(order == ["skills", "more", "usage", "machines"],
                 f"{label}: just this machine starts from its own folders, then more skills, usage, a hub", str(order))
         steps = {s: p.locator(f'[data-step="{s}"]').get_attribute("data-done") for s in order}
         r.check(set(steps.values()) == {"no"}, f"{label}: no Get started step is ticked on an empty home", str(steps))
-        r.check(p.locator('#get-started [data-step="skills"] [data-state="no-skills"]').count() == 1
+        r.check(p.locator('[data-step="skills"] [data-state="no-skills"]').count() == 1
                 and p.locator("#first-run").count() == 0,
                 f"{label}: the folder scan is the first step itself, not a second panel")
         r.check(p.locator('[data-step="usage"]').get_attribute("data-later") == "yes",
@@ -1374,7 +1374,7 @@ def eval_home(h) -> str:
     (folder / "tidy-1.json").write_text(json.dumps(record), encoding="utf-8")
     # A few weeks of runs and their ends, so the Trends page draws its charts.
     events = []
-    for days in (1, 3, 9, 10, 16, 30, 45):
+    for days in (1, 3, 9, 10, 16, 29, 45):  # 29, not 30: a run exactly 30 days old leaves the window as the test runs
         ts = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         events.append({"schema": "skill-use/0", "ts": ts, "skill": RESULT_SKILL, "invoked_by": "user" if days == 10 else "model",
                        "tool": "claude-code", "session": f"s{days}"})
