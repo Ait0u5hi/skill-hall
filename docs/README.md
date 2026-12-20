@@ -15,4 +15,4 @@ Start with the [README](../README.md) for the quick start. Each page below cover
 - [improve.md](improve.md): proposing and accepting a new version of a skill
 - [config.example.yaml](config.example.yaml): a configuration to start from
 
-For maintainers: [releasing.md](releasing.md) (how a version is published) and [../CONTRIBUTING.md](../CONTRIBUTING.md).
+For maintainers: [releasing.md](releasing.md) (how a version is published) and [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
