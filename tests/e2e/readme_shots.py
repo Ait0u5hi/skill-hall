@@ -160,9 +160,9 @@ p {{ font-size: 32px; line-height: 1.3; margin: 0 0 28px; color: #d4d4d8; }}
 
 
 # The README's banner, one per colour scheme: the page's own mark (cut from the Overview screenshot, so it is the
-# mark the app shows), the name, the line and what it does, on the page's own background.
+# mark the app shows), the name, the line and what it does, on a transparent background so it sits on GitHub's own.
 BANNER = """<!doctype html><html><head><style>
-body {{ margin: 0; width: 1280px; height: 300px; overflow: hidden; background: {bg}; color: {fg};
+body {{ margin: 0; width: 1280px; height: 300px; overflow: hidden; background: transparent; color: {fg};
   font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }}
 .wrap {{ display: flex; align-items: center; gap: 40px; }}
 .mark {{ width: 120px; height: 120px; border-radius: 26px; background-image: url(data:image/png;base64,{shot});
@@ -183,7 +183,7 @@ def banner(browser, shot: Path, out: Path, scheme: str) -> None:
     try:
         page.set_content(BANNER.format(shot=base64.b64encode(shot.read_bytes()).decode("ascii"), **SCHEMES[scheme]))
         page.wait_for_timeout(300)
-        page.screenshot(path=str(out))
+        page.screenshot(path=str(out), omit_background=True)
     finally:
         page.close()
 
