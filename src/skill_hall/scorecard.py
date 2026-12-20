@@ -179,7 +179,35 @@ def _ends_out(acc: dict) -> dict | None:
                            "not_recorded": dict(sorted(acc["reads_not_recorded"].items()))}}
 
 
-ELSEWHERE_SHOWN = 50  # skills run only on joined machines, most runs first, that a hub lists
+ELSEWHERE_SHOWN = 500  # skills run only on joined machines, most runs first, that a hub lists
+
+
+def machine_skills(ran: list[dict], state: Path, known: set[str]) -> list[dict]:
+    """The skills the hub has no copy of: those joined machines ran (ran, from the scorecard) and those their lists say
+    they have (hub-inventory/, written by the hub), as one row each: name, runs, the machines that ran it, the
+    machines that have it ("on"), the last run, and a description from a machine's list. Most runs first, then by
+    name, at most ELSEWHERE_SHOWN."""
+    from .hub import INVENTORY_DIR, MACHINE
+    rows = {r["name"]: {**r, "on": [], "description": None} for r in ran}
+    folder = state / INVENTORY_DIR
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        machine = record.get("machine") if isinstance(record, dict) else None
+        if not isinstance(machine, str) or not MACHINE.match(machine):
+            continue
+        for skill in record.get("skills") or []:
+            name = skill.get("name") if isinstance(skill, dict) else None
+            if not isinstance(name, str) or _match(name, known) is not None:
+                continue
+            row = rows.setdefault(name, {"name": name, "runs": 0, "machines": [], "last_used": None, "on": [],
+                                         "description": None})
+            row["on"] = sorted({*row["on"], machine})
+            if not row["description"] and isinstance(skill.get("description"), str):
+                row["description"] = skill["description"]
+    return sorted(rows.values(), key=lambda r: (-r["runs"], r["name"]))[:ELSEWHERE_SHOWN]
 
 
 def build_scorecard(catalog: dict, uses: Iterable[dict], costs: Iterable[dict], days: int,
@@ -364,7 +392,9 @@ def ui_measures(catalog: dict, state: Path, days: int = 30, now: datetime | None
                                               else None, judge.get("prompt"))
         evals.append(cell)
     return {"schema": UI_MEASURES_SCHEMA, "generated_at": card["generated_at"], "days": days,
-            "sources": card["sources"], "skills": skills, "on_machines": card["on_machines"], "evals": evals,
+            "sources": card["sources"], "skills": skills,
+            "on_machines": machine_skills(card["on_machines"], state, {s["name"] for s in catalog["skills"]}),
+            "evals": evals,
             "judge_checks": checks[:UI_JUDGE_CHECKS],
             "snags": ui_snags(every_snag), "snags_total": len(every_snag),
             "trends": trends_from_state(catalog, state, now=now)}

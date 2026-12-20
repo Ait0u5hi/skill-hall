@@ -16,8 +16,8 @@ from ..catalog import build_catalog
 from ..config import ConfigError, load_config
 from .. import sender as sender_job
 from ..agent_hooks import HooksError, add_claude_code, claude_code_path
-from ..hub import (HubError, Keys, claim, join, joined, joined_record, keys_file, last_push, leave, note_push, push,
-                   push_or_check)
+from ..hub import (HubError, Keys, claim, inventory, join, joined, joined_record, keys_file, last_push, leave,
+                   note_push, push, push_or_check)
 from ..service import command_parts, lingering
 from ..serve import ServeError, SkillServer, snapshot
 from ..skillscan import DEFAULT_MIN_SEVERITY
@@ -130,6 +130,8 @@ def cmd_hub(args: argparse.Namespace) -> int:
         known = f" as {machine}" if machine else " without checking it"
         print(f"skill-hall hub: joined {args.url}{known}")
         ok = _turn_on_usage(home, scrub) if args.usage else True
+        if machine:  # checked with the hub: send what is here now, so the hub shows this machine's skills at once
+            _first_push(config_file, home, scrub)
         if args.no_service:
             print("Send this machine's usage with `skill-hall hub push` (or `skill-hall hub push --every 300` to keep "
                   "sending)")
@@ -171,7 +173,11 @@ def cmd_hub(args: argparse.Namespace) -> int:
                     send_snags = load_config(config_file, home).hub_send_snags is True
                 except ConfigError:
                     send_snags = False
-                taken, dropped = (push_or_check if args.heartbeat else push)(state, url, key, snags=send_snags)
+                if args.heartbeat:  # the background job: this machine's skills too, so the hub's list stays current
+                    taken, dropped = push_or_check(state, url, key, snags=send_snags,
+                                                   skills=_skills_here(config_file, home))
+                else:
+                    taken, dropped = push(state, url, key, snags=send_snags)
                 note_push(state, taken)
                 print(f"skill-hall hub push: the hub took {taken} event{'' if taken == 1 else 's'}"
                       + (f" and dropped {dropped} it could not read" if dropped else ""), flush=True)
@@ -261,3 +267,31 @@ def _hub_status(config_file: Path, home: Path, scrub: HomeScrubber) -> int:
     else:
         print(f"Last push: {last.get('at')}, failed: {scrub.text(str(last.get('error', '')))}")
     return 0
+
+
+def _skills_here(config_file: Path, home: Path) -> list[dict] | None:
+    """This machine's skills as the hub keeps them, from a fresh scan; None when the scan fails (nothing is sent)."""
+    try:
+        return inventory(build_catalog(load_config(config_file, home), home))
+    except (ConfigError, OSError, ValueError):
+        return None
+
+
+def _first_push(config_file: Path, home: Path, scrub: HomeScrubber) -> None:
+    """Right after joining: this machine's skills and the usage it recorded before, in one go."""
+    state = state_dir(os.environ, home)
+    skills = _skills_here(config_file, home)
+    try:
+        url, key = joined(config_file, dict(os.environ))
+        try:
+            send_snags = load_config(config_file, home).hub_send_snags is True
+        except ConfigError:
+            send_snags = False
+        taken, _ = push_or_check(state, url, key, snags=send_snags, skills=skills)
+        note_push(state, taken)
+    except (HubError, OSError, ValueError) as exc:
+        print(f"First send: did not go ({scrub.text(str(exc))}); the background job sends it", file=sys.stderr)
+        return
+    listed = "no list of skills (the scan failed)" if skills is None else (
+        f"its list of {len(skills)} skill{'' if len(skills) == 1 else 's'}")
+    print(f"First send: {taken} usage event{'' if taken == 1 else 's'} recorded here before, and {listed}")

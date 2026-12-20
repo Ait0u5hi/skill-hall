@@ -156,6 +156,21 @@ class Keys:
             self._write(machines)
         return True
 
+    def rename(self, name: str, to: str) -> None:
+        """Give a machine a new name, keeping its key, scopes and counts. HubError when there is no such machine, the
+        new name is not a machine name, or another machine has it."""
+        if not MACHINE.match(to):
+            raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
+                           "with a letter or digit")
+        with self._changing():
+            machines = self.read()
+            if name not in machines:
+                raise HubError(f"no machine named {name} has a key")
+            if to in machines:
+                raise HubError(f"a machine named {to} has a key already")
+            machines = {(to if k == name else k): v for k, v in machines.items()}
+            self._write(machines)
+
     def machine_of(self, authorization: str | None, scope: str = "events") -> str | None:
         """The machine whose key the Authorization header carries, when that key has this scope; else None."""
         if not authorization or not authorization.startswith("Bearer "):
@@ -363,6 +378,51 @@ class Hub:
         self.state = state
         self.lock = threading.Lock()
 
+    def inventory_dir(self) -> Path:
+        return self.state / INVENTORY_DIR
+
+    def take_skills(self, machine: str, skills: Any) -> int:
+        """Keep the list of skills a machine has (replacing the one it sent before): names, versions, the agent tools
+        that load each and its one-line description, never a file. The number kept."""
+        rows = clean_inventory(skills)
+        record = {"schema": INVENTORY_SCHEMA, "machine": machine, "at": _now(), "skills": rows}
+        with self.lock:
+            _write_private(self.inventory_dir() / f"{machine}.json", json.dumps(record, indent=2) + "\n")
+        return len(rows)
+
+    def inventories(self) -> dict[str, dict]:
+        """Each machine's last list of skills, by machine name."""
+        out = {}
+        folder = self.inventory_dir()
+        for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(record, dict) and MACHINE.match(str(record.get("machine", ""))):
+                out[record["machine"]] = record
+        return out
+
+    def rename(self, name: str, to: str) -> int:
+        """Rename a machine: its key, its list of skills, and the machine field of every event it sent, so the page
+        shows one name. The number of events renamed. HubError as Keys.rename says."""
+        with self.lock:
+            self.keys.rename(name, to)
+            old = self.inventory_dir() / f"{name}.json"
+            if old.is_file():
+                try:
+                    record = json.loads(old.read_text(encoding="utf-8"))
+                    record["machine"] = to
+                    _write_private(self.inventory_dir() / f"{to}.json", json.dumps(record, indent=2) + "\n")
+                    old.unlink()
+                except (OSError, ValueError, TypeError):
+                    old.unlink(missing_ok=True)
+            changed = 0
+            for folder in (usage_dir(self.state), cost_dir(self.state), snags_dir(self.state)):
+                for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
+                    changed += _rename_in(path, name, to)
+        return changed
+
     def take(self, machine: str, events: list) -> tuple[int, int]:
         """Write the events that are well formed; (taken, dropped)."""
         taken = dropped = 0
@@ -382,6 +442,67 @@ class Hub:
         else:
             self.keys.note_seen(machine)
         return taken, dropped
+
+
+def _rename_in(path: Path, name: str, to: str) -> int:
+    """Rewrite one events file with machine name changed to to; the lines changed. Lines that do not parse stay."""
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    out, changed = [], 0
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            out.append(line)
+            continue
+        if isinstance(event, dict) and event.get("machine") == name:
+            event["machine"] = to
+            out.append(json.dumps(event) + "\n")
+            changed += 1
+        else:
+            out.append(line)
+    if changed:
+        _write_private(path, "".join(out))
+    return changed
+
+
+INVENTORY_DIR = "hub-inventory"  # in the hub's state folder: one file per machine, its last list of skills
+INVENTORY_SCHEMA = "skill-hall/hub-inventory@0"
+INVENTORY_MAX = 2000  # skills a machine may list
+DESCRIPTION_MAX = 300  # characters of a skill's description the hub keeps
+
+
+def clean_inventory(given: Any) -> list[dict]:
+    """A machine's list of skills, written again from the fields allowed: name, variant (hex), agent tools (names),
+    description (one line, at most DESCRIPTION_MAX characters). Anything else, or a row without a name, is dropped."""
+    rows = []
+    seen = set()
+    for item in given if isinstance(given, list) else []:
+        if not isinstance(item, dict) or len(rows) >= INVENTORY_MAX:
+            continue
+        name = _name_or_none(item.get("name"))
+        if name is None or name in seen:
+            continue
+        seen.add(name)
+        tools = item.get("agent_tools")
+        desc = item.get("description")
+        desc = " ".join(desc.split())[:DESCRIPTION_MAX] if isinstance(desc, str) else None
+        rows.append({"name": name, "variant": _hex_or_none(item.get("variant")),
+                     "agent_tools": sorted({t for t in tools if _name_or_none(t)}) if isinstance(tools, list) else [],
+                     "description": "".join(c for c in desc if c.isprintable()) if desc else None})
+    return rows
+
+
+def inventory(catalog: dict) -> list[dict]:
+    """This machine's skills as a hub keeps them (clean_inventory's fields), from its catalog."""
+    by_id = {i["id"]: i for i in catalog.get("instances", [])}
+    out = []
+    for skill in catalog.get("skills", []):
+        ref = next((by_id[i] for i in skill.get("instances", []) if i in by_id
+                    and by_id[i].get("variant") == skill.get("reference_variant")), None)
+        out.append({"name": skill["name"], "variant": skill.get("reference_variant"),
+                    "agent_tools": skill.get("agent_tools", []),
+                    "description": (ref or {}).get("description")})
+    return clean_inventory(out)
 
 
 # ---------- Pushing, on each machine ----------
@@ -615,10 +736,15 @@ def _push(state: Path, url: str, key: str, sender: Sender, snags: bool) -> tuple
     return taken, dropped
 
 
-def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags: bool = False) -> tuple[int, int]:
+def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags: bool = False,
+                  skills: list[dict] | None = None) -> tuple[int, int]:
     """push, and when it had nothing to send, an empty push instead, so the hub still learns this machine is there
-    (its last-seen time). HubError when the hub refuses either."""
+    (its last-seen time). With skills (inventory()), the list of this machine's skills goes first, which is a
+    check-in too. HubError when the hub refuses any of it."""
     calls = 0
+    if skills is not None:
+        calls += 1
+        _check_in(url, key, sender, json.dumps({"events": [], "skills": skills}).encode("utf-8"))
 
     def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
         nonlocal calls
@@ -627,17 +753,21 @@ def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags:
 
     result = push(state, url, key, counted, snags)
     if calls == 0:
-        try:
-            status, answer = sender(url, key, b'{"events": []}')
-        except (OSError, ValueError) as exc:
-            raise HubError(f"could not reach {url}: {exc}; it sends again next time") from None
-        if status == 401:
-            raise HubError("the hub does not take this machine's key any more (it was revoked or replaced): join "
-                           "again with a new join line from the hub's page")
-        if status != 200:
-            reason = answer.get("error") if isinstance(answer, dict) else None
-            raise HubError(f"the hub answered {status}: {reason or 'no reason given'}")
+        _check_in(url, key, sender, b'{"events": []}')
     return result
+
+
+def _check_in(url: str, key: str, sender: Sender, body: bytes) -> None:
+    try:
+        status, answer = sender(url, key, body)
+    except (OSError, ValueError) as exc:
+        raise HubError(f"could not reach {url}: {exc}; it sends again next time") from None
+    if status == 401:
+        raise HubError("the hub does not take this machine's key any more (it was revoked or replaced): join "
+                       "again with a new join line from the hub's page")
+    if status != 200:
+        reason = answer.get("error") if isinstance(answer, dict) else None
+        raise HubError(f"the hub answered {status}: {reason or 'no reason given'}")
 
 
 def note_push(state: Path, taken: int, error: str | None = None, now: str | None = None) -> None:

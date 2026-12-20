@@ -1103,7 +1103,8 @@ export function searchedFolders(catalog) {
 
 export const SETTINGS_SECTIONS = [
   ["sources", "Sources"], ["ignore", "Ignore list"], ["forks", "Known forks"], ["agents", "Agent tool folders"],
-  ["access", "Page access"], ["accounts", "Accounts"], ["other", "Usage and checks"], ["start", "Get started"],
+  ["machines", "Machines"], ["access", "Page access"], ["accounts", "Accounts"], ["other", "Usage and checks"],
+  ["start", "Get started"],
 ];
 
 // The roles an account may have, least first, with what each may do (server.py ROLES).

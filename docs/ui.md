@@ -285,7 +285,8 @@ change answers 200 with what was done. The page asks once more before a quick ch
 |---|---|
 | `POST /api/rescan` with `{}` | Reads every skills folder again and serves the new page files; reload the page's data after it ends |
 | `POST /api/evals` with `{"spec": "~/specs/x.eval.yaml", "skill": "x", "k": 3, "model": "...", "judge_model": "...", "arms": ["with", "without"]}` | Runs `skill-hall eval` on that spec; only `spec` is needed |
-| `POST /api/machines/revoke` with `{"name": "laptop"}` | On a hub, revokes that machine's key, as `skill-hall hub keys revoke laptop` does; its next push is refused. Settings, Page access lists the machines with Revoke. 404 when the view is not a hub or no such machine has a key |
+| `POST /api/machines/revoke` with `{"name": "laptop"}` | On a hub, revokes that machine's key, as `skill-hall hub keys revoke laptop` does; its next push is refused. Settings, Machines lists the machines with Rename and Revoke. 404 when the view is not a hub or no such machine has a key |
+| `POST /api/machines/rename` with `{"name": "laptopdesk", "to": "desk"}` | On a hub, an admin's: gives a machine a new name, keeping its key; its list of skills and every event it sent move to the new name. 409 when another machine has that name |
 | `POST /api/improve/apply` with `{"proposal": "<skill>/<time>"}` | Copies a kept proposal's candidate over the one copy of the skill that is still the version it was made from, as `skill-hall improve apply` does: only when an eval record accepts exactly that candidate against exactly that version (else 409, with the reason). A plugin's, a built-in or a synced copy is never written. Two such copies: 409, apply from a terminal. Then a rescan starts, and its job is in the answer |
 | `POST /api/sources/check` with `{"path": "~/skills"}` | Reads the folder and writes nothing: `{"check": {...}}` with the path as it would be written, the skills found laid out flat (`<name>/SKILL.md`) and by tiers (`<tier>/<name>/SKILL.md`), the layout with more of them, a few names, and whether it is in a git repository; or `{"problem": "..."}` when it cannot be added |
 | `POST /api/sources/add` with `{"path": "~/skills", "layout": "tiers"}` | Adds the folder to the configuration's `sources:` list, as `skill-hall source add` does; `layout` is optional (the check's choice). The folder must be a directory inside your home folder, after links are followed, not the home folder itself, not one skill, and not listed already (else 422, with the reason). The rest of the file is kept line for line, and the result is read back before it replaces the file. Then a rescan starts, and its job is in the answer. Settings, Sources, the Sources page and the first-run card carry the **Add a source** button that does this |
@@ -383,8 +384,15 @@ The hub takes them at `POST /api/events`, with `Authorization: Bearer <key>` and
 
 The events land in the hub's own usage and cost files. The hub rescans 30 seconds after a machine's
 events arrive (once for a burst), so the page shows them the next time it is loaded. A skill the
-hub has no copy of is listed on the Overview under "Skills run on joined machines", with its runs,
-the machines that ran it and when; add it to the hub for its details and tests. Snags ([snags.md](snags.md)) are free text, so a machine sends them only after
+hub has no copy of is listed on the Overview under "Skills on joined machines", with its runs,
+the machines that have or ran it and when; add it to the hub for its details and tests.
+
+**Each machine's skills.** `hub join` sends the machine's list of skills at once, with the usage it
+recorded before, and the background job sends the list again with every push, so the hub's copy
+stays current. The list holds each skill's name, version (its content hash), the agent tools that
+load it and its one-line description; never a file or a path. The hub keeps the last list per
+machine in `hub-inventory/` in its state folder, and Settings, Machines shows how many skills each
+machine has. Snags ([snags.md](snags.md)) are free text, so a machine sends them only after
 `skill-hall config set hub.send_snags true`; they land in the hub's snags files. `GET /api/machines` lists the machines for a signed-in browser.
 
 ## What it shows

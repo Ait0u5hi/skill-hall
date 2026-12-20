@@ -967,7 +967,7 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
         with p.expect_navigation(wait_until="load", timeout=20000):
             p.click("#signin button")
         p.wait_for_selector('[data-sidebar="menu-button"]', timeout=20000)
-        w.go(url + "#/settings/access")
+        w.go(url + "#/settings/machines")
         p.wait_for_selector('[data-machines="2"]', timeout=20000)
         rows = {n: (p.locator(f'li[data-machine="{n}"]').text_content() or "") for n in keys}
         r.check(all("1 event" in t for t in rows.values()), "hub: the page lists both machines with one event each",
@@ -988,7 +988,7 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
         done = _cli(skill_hall, clients["laptop-2"], "hub", "push")
         r.check(done.returncode == 0 and "took 1 event" in done.stdout, "hub: the other machine still pushes",
                 (done.stdout + done.stderr)[:300])
-        w.go(url + "#/settings/access")
+        w.go(url + "#/settings/machines")
         p.wait_for_selector('[data-machines="1"]', timeout=20000)
         left = p.locator('li[data-machine="laptop-2"]').text_content() or ""
         r.check("2 events" in left, "hub: after a reload the page shows the other machine's two events", left)
