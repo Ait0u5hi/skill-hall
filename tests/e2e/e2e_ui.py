@@ -1023,6 +1023,89 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
             proc.stdout.close()
 
 
+def machines_only_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
+    """A hub with no skills of its own: a machine joins with a pairing code made on the page, and its skills show at
+    once on Skills (Machines column, machine filter, on machines only), on the skill's page and on the Overview."""
+    hub = Home(cleanups)
+    config = hub.config({})
+    config.write_text("ui:\n  mode: hub\n", encoding="utf-8")
+    subprocess.run([skill_hall, "ui", "password", "set", "--config", str(config)], input=SIGN_IN_WORD + "\n",
+                   text=True, check=True, env=clean_env(hub.home), capture_output=True)
+    env = {**clean_env(hub.home), "PYTHONUNBUFFERED": "1"}
+    proc = subprocess.Popen([skill_hall, "ui", "--host", "127.0.0.2", "--port", "0", "--cache", str(hub.root / "cache")],
+                            cwd=str(hub.home), env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    w = None
+    try:
+        url = None
+        for _ in range(40):
+            m = re.match(r"^Open (http://127\.0\.0\.2:\d+/)$", (proc.stdout.readline() or "").strip())
+            if m:
+                url = m.group(1)
+                break
+        r.check(url is not None, "machines-only: ui --host 127.0.0.2 prints its address")
+        if not url:
+            return
+        w = Watched(browser, DESKTOP)
+        p = w.page
+        p.goto(url, wait_until="load")
+        p.wait_for_selector("#signin-part:not([hidden])", timeout=10000)
+        p.fill("#name", "admin")
+        p.fill("#current", SIGN_IN_WORD)
+        with p.expect_navigation(wait_until="load", timeout=20000):
+            p.click("#signin button")
+        p.wait_for_selector('[data-sidebar="menu-button"]', timeout=20000)
+        r.check(p.locator('input[name="machine-name"]').input_value() == "",
+                "machines-only: the machine name starts empty, with a hint only")
+        p.fill('input[name="machine-name"]', "desk")
+        p.click('[data-action="make-join-line"]')
+        code = None
+        for _ in range(40):
+            line = p.locator('[data-part="join-machine"] pre, [data-part="join-machine"] code').all_text_contents()
+            found = re.search(r"--pair ([0-9A-Z]{4}-[0-9A-Z]{4})", " ".join(line))
+            if found:
+                code = found.group(1)
+                break
+            p.wait_for_timeout(250)
+        r.check(code is not None, "machines-only: the page makes a join line with a code")
+        if code is None:
+            return
+        client = Home(cleanups)
+        client.skill(".claude/skills", "remote-one", description="Only on the desk.")
+        client.skill(".claude/skills", "remote-two")
+        done = _cli(skill_hall, client.home, "hub", "join", url, "--pair", code)
+        r.check(done.returncode == 0 and "its list of 2 skills" in done.stdout,
+                "machines-only: join sends the machine's list of skills at once", (done.stdout + done.stderr)[:400])
+        p.wait_for_selector('[data-step="machines"][data-done="yes"]', timeout=30000)
+        p.wait_for_timeout(32000)  # the hub rescans 30 seconds after a new list
+        w.go(url + "#/skills")
+        p.wait_for_selector('[data-skill="remote-one"]', timeout=20000)
+        r.check(p.locator('[data-machine-only]').count() == 2, "machines-only: Skills lists both, marked on machines only")
+        r.check(p.locator('[data-machines-cell]').first.text_content() == "desk", "machines-only: the Machines column names desk")
+        w.go(url + "#/skills?machine=desk")
+        p.wait_for_selector('[data-skill="remote-two"]', timeout=20000)
+        r.check(p.locator('[data-skill="remote-one"]').count() == 1, "machines-only: the machine filter keeps desk's skills")
+        w.go(url + "#/skill/remote-one")
+        p.wait_for_selector('[data-state="machine-only"]', timeout=20000)
+        r.check("desk" in (p.locator('[data-state="machine-only"]').text_content() or ""),
+                "machines-only: the skill's page says it is on desk, with no copy here")
+        w.go(url + "#/")
+        p.wait_for_selector("[data-elsewhere]", timeout=20000)
+        r.check(p.locator("[data-elsewhere]").get_attribute("data-elsewhere") == "2",
+                "machines-only: the Overview lists the two skills on joined machines")
+        w.go(url + "#/settings/machines")
+        p.wait_for_selector('li[data-machine="desk"]', timeout=20000)
+        r.check("2 skills" in (p.locator('li[data-machine="desk"]').text_content() or ""),
+                "machines-only: Settings, Machines shows desk with 2 skills")
+        r.check(not w.errors, "machines-only: no page error", "; ".join(w.errors)[:300])
+    finally:
+        if w is not None:
+            w.close()
+        proc.terminate()
+        proc.wait(timeout=20)
+        if proc.stdout:
+            proc.stdout.close()
+
+
 def populated_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
     """A hub that already has skills on its first visit: the welcome says where they came from (a source's from:
     note, a skill added from a link), each step ticks from real state (skills, a pushed event, a machine), Got it
@@ -1938,6 +2021,8 @@ def fixture_run(args, r: Report) -> None:
                     stage(r, "hub", "hub and apply", hub_and_apply, r, browser, args.skill_hall, cleanups)
                     print("----  a hub that already has skills: the first visit", flush=True)
                     stage(r, "populated", "first visit", populated_hub, r, browser, args.skill_hall, cleanups)
+                    print("----  a hub with no skills of its own: a machine's skills", flush=True)
+                    stage(r, "machines-only", "machine skills", machines_only_hub, r, browser, args.skill_hall, cleanups)
                 print("----  export, served with no headers: the page's own policy", flush=True)
                 stage(r, "export", "policy probe", policy_probes, r, browser, probe_copy(site, h.root), "export")
                 browser.close()
