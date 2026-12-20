@@ -140,6 +140,9 @@ def eval_argv(command: list[str], given: dict, home: Path, skills: set[str]) -> 
     return argv, shown
 
 
+RESCAN_DELAY = 30.0  # seconds a hub waits after a machine's events before rescanning, so a burst costs one rescan
+
+
 class Jobs:
     """Starts and remembers jobs. rescan is a function that rebuilds the page's files and returns a one-line
     summary; run_eval_process starts the eval's child process (a stand-in in tests)."""
@@ -160,6 +163,7 @@ class Jobs:
         self.lock = threading.Lock()
         self.jobs: list[Job] = []
         self.next_id = 1
+        self.soon: threading.Timer | None = None  # the rescan rescan_soon has waiting
 
     def _new(self, kind: str, detail: dict) -> Job:
         busy = [j for j in self.jobs if j.kind == kind and j.state in ("queued", "running")]
@@ -177,6 +181,25 @@ class Jobs:
             job = self._new("rescan", {})
         threading.Thread(target=self._run_rescan, args=(job,), daemon=True).start()
         return job
+
+    def rescan_soon(self, delay: float = RESCAN_DELAY) -> None:
+        """Rescan in delay seconds, once however often it is asked in between: a hub calls this when a machine's
+        events arrive, so the page shows them on its next load without a restart. A rescan already running is waited
+        for, so events that came in during it are read too."""
+        with self.lock:
+            if self.soon is not None:
+                return
+            self.soon = threading.Timer(delay, self._rescan_now, args=(delay,))
+            self.soon.daemon = True
+            self.soon.start()
+
+    def _rescan_now(self, delay: float) -> None:
+        with self.lock:
+            self.soon = None
+        try:
+            self.start_rescan()
+        except JobRefused:
+            self.rescan_soon(delay)
 
     def start_eval(self, given: dict) -> Job:
         argv, shown = eval_argv(self.command, given, self.home, self.skills())

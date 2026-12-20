@@ -160,6 +160,26 @@ class Runner(Home):
         wait_for(lambda: jobs.get(scan.id)["state"] == "failed")
         self.assertIn("disk full", jobs.get(scan.id)["summary"])
 
+    def test_events_arriving_in_a_burst_cost_one_rescan_and_a_busy_one_is_waited_for(self):
+        gate = threading.Event()
+        runs = []
+
+        def rescan():
+            runs.append(1)
+            gate.wait(10)
+            return "rescanned"
+        jobs = self.jobs(rescan=rescan)
+        busy = jobs.start_rescan()  # one already running when the events come
+        for _ in range(5):
+            jobs.rescan_soon(0.05)
+        time.sleep(0.3)
+        self.assertEqual(len(runs), 1, "the waiting rescan does not start beside the running one")
+        gate.set()
+        wait_for(lambda: len(runs) == 2)
+        wait_for(lambda: all(j["state"] == "done" for j in jobs.list()))
+        self.assertEqual(len(jobs.list()), 2, "five calls, one rescan after the busy one")
+        self.assertEqual(jobs.get(busy.id)["state"], "done")
+
     def test_only_the_last_twenty_jobs_are_kept(self):
         jobs = self.jobs()
         for _ in range(25):
