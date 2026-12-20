@@ -47,7 +47,7 @@ function useJob(job: Job | null) {
 export function SetupView() {
   const ctx = useApp();
   const route = ctx.route;
-  const names: Array<string> = ctx.idx.catalog.skills.map((s: Any) => s.name);
+  const names: Array<string> = M.skillsWithFiles(ctx.idx).map((s: Any) => s.name); // a test needs the skill's own files
   const [f, setF] = useState<Record<string, Any>>({ spec: "", skill: route.skill || "", k: "3", judgePick: "calibrated", judge: "",
     container: "", noPlacebo: false, candidate: Boolean(route.candidate), candidateMd: "", heldOut: "" });
   useEffect(() => setF((x) => ({ ...x, skill: route.skill || x.skill, candidate: Boolean(route.candidate) })), [route.skill, route.candidate]);

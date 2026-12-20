@@ -29,7 +29,7 @@ export const SKILL_TAB_LABELS = { overview: "Overview", copies: "Copies", text: 
 // ---------- Routes: #/, #/skills?..., #/skill/<name>, #/skill/<name>/diff/<hex>, #/tools, #/sources ----------
 
 export function emptyQuery() {
-  return { q: "", source: "", finding: "", tier: "", sort: "name", page: 1 };
+  return { q: "", source: "", finding: "", tier: "", machine: "", sort: "name", page: 1 };
 }
 
 function readQuery(params) {
@@ -40,6 +40,8 @@ function readQuery(params) {
   const finding = params.get("finding") || "";
   query.finding = FINDING_FILTERS.has(finding) ? finding : "";
   query.tier = params.get("tier") || "";
+  const machine = params.get("machine") || "";
+  query.machine = /^[a-z0-9][a-z0-9.-]{0,62}$/.test(machine) ? machine : "";
   const sort = params.get("sort") || "name";
   query.sort = Object.hasOwn(SORTS, sort) ? sort : "name";
   const page = Number.parseInt(params.get("page") || "1", 10);
@@ -54,6 +56,7 @@ export function queryString(query) {
   if (q.source) params.set("source", String(q.source));
   if (q.finding) params.set("finding", q.finding);
   if (q.tier) params.set("tier", q.tier);
+  if (q.machine) params.set("machine", q.machine);
   if (q.sort && q.sort !== "name") params.set("sort", q.sort);
   if (q.page && Number(q.page) > 1) params.set("page", String(q.page));
   return params.toString();
@@ -417,7 +420,10 @@ export function skillRows(idx, toolId) {
       const placed = insts.flatMap((i) => (i.sources || []).filter((x) => x.in_layout));
       return {
         name: s.name,
-        description: ref ? ref.description : "",
+        description: ref ? ref.description : s.description || "",
+        // On a hub: the joined machines that have it, and whether only they do (no copy here to read or test).
+        machines: Array.isArray(s.machines) ? s.machines.slice() : [],
+        machineOnly: s.machine_only === true,
         findings: (kindsByName.get(s.name) || []).sort((a, b) => kindRank(a) - kindRank(b)),
         shared: sharedBy(idx, s),
         tools: s.agent_tools.slice(),
@@ -428,6 +434,15 @@ export function skillRows(idx, toolId) {
         bodyTokens: ref ? ref.body_tokens_estimate : 0,
       };
     });
+}
+
+export function machinesOf(rows) {
+  return [...new Set(rows.flatMap((r) => r.machines || []))].sort();
+}
+
+// The skills with a copy on this page's machine: the ones a test, a proposal or a diff can read.
+export function skillsWithFiles(idx) {
+  return idx.catalog.skills.filter((s) => s.machine_only !== true);
 }
 
 export function tiersOf(rows) {
@@ -443,6 +458,7 @@ export function filterRows(rows, query) {
       (!needle || r.name.toLowerCase().includes(needle) || (r.description || "").toLowerCase().includes(needle)) &&
       (!source || r.sources.includes(source)) &&
       (!q.tier || r.tiers.includes(q.tier)) &&
+      (!q.machine || (r.machines || []).includes(q.machine)) &&
       (!q.finding || (q.finding === "none" ? r.findings.length === 0 : r.findings.includes(q.finding))),
   );
 }
@@ -1494,7 +1510,7 @@ export function totalRuns(measures) {
 
 export function startSteps(catalog, settings, machines, measures, skipped = []) {
   const start = (settings && settings.start) || {};
-  const skills = catalog.skills.length;
+  const skills = catalog.skills.filter((s) => s.machine_only !== true).length; // a copy here, not a machine's only
   // On a hub, the machines that sent a list of their skills: they bring skills the hub need not hold itself.
   const bringing = (machines || []).filter((x) => x && typeof x.skills === "number" && x.skills > 0);
   const pushed = (machines || []).filter((x) => x && (x.last_push || x.events > 0));

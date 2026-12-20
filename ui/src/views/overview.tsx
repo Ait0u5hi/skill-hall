@@ -215,7 +215,15 @@ function Tiers() {
 // soon as a machine sends a run, skills or none of its own.
 function MachineSkills() {
   const ctx = useApp();
-  const rows = ((ctx.bundle.measures && ctx.bundle.measures.on_machines) || []) as Any[];
+  const m = ctx.bundle.measures;
+  // The skills only joined machines have (in the catalog as machine_only), then names machines ran that no list named.
+  const listed = (ctx.idx.catalog.skills as Any[]).filter((s) => s.machine_only).map((s) => {
+    const cell = m ? M.own(m.skills, s.name) || {} : {};
+    return { name: s.name, runs: cell.runs || 0, machines: [], on: s.machines || [], last_used: cell.last_used || null, description: s.description };
+  });
+  const extra = ((m && m.on_machines) || []) as Any[];
+  const rows = [...listed, ...extra.filter((r) => !listed.some((x) => x.name === r.name))]
+    .sort((a, b) => (b.runs || 0) - (a.runs || 0) || a.name.localeCompare(b.name)) as Any[];
   if (!rows.length) return null;
   return (
     <Card title="Skills on joined machines" id="elsewhere" eyebrow={M.countOf(rows.length, "skill")}>
@@ -226,7 +234,7 @@ function MachineSkills() {
           const ran = (r.machines || []) as string[];
           return (
             <li key={r.name} data-skill={r.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-              <strong className="font-mono">{r.name}</strong>
+              {ctx.idx.skills.has(r.name) ? <Link to={{ view: "skill", name: r.name }} className="font-mono font-semibold hover:underline">{r.name}</Link> : <strong className="font-mono">{r.name}</strong>}
               <span className="wb-num text-muted-foreground">{r.runs ? M.countOf(r.runs, "run") : "no runs yet"}</span>
               <span className="text-xs text-muted-foreground">{on.length ? `on ${on.join(", ")}` : `ran on ${ran.join(", ")}`}</span>
               {r.last_used && <span className="ml-auto text-xs text-muted-foreground">last {M.relativeTime(r.last_used) || r.last_used}</span>}
