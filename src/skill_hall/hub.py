@@ -46,6 +46,8 @@ KEYS_FILE = "hub-keys.json"
 JOIN_FILE = "hub.json"
 KEY_FILE = "hub-key"
 CURSOR_FILE = "hub-push.json"
+LOCK_FILE = "hub-push.lock"
+LAST_FILE = "hub-last-push.json"  # in the state folder: when the last push ran and how it went, for `hub status`
 MACHINE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,62}$")
 KEY_PREFIX = "shk_"
 KEY = re.compile(r"^shk_[0-9a-f]{64}$")
@@ -453,8 +455,32 @@ def join(config_file: Path, url: str, key: str, sender: "Sender | None" = None, 
     machine = check(url, key.strip(), sender) if verify else None
     joined, key_path = join_files(config_file)
     _write_private(key_path, key.strip() + "\n")
-    _write_private(joined, json.dumps({"schema": "hub/0", "url": url.rstrip("/") + "/"}, indent=2) + "\n")
+    record = {"schema": "hub/0", "url": url.rstrip("/") + "/"}
+    if machine:
+        record["machine"] = machine
+    _write_private(joined, json.dumps(record, indent=2) + "\n")
     return machine
+
+
+def joined_record(config_file: Path) -> dict:
+    """What `hub join` kept (address, and the machine name the hub gave when it was checked); {} when not joined."""
+    try:
+        record = json.loads(join_files(config_file)[0].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def leave(config_file: Path) -> list[Path]:
+    """Forget the hub: remove the address and key `hub join` kept. The files removed."""
+    removed = []
+    for path in join_files(config_file):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        removed.append(path)
+    return removed
 
 
 def joined(config_file: Path, env: dict) -> tuple[str, str]:
@@ -541,6 +567,23 @@ def push(state: Path, url: str, key: str, sender: Sender = send, snags: bool = F
     """Send every event written since the last push; (taken, dropped) as the hub counted them. The cursor moves past a
     file's lines only once the hub took them, so a failed push is sent again next time. Snags go only when snags is
     True (`hub: send_snags: true`); turned on later, it sends the snags already logged too."""
+    state.mkdir(parents=True, exist_ok=True)
+    with _push_lock(state):
+        return _push(state, url, key, sender, snags)
+
+
+@contextlib.contextmanager
+def _push_lock(state: Path) -> Iterator[None]:
+    """One push at a time on this machine (the background job and one run by hand), so no line is sent twice."""
+    fd = os.open(state / LOCK_FILE, os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _push(state: Path, url: str, key: str, sender: Sender, snags: bool) -> tuple[int, int]:
     cursor_path = state / CURSOR_FILE
     try:
         cursor = json.loads(cursor_path.read_text(encoding="utf-8"))
@@ -570,6 +613,51 @@ def push(state: Path, url: str, key: str, sender: Sender = send, snags: bool = F
         if cursor.get(name) != end:
             keep(name, end)
     return taken, dropped
+
+
+def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags: bool = False) -> tuple[int, int]:
+    """push, and when it had nothing to send, an empty push instead, so the hub still learns this machine is there
+    (its last-seen time). HubError when the hub refuses either."""
+    calls = 0
+
+    def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
+        nonlocal calls
+        calls += 1
+        return sender(u, k, body)
+
+    result = push(state, url, key, counted, snags)
+    if calls == 0:
+        try:
+            status, answer = sender(url, key, b'{"events": []}')
+        except (OSError, ValueError) as exc:
+            raise HubError(f"could not reach {url}: {exc}; it sends again next time") from None
+        if status == 401:
+            raise HubError("the hub does not take this machine's key any more (it was revoked or replaced): join "
+                           "again with a new join line from the hub's page")
+        if status != 200:
+            reason = answer.get("error") if isinstance(answer, dict) else None
+            raise HubError(f"the hub answered {status}: {reason or 'no reason given'}")
+    return result
+
+
+def note_push(state: Path, taken: int, error: str | None = None, now: str | None = None) -> None:
+    """Keep when this push ran and how it went (no event, no key), for `hub status`."""
+    record = {"at": now or _now(), "ok": error is None, "taken": taken}
+    if error is not None:
+        record["error"] = error[:300]
+    try:
+        state.mkdir(parents=True, exist_ok=True)
+        _write_private(state / LAST_FILE, json.dumps(record, indent=2) + "\n")
+    except OSError:
+        pass  # a status note is never worth failing a push over
+
+
+def last_push(state: Path) -> dict:
+    try:
+        record = json.loads((state / LAST_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
 
 
 def _batches(events: list[tuple[int, dict]]) -> Iterator[tuple[list[tuple[int, dict]], int]]:

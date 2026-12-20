@@ -22,6 +22,7 @@ def clean_env(home: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not k.startswith("XDG_")}
     env["HOME"] = str(home)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["SKILL_HALL_SCHEDULER"] = "none"  # `hub join` in a test never sets up a real timer on the machine running it
     return env
 
 

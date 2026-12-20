@@ -76,7 +76,7 @@ test("the join line gets uv without sudo, installs with its own Python, and join
   assert.doesNotMatch(line, /sudo|apt|brew|pipx/);
   assert.match(line, /command -v uv >\/dev\/null \|\| \{ curl -LsSf https:\/\/astral\.sh\/uv\/install\.sh/);
   assert.match(line, /uv tool install --force --python 3\.12 "skill-hall @ https:\/\/github\.com\/Ait0u5hi\/skill-hall\/archive\/refs\/heads\/main\.tar\.gz"/);
-  assert.match(line, /&& "\$\(uv tool dir --bin\)\/skill-hall" hub join http:\/\/hub\.example:8765 --pair 7F3K-9QXM \|\| echo /);
+  assert.match(line, /&& "\$\(uv tool dir --bin\)\/skill-hall" hub join http:\/\/hub\.example:8765 --pair 7F3K-9QXM --usage \|\| echo /);
   for (const [origin, code] of [["javascript:alert(1)", "7F3K-9QXM"], ["http://x/$(rm)", "7F3K-9QXM"],
     ["http://hub.example", "7f3k-9qxm"], ["http://hub.example", "7F3K-9QXM; rm -rf ~"], [null, null]]) {
     assert.equal(m.joinLine(origin, code), null, `${origin} ${code}`);
@@ -108,9 +108,9 @@ test("origin groups put machines first and count skills", () => {
 });
 
 test("the join command uses this page's origin, or a placeholder for anything odd", () => {
-  assert.equal(m.joinCommand("http://hub.example:8765"), "skill-hall hub join http://hub.example:8765\nskill-hall hub push --every 300");
+  assert.equal(m.joinCommand("http://hub.example:8765"), "skill-hall hub join http://hub.example:8765 --usage");
   for (const bad of ["javascript:alert(1)", "http://x/$(rm)", "", null]) {
-    assert.match(m.joinCommand(bad), /^skill-hall hub join http:\/\/HUB:8765\n/);
+    assert.match(m.joinCommand(bad), /^skill-hall hub join http:\/\/HUB:8765 --usage$/);
   }
 });
 
@@ -135,4 +135,16 @@ test("once the way is chosen, a hub connects machines first and this machine sta
   assert.equal(m.suggestedMode(at("192.0.2.10")), "hub");
   assert.equal(m.suggestedMode(at("127.0.0.1")), "local", "every ui run signs in; only the address says hub");
   assert.equal(m.suggestedMode({}), "local");
+});
+
+test("a joined machine is live while it checks in, then silent, then stale", () => {
+  const now = Date.parse("2026-12-20T12:00:00Z");
+  const at = (min) => new Date(now - min * 60000).toISOString().replace(/\.\d+Z$/, "Z");
+  assert.equal(m.machineLiveness({ last_seen: at(4) }, now).state, "live");
+  assert.equal(m.machineLiveness({ last_seen: at(4) }, now).label, "live, seen 4 min ago");
+  assert.equal(m.machineLiveness({ last_seen: at(30) }, now).state, "silent");
+  assert.equal(m.machineLiveness({ last_seen: at(60 * 30) }, now).state, "stale");
+  assert.equal(m.machineLiveness({ last_push: at(2) }, now).state, "live", "an older hub reports only last_push");
+  assert.equal(m.machineLiveness({}, now).state, "never");
+  assert.equal(m.machineLiveness(null, now).state, "never");
 });

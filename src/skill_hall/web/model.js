@@ -548,6 +548,20 @@ export function relativeTime(iso, now = Date.now()) {
   return formatTime(iso);
 }
 
+// How a joined machine is doing, from when the hub last heard from it (its background job checks in every 5 minutes):
+// live within two rounds and a little, silent for up to a day, then stale; never when it never checked in.
+export const LIVE_SECONDS = 12 * 60;
+export function machineLiveness(machine, now = Date.now()) {
+  const seen = machine && (machine.last_seen || machine.last_push);
+  const t = Date.parse(String(seen || ""));
+  if (!Number.isFinite(t)) return { state: "never", label: "never checked in" };
+  const s = (Number(now) - t) / 1000;
+  const ago = relativeTime(seen, now);
+  if (s <= LIVE_SECONDS) return { state: "live", label: `live, seen ${ago}` };
+  if (s <= 86400) return { state: "silent", label: `silent, seen ${ago}` };
+  return { state: "stale", label: `stale, seen ${ago}` };
+}
+
 // The address a page is served on is this machine only when its host name is a loopback name or address.
 export function isLoopbackHost(hostname) {
   const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
@@ -1535,13 +1549,13 @@ export function joinLine(origin, code) {
   return `export PATH="$HOME/.local/bin:$PATH"; `
     + `{ command -v uv >/dev/null || { curl -LsSf ${UV_INSTALLER} 2>/dev/null || wget -qO- ${UV_INSTALLER}; } | sh; } `
     + `&& uv tool install --force --python 3.12 "skill-hall @ ${SKILL_HALL_ARCHIVE}" `
-    + `&& "$(uv tool dir --bin)/skill-hall" hub join ${origin} --pair ${code} `
+    + `&& "$(uv tool dir --bin)/skill-hall" hub join ${origin} --pair ${code} --usage `
     + `|| echo "skill-hall: joining did not finish; the lines above say why" >&2`;
 }
 
 export function joinCommand(origin) {
   const url = typeof origin === "string" && /^https?:\/\/[^\s"'`$\\]+$/.test(origin) ? origin : "http://HUB:8765";
-  return `skill-hall hub join ${url}\nskill-hall hub push --every 300`;
+  return `skill-hall hub join ${url} --usage`;
 }
 
 // Where one skill's reference copy came from, read from what the configuration and added.jsonl say:

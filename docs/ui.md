@@ -316,7 +316,8 @@ shows one line to paste in a terminal on that machine (Linux, macOS, or WSL on W
 no sudo and no particular Python: it gets uv into `~/.local/bin` when the machine has none (Astral's
 installer, by curl or wget), has uv install skill-hall with a Python 3.12 of its own from the
 repository's archive (no git needed), then runs `skill-hall hub join <this page's address> --pair
-<code>`. Each step runs only when the one before worked, and a failure ends with one line saying so. The code is
+<code> --usage`, which also sets up sending in the background and turns usage recording on for
+Claude Code (both below). Each step runs only when the one before worked, and a failure ends with one line saying so. The code is
 8 letters and digits, works once and for 10 minutes, is kept only in the hub's memory and is bound
 to the name; the hub hands that machine a new key of its own in return (a key the name had before
 stops working). The machine checks in as it joins, and the step ticks on the page within a few
@@ -333,13 +334,32 @@ skill-hall hub keys list             # each machine, when it last sent, how many
 skill-hall hub keys revoke laptop-2  # its key stops working at once; what it sent stays
 ```
 
-On each other machine, join once, then push:
+On each other machine, join once; it keeps sending from then on:
 
 ```
 skill-hall hub join http://hub.example:8765/   # asks for the key; keeps both, readable by you only
-skill-hall hub push                            # sends what was written since the last push
-skill-hall hub push --every 300                # or keep running and push every five minutes
+skill-hall hub status                          # the hub, whether it sends in the background, the last push
+skill-hall hub push                            # send now what was written since the last push
+skill-hall hub leave                           # stop sending and forget the hub's address and key
 ```
+
+**Sending in the background.** `join` also sets up a job that runs `skill-hall hub push --heartbeat`
+every 5 minutes and soon after start-up: on Linux a systemd user timer and oneshot service
+(`skill-hall-send.timer`, `skill-hall-send.service` in `~/.config/systemd/user`), on macOS a launchd
+agent in `~/Library/LaunchAgents`. The job runs this install by its full path and holds no key: the
+key stays in its file. With nothing new to send, `--heartbeat` checks in with an empty push, so the
+hub still sees the machine is there. A user timer runs while you are signed in; `loginctl
+enable-linger` once makes it run from start-up. Where there is neither (Windows, a container
+without a user systemd), `join` prints `skill-hall hub push --every 300` to run instead.
+`--no-service` skips the job; `SKILL_HALL_SCHEDULER=none` does too, for every join on the machine.
+`leave` stops and removes it; what the machine sent stays on the hub until the hub revokes it.
+
+**Usage recording on join.** `join --usage` (the page's line has it) also adds skill-hall's usage
+hooks to Claude Code's settings, `~/.claude/settings.json`, beside the hooks already there, after
+copying the file to `settings.json.before-skill-hall-<time>`. It writes nothing when Claude Code is
+not set up on the machine, when a skill-hall usage hook is there already (from any install), or
+when the file does not parse. For the other agent tools, `skill-hall usage install TOOL` prints
+what to add.
 
 `join` sends the hub an empty push first and keeps nothing unless the hub answers with this
 machine's name, so a wrong address or a mistyped or revoked key shows at once. `--no-check`
