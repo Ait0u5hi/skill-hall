@@ -862,6 +862,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(events, list) or len(events) > EVENTS_PER_POST:
             raise Refused(400, f"send {{\"events\": [...]}} with at most {EVENTS_PER_POST} events")
         taken, dropped = hub.take(machine, events)
+        if taken and self.server.jobs is not None:
+            self.server.jobs.rescan_soon()  # the page shows them on its next load, with no restart
         self._json(200, {"machine": machine, "taken": taken, "dropped": dropped})
 
     def _job_view(self, path: str, body: bool) -> None:

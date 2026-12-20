@@ -53,6 +53,8 @@ class UnitsTest(Temp):
         for line in ("OnBootSec=1min", "OnUnitActiveSec=300s", "WantedBy=timers.target"):
             self.assertIn(line + "\n", timer)
         self.assertNotIn("shk_", service + timer, "the key stays in its file")
+        uv = sender.systemd_units(["/srv/me/.local/bin/skill-hall"], Path("/srv/me"), None)[sender.SERVICE]
+        self.assertIn('Environment="PATH=/srv/me/.local/bin:/usr/local/bin:/usr/bin:/bin"\n', uv, "each folder once")
 
     def test_a_state_folder_set_now_is_passed_on_and_nothing_expands(self) -> None:
         units = sender.systemd_units(["/opt/a $b/skill-hall"], Path("/srv/me"), None,

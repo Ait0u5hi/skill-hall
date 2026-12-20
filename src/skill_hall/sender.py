@@ -60,9 +60,8 @@ def systemd_units(command: list[str], home: Path, config: Path | None, every: in
     for value in [*command, str(home), str(config or ""), *(f"{k}={v}" for k, v in (extra_env or {}).items())]:
         if any(c in value for c in "\n\r\0"):
             raise ValueError(f"a path or value with a line break cannot go in a unit file: {value!r}")
-    folder = str(Path(command[0]).parent)
-    path = ":".join(([folder] if folder not in SYSTEM_PATH.split(":") else []) + [str(home / ".local" / "bin"),
-                                                                                 SYSTEM_PATH])
+    folders = [str(Path(command[0]).parent), str(home / ".local" / "bin"), *SYSTEM_PATH.split(":")]
+    path = ":".join(dict.fromkeys(folders))  # in order, each once
     service = (
         "# Written by `skill-hall hub join`; `skill-hall hub leave` removes it.\n"
         "[Unit]\n"

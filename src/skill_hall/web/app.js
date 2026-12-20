@@ -13575,21 +13575,21 @@ function fp(e, t = Date.now()) {
 	return i === 1 ? "yesterday" : i < 7 ? `${i} days ago` : dp(e);
 }
 function pp(e, t = Date.now()) {
-	let n = e && (e.last_seen || e.last_push), r = Date.parse(String(n || ""));
-	if (!Number.isFinite(r)) return {
+	let n = e ? [e.last_seen, e.last_push].map((e) => Date.parse(String(e || ""))).filter(Number.isFinite) : [];
+	if (!n.length) return {
 		state: "never",
 		label: "never checked in"
 	};
-	let i = (Number(t) - r) / 1e3, a = fp(n, t);
-	return i <= 720 ? {
+	let r = Math.max(...n), i = new Date(r).toISOString(), a = (Number(t) - r) / 1e3, o = fp(i, t);
+	return a <= 720 ? {
 		state: "live",
-		label: `live, seen ${a}`
-	} : i <= 86400 ? {
+		label: `live, seen ${o}`
+	} : a <= 86400 ? {
 		state: "silent",
-		label: `silent, seen ${a}`
+		label: `silent, seen ${o}`
 	} : {
 		state: "stale",
-		label: `stale, seen ${a}`
+		label: `stale, seen ${o}`
 	};
 }
 function mp(e) {

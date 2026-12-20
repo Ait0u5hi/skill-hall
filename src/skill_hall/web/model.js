@@ -552,9 +552,11 @@ export function relativeTime(iso, now = Date.now()) {
 // live within two rounds and a little, silent for up to a day, then stale; never when it never checked in.
 export const LIVE_SECONDS = 12 * 60;
 export function machineLiveness(machine, now = Date.now()) {
-  const seen = machine && (machine.last_seen || machine.last_push);
-  const t = Date.parse(String(seen || ""));
-  if (!Number.isFinite(t)) return { state: "never", label: "never checked in" };
+  // The later of the two: a push with events moves last_push, an empty check-in moves last_seen.
+  const times = machine ? [machine.last_seen, machine.last_push].map((v) => Date.parse(String(v || ""))).filter(Number.isFinite) : [];
+  if (!times.length) return { state: "never", label: "never checked in" };
+  const t = Math.max(...times);
+  const seen = new Date(t).toISOString();
   const s = (Number(now) - t) / 1000;
   const ago = relativeTime(seen, now);
   if (s <= LIVE_SECONDS) return { state: "live", label: `live, seen ${ago}` };
