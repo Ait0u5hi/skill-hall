@@ -177,9 +177,75 @@ class Keys:
                 entry["events"] = int(entry.get("events") or 0) + count
                 self._write(machines)
 
+    def note_seen(self, name: str) -> None:
+        """The machine checked in with no events (`hub join` checking its key): it is connected, not yet sending."""
+        with self._changing():
+            machines = self.read()
+            if name in machines:
+                machines[name]["last_seen"] = _now()
+                self._write(machines)
+
     def listing(self) -> list[dict]:
         return [{"name": name, "created": e.get("created"), "last_push": e.get("last_push"),
-                 "events": e.get("events") or 0, "scopes": scopes_of(e)} for name, e in sorted(self.read().items())]
+                 "last_seen": e.get("last_seen") or e.get("last_push"), "events": e.get("events") or 0,
+                 "scopes": scopes_of(e)} for name, e in sorted(self.read().items())]
+
+
+PAIR_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # no 0/O, 1/I/L or U: read aloud or typed without mistakes
+PAIR_SECONDS = 600
+
+
+def pair_code_form(code: str) -> str:
+    """A pairing code as typed, made comparable: capitals, no dashes or spaces."""
+    return re.sub(r"[\s-]", "", code or "").upper()
+
+
+class Pairings:
+    """One-time codes that let a machine fetch its own hub key: the hub's page makes one for a machine's name (an
+    admin), the machine sends it once with `hub join URL --pair CODE`, and gets a new key for that name. Kept in
+    memory only, so a restart ends them all; each works once and for PAIR_SECONDS. A code is 8 characters from 30
+    (30**8, about 6.6e11): at the server's limit of tries a minute, guessing one in its 10 minutes is hopeless."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.open: dict[str, tuple[str, float, str]] = {}  # code -> (machine name, when it ends, when made)
+
+    def make(self, name: str) -> tuple[str, int, str]:
+        """A new code for the machine (any earlier code for that name stops working), its seconds, and when it was
+        made (as last_seen is written), so the page counts only a check-in after it."""
+        if not MACHINE.match(name or ""):
+            raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
+                           "with a letter or digit")
+        code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(8))
+        made = _now()
+        with self.lock:
+            now = self.clock()
+            self.open = {c: v for c, v in self.open.items() if v[1] > now and v[0] != name}
+            self.open[code] = (name, now + PAIR_SECONDS, made)
+        return f"{code[:4]}-{code[4:]}", PAIR_SECONDS, made
+
+    def take(self, code: str) -> str | None:
+        """The machine name a code was made for, once; None for a wrong, used or expired code."""
+        given = pair_code_form(code)
+        if not re.fullmatch(f"[{PAIR_ALPHABET}]{{8}}", given):
+            return None
+        with self.lock:
+            now = self.clock()
+            found = None
+            for c, (name, ends, _) in self.open.items():
+                if hmac.compare_digest(c.encode(), given.encode()) and ends > now:
+                    found = (c, name)
+            if found is None:
+                return None
+            del self.open[found[0]]
+            return found[1]
+
+    def waiting(self) -> list[dict]:
+        with self.lock:
+            now = self.clock()
+            return [{"name": name, "seconds_left": int(ends - now), "made": made}
+                    for name, ends, made in self.open.values() if ends > now]
 
 
 def keys_file(config_file: Path) -> Path:
@@ -311,6 +377,8 @@ class Hub:
                 taken += 1
         if events:  # an empty push is `hub join` checking its key, not a push
             self.keys.note_push(machine, taken)
+        else:
+            self.keys.note_seen(machine)
         return taken, dropped
 
 
@@ -339,6 +407,39 @@ def check(url: str, key: str, sender: "Sender | None" = None) -> str:
     if status == 404 and reason:
         raise HubError(f"that address answers, but {reason}")
     raise HubError(f"that address is not a skill-hall hub (it answered {status} to an empty push)")
+
+
+def claim(url: str, code: str, poster: "Callable[[str, bytes], tuple[int, dict]] | None" = None) -> tuple[str, str]:
+    """Send a pairing code to the hub: (machine name, this machine's new key). HubError saying why not."""
+    if not re.match(r"^https?://[^\s/]+(/[^\s]*)?$", url):
+        raise HubError("the hub's address starts with http:// or https://, as the hub's page shows it")
+    if len(pair_code_form(code)) != 8:
+        raise HubError("a pairing code is 8 letters and digits, as the hub's page shows it (such as 7F3K-9QXM)")
+    poster = poster or _post_pair
+    try:
+        status, answer = poster(url.rstrip("/") + "/api/pair", json.dumps({"code": code}).encode())
+    except (OSError, ValueError) as exc:
+        raise HubError(f"could not reach {url}: {exc}") from None
+    machine, key = (answer.get("machine"), answer.get("key")) if isinstance(answer, dict) else (None, None)
+    if status == 200 and isinstance(machine, str) and isinstance(key, str) and KEY.match(key):
+        return machine, key
+    reason = answer.get("error") if isinstance(answer, dict) else None
+    if status in (403, 429) and reason:
+        raise HubError(reason)
+    raise HubError(f"that address is not a skill-hall hub that pairs machines (it answered {status})")
+
+
+def _post_pair(url: str, body: bytes) -> tuple[int, dict]:
+    request = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": "skill-hall"})
+    try:
+        with _OPENER.open(request, timeout=30) as answer:
+            return answer.status, json.loads(answer.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read() or b"{}")
+        except ValueError:
+            return exc.code, {}
 
 
 def join(config_file: Path, url: str, key: str, sender: "Sender | None" = None, verify: bool = True) -> str | None:

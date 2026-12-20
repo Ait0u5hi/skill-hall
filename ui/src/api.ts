@@ -91,6 +91,8 @@ export interface Machine {
   name: string;
   created: string | null;
   last_push: string | null;
+  /** When it last checked in, with or without events (a join counts). */
+  last_seen?: string | null;
   events: number;
 }
 
@@ -163,6 +165,9 @@ export const addPasskey = (credential: object, label: string) => postJSON<{ adde
 export const removePasskey = (id: string) => postJSON<{ ok: boolean }>("api/passkeys/remove", { id });
 export const listMachines = () => getJSON<{ machines: Machine[] }>("api/machines").then((r) => r.machines);
 export const revokeMachine = (name: string) => postJSON<{ revoked: string }>("api/machines/revoke", { name });
+/** A one-time code for a machine to join this hub with (an admin only): `hub join URL --pair CODE`. */
+export const pairMachine = (name: string) =>
+  postJSON<{ code: string; seconds: number; made: string; replaces: boolean }>("api/machines/pair", { name });
 export const applyProposal = (proposal: string) =>
   postJSON<{ applied: string; folder: string; record: string; job: Job | null; note?: string }>("api/improve/apply",
     { proposal });

@@ -16,9 +16,10 @@ import unittest
 from pathlib import Path
 
 from skill_hall import hub as hubmod
-from skill_hall.hub import Hub, HubError, Keys, clean_event, join, joined, push, send
+from skill_hall.hub import Hub, HubError, Keys, Pairings, claim, clean_event, join, joined, push, send
 from skill_hall.usage import COST_SCHEMA, END_SCHEMA, SCHEMA, append_event, cost_dir, read_events, usage_dir
-from test_ui_network import _Served, request, session_of
+from skill_hall import server as srv
+from test_ui_network import PASSWORD, _Served, chosen, request, session_of
 
 USE = {"schema": SCHEMA, "ts": "2026-12-14T10:00:00Z", "skill": "alpha", "skill_sha256": "a" * 64,
        "invoked_by": "model", "tool": "claude-code", "session": "0123456789abcdef"}
@@ -250,6 +251,122 @@ class Served(_Served):
         append_event(usage_dir(client), USE, hubmod.datetime(2026, 12, 14))
         with self.assertRaises(HubError):
             push(client, "http://x/", "k", lambda u, k, b: (502, ["not", "an", "object"]))
+
+
+class PairingsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.now = 1000.0
+        self.pairings = Pairings(lambda: self.now)
+
+    def test_a_code_works_once_for_its_name_and_reads_as_typed(self):
+        code, seconds, made = self.pairings.make("laptop")
+        self.assertRegex(made, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertRegex(code, r"^[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$")
+        self.assertEqual(seconds, 600)
+        self.assertEqual(self.pairings.waiting(), [{"name": "laptop", "seconds_left": 600, "made": made}])
+        self.assertEqual(self.pairings.take(" " + code.lower().replace("-", " ") + " "), "laptop")
+        self.assertIsNone(self.pairings.take(code), "used")
+        self.assertEqual(self.pairings.waiting(), [])
+
+    def test_a_code_ends_after_ten_minutes_and_a_new_one_replaces_the_old(self):
+        old, _, _ = self.pairings.make("laptop")
+        new, _, _ = self.pairings.make("laptop")
+        self.assertIsNone(self.pairings.take(old), "a new code for the name ends the old one")
+        self.now += 601
+        self.assertIsNone(self.pairings.take(new), "expired")
+
+    def test_a_malformed_code_is_simply_wrong(self):
+        code, _, _ = self.pairings.make("laptop")
+        for given in ("é" * 8, "2222", "22222222x", "", "0O1IL0O1"):
+            with self.subTest(given=given):
+                self.assertIsNone(self.pairings.take(given))
+        self.assertEqual(self.pairings.take(code), "laptop", "wrong codes do not end a right one")
+
+    def test_a_bad_name_is_refused(self):
+        for name in ("", "Laptop", "-x", "a b", "x" * 64):
+            with self.subTest(name=name), self.assertRaises(HubError):
+                self.pairings.make(name)
+
+
+class PairServed(Served):
+    def admin(self, server):
+        return session_of(self.sign_in(server)[1])
+
+    def make_code(self, server, session, name="laptop", headers=None):
+        body = json.dumps({"name": name}).encode()
+        return request(server.port, "POST", "/api/machines/pair", cookie=session, body=body, headers={
+            "Content-Type": "application/json", "Origin": "http://skills.example", **(headers or {})})
+
+    def poster(self, server):
+        def to_test_server(url, body):
+            return hubmod._post_pair(url, body)
+        return to_test_server
+
+    def test_a_code_made_on_the_page_joins_a_machine_that_shows_at_once(self):
+        server = self.hub_server()
+        session = self.admin(server)
+        status, _, body = self.make_code(server, session, "desk")
+        self.assertEqual(status, 200, body)
+        code = json.loads(body)["code"]
+        self.assertFalse(json.loads(body)["replaces"])
+        self.assertTrue(json.loads(self.make_code(server, session, "laptop")[2])["replaces"], "laptop has a key")
+        listed = json.loads(request(server.port, "GET", "/api/machines", cookie=session)[2])
+        self.assertEqual(listed["waiting"][0]["name"], "desk")
+        url = f"http://127.0.0.1:{server.port}/"
+        machine, key = claim(url, code, self.poster(server))
+        self.assertEqual(machine, "desk")
+        self.assertEqual(join(self.work / "cfg" / "config.yaml", url, key), "desk")
+        desk = next(m for m in server.hub.keys.listing() if m["name"] == "desk")
+        self.assertIsNotNone(desk["last_seen"], "the join's check-in shows the machine")
+        self.assertEqual((desk["last_push"], desk["events"]), (None, 0), "joining is not a push")
+        with self.assertRaises(HubError) as caught:
+            claim(url, code, self.poster(server))
+        self.assertIn("wrong, used or older", str(caught.exception))
+
+    def test_only_a_signed_in_admin_makes_a_code_and_only_from_the_page(self):
+        server = self.hub_server()
+        self.assertEqual(self.make_code(server, None)[0], 401)
+        session = self.admin(server)
+        self.assertEqual(self.make_code(server, session, headers={"Origin": "http://elsewhere.example"})[0], 403)
+        self.assertEqual(self.make_code(server, session, name="Bad Name")[0], 400)
+        self.assertIn("/api/machines/pair", srv.ADMIN_PATHS)
+        invite = request(server.port, "POST", "/api/accounts/invite", cookie=session, body=b'{"role": "editor"}',
+                         headers={"Content-Type": "application/json", "Origin": "http://skills.example"})
+        self.assertEqual(invite[0], 200, invite[2])
+        link_code = json.loads(invite[2])["link"].rsplit("=", 1)[1]
+        ed = chosen(link_code, PASSWORD)
+        ed["name"] = "ed"
+        accepted = request(server.port, "POST", "/api/accept", body=json.dumps(ed).encode(),
+            headers={"Content-Type": "application/json", "Origin": "http://skills.example"})
+        self.assertEqual(accepted[0], 200, accepted[2])
+        editor = session_of(accepted[1])
+        self.assertEqual(self.make_code(server, editor)[0], 403, "an editor makes no code")
+        self.assertEqual(json.loads(request(server.port, "GET", "/api/machines", cookie=editor)[2])["waiting"], [],
+                         "nor sees which are waiting")
+
+    def test_the_pair_route_refuses_a_browser_a_get_and_too_many_tries(self):
+        server = self.hub_server()
+        code, _, _ = server.pairings.make("desk")
+        h = {"Content-Type": "application/json"}
+        body = json.dumps({"code": code}).encode()
+        for extra in ({"Origin": f"http://127.0.0.1:{server.port}"}, {"Cookie": "x=1"}):
+            with self.subTest(extra=extra):
+                status, _, said = request(server.port, "POST", "/api/pair", body=body, headers={**h, **extra},
+                                          host=f"127.0.0.1:{server.port}")
+                self.assertEqual(status, 403)
+                self.assertIn(b"not from a browser", said)
+        self.assertEqual(server.pairings.waiting()[0]["name"], "desk", "a refused browser did not spend the code")
+        self.assertEqual(request(server.port, "GET", "/api/pair")[0], 405)
+        wrong = json.dumps({"code": "2222-2222"}).encode()
+        statuses = [request(server.port, "POST", "/api/pair", body=wrong, headers=h)[0] for _ in range(11)]
+        self.assertEqual(statuses[:10], [403] * 10)
+        self.assertEqual(statuses[-1], 429, "ten tries a minute from one address")
+
+    def test_a_server_that_is_not_a_hub_makes_no_code(self):
+        server = self.serve(protected=True)
+        self.assertEqual(self.make_code(server, self.admin(server))[0], 404)
+        self.assertEqual(request(server.port, "POST", "/api/pair", body=b"{}",
+                                 headers={"Content-Type": "application/json"})[0], 404)
 
 
 class JoinTest(Temp):

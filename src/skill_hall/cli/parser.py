@@ -481,6 +481,9 @@ def build_parser() -> argparse.ArgumentParser:
                                             "you only. "
                                             "SKILL_HALL_HUB_URL and SKILL_HALL_HUB_KEY override both.")
     join_p.add_argument("url", help="the hub's address, as `skill-hall ui --host` prints it")
+    join_p.add_argument("--pair", metavar="CODE",
+                        help="a one-time pairing code from the hub's page (Get started, or Settings, Machines): "
+                             "the hub hands this machine its own key, so there is none to copy")
     join_p.add_argument("--no-check", action="store_true",
                         help="keep the address and key without asking the hub (it is down or not reachable yet)")
     join_p.add_argument("--config", metavar="PATH", help=config_help)
