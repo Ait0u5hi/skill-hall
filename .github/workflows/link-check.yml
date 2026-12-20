@@ -1,0 +1,18 @@
+# Weekly and on demand: every link in the Markdown files, the README, the docs and the pages GitHub shows as tabs
+# (CONTRIBUTING, SECURITY, Code of Conduct), with lychee from the shared reusable workflow. External links flap, so
+# this stays off the per-PR path (gh-workflows templates/link-check.yml).
+name: Link Check
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"  # Mondays 06:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  link-check:
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-link-check.yml@ef3a283c78b7b9c62b62cc9f1d2e44e02c7c9ce6
+    with:
+      args: "--no-progress --exclude-mail './**/*.md' './.github/**/*.md'"
