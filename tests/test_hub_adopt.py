@@ -76,7 +76,9 @@ class Packing(Base):
             "node_modules/x/i.js": b"x", ".venv/bin/python": b"x", "blob.bin": b"\xff\xfe\x00",
             "big.md": b"x" * (1024 * 1024 + 1)})
         os.symlink("/etc/hostname", folder / "out")
-        data, left = adopt.pack(folder)
+        from skill_hall.serve import skill_files
+        files, left = skill_files(folder)
+        data = adopt.pack(files)
         names = sorted(zipfile.ZipFile(io.BytesIO(data)).namelist())
         self.assertEqual(names, ["SKILL.md", "references/a.md"])
         self.assertEqual(sorted(left), ["big.md", "blob.bin", "out"])
@@ -87,8 +89,9 @@ class Packing(Base):
         folder = self.root / "nothing"
         folder.mkdir()
         (folder / "SKILL.md").write_bytes(b"\xff\xfe")
+        from skill_hall.serve import skill_files
         with self.assertRaises(adopt.AdoptError):
-            adopt.pack(folder)
+            adopt.pack(skill_files(folder)[0])
 
 
 class Answering(Base):

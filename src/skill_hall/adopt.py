@@ -236,10 +236,9 @@ def _variant(asks: Asks, machine: str, skill: str) -> dict:
 Poster = Callable[[str, str, bytes], tuple[int, dict]]
 
 
-def pack(folder: Path) -> tuple[bytes, list[str]]:
-    """The skill folder's files as `serve` takes them (serve.skill_files), as a .zip, and the files left out.
-    AdoptError when they are more or larger than the hub takes, or have no SKILL.md."""
-    files, left = skill_files(folder)
+def pack(files: dict[str, bytes]) -> bytes:
+    """A skill's files, as serve.skill_files read them, as a .zip. AdoptError when they are more or larger than the hub
+    takes, or have no SKILL.md."""
     if "SKILL.md" not in files:
         raise AdoptError(422, "its SKILL.md cannot be sent as text")
     if len(files) > addskill.MAX_FILES:
@@ -256,18 +255,17 @@ def pack(folder: Path) -> tuple[bytes, list[str]]:
     data = out.getvalue()
     if len(data) > addskill.MAX_UPLOAD:
         raise AdoptError(422, f"packed, it is over {addskill.MAX_UPLOAD // 1_000_000} MB")
-    return data, left
+    return data
 
 
-def secrets_check(folder: Path, min_severity: str | None, gitleaks_cmd: str | None = None) -> str | None:
+def secrets_check(files: dict[str, bytes], min_severity: str | None, gitleaks_cmd: str | None = None) -> str | None:
     """Why these files may not leave this machine (Gitleaks found something at min_severity or above, or could not
-    run), or None. The files are copied to a folder of their own first, so Gitleaks reads exactly what is sent."""
+    run), or None. They are written to a folder of their own first, so Gitleaks reads exactly the bytes sent."""
     floor = min_severity if min_severity in SEVERITIES else DEFAULT_MIN_SEVERITY
     command = gitleaks_cmd or find_tool("gitleaks", None)
     if command is None:
         return ("Gitleaks is not installed on this machine, so its files were not checked for secrets: install "
                 "Gitleaks (github.com/gitleaks/gitleaks), and the next push sends it")
-    files, _ = skill_files(folder)
     with tempfile.TemporaryDirectory(prefix="skill-hall-adopt.") as tmp:
         staged = Path(tmp) / "skill"
         for rel, raw in files.items():
@@ -324,16 +322,19 @@ def answer(catalog, asked: Any, send_files: bool, min_severity: str | None, url:
             elif skill.get("reference_variant") != variant or folder is None:
                 body["refused"] = (f"{name} changed on this machine since the hub asked for it: ask again "
                                    "after its next push")
-            elif why := secrets_check(folder, min_severity, gitleaks_cmd):
-                body["refused"] = why
             else:
+                files, _left = skill_files(folder)  # read once: what Gitleaks checks is what is sent
                 try:
-                    data, _left = pack(folder)
+                    data = pack(files)
                 except AdoptError as no:
                     body["refused"] = no.reason
                 else:
-                    body["zip"] = base64.b64encode(data).decode("ascii")
-                    body["folder"] = folder.name
+                    why = secrets_check(files, min_severity, gitleaks_cmd)
+                    if why:
+                        body["refused"] = why
+                    else:
+                        body["zip"] = base64.b64encode(data).decode("ascii")
+                        body["folder"] = folder.name
         status, said = poster(url, key, json.dumps(body).encode("utf-8"))
         if status != 200:
             reason = said.get("error") if isinstance(said, dict) else None
