@@ -665,7 +665,7 @@ class OwnBrowser(_Served):
         row = ("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
                "   0: 0100007F:D431 0100007F:223D 01 00000000:00000000 00:00000000 00000000 {uid}        0 1\n")
         table = self.folder / "tcp"
-        for uid, want in ((os.getuid(), True), (os.getuid() + 1, False)):
+        for uid, want in ((os.getuid(), True), (os.getuid() + 1, False)):  # windows-footgun: ok - POSIX only
             with self.subTest(uid=uid):
                 table.write_text(row.format(uid=uid), encoding="ascii")
                 self.assertIs(same_user_peer(("127.0.0.1", 0xD431), ("127.0.0.1", 0x223D), table_path=str(table)),

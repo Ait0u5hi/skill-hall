@@ -235,7 +235,7 @@ def same_user_peer(peer: tuple, here: tuple, table_path: str = "/proc/net/tcp") 
             table = f.read()
     except (OSError, UnicodeDecodeError):
         return False
-    return socket_owner(table, (str(ip), port), (str(mine), int(here[1]))) == os.getuid()
+    return socket_owner(table, (str(ip), port), (str(mine), int(here[1]))) == os.getuid()  # windows-footgun: ok - Linux and macOS only (pyproject)
 
 
 def peer_kind(peer: tuple, here: tuple, table_path: str = "/proc/net/tcp") -> str:
@@ -1003,7 +1003,7 @@ def start_run_folder(root: Path) -> Path:
             continue
         pid = int(m.group(1))
         try:
-            os.kill(pid, 0)  # signal 0 checks that the process exists and sends nothing
+            os.kill(pid, 0)  # windows-footgun: ok - POSIX only; signal 0 checks the process exists
             if pid != os.getpid():
                 continue
         except (ProcessLookupError, OverflowError):
