@@ -242,15 +242,24 @@ def reference_problems(folder: Path, command: str) -> list[str]:
 # argument-hint, disable-model-invocation, ...) and ignore the ones they do not know, so a hub warns about such a field
 # rather than refusing the skill. Its other findings (a bad or missing name or description, a folder not named as the
 # skill, no SKILL.md, front matter that does not parse) stay problems.
-WARN_ONLY = re.compile(r"^(?:-\s*)?Unexpected fields in frontmatter: ")
+# A field that makes an agent tool act rather than describe stays a problem: Claude Code runs the commands a skill's
+# `hooks` field names, so a hub does not pass one on to every machine on a warning.
+WARN_ONLY = re.compile(r"^(?:-\s*)?Unexpected fields in frontmatter: (?P<fields>.*?)(?:\. Only \[.*)?$")
+STILL_REFUSED = frozenset({"hooks"})
 _FAILED_HEADER = re.compile(r"^Validation failed for .*:$")
 
 
+def _warn_only(line: str) -> bool:
+    found = WARN_ONLY.match(line)
+    return bool(found) and not STILL_REFUSED & {f.strip() for f in found.group("fields").split(",")}
+
+
 def split_reference(lines: list[str]) -> tuple[list[str], list[str]]:
-    """The validator's lines as (problems, warnings): an unknown front-matter field is a warning; every other line is
-    a problem. Its "Validation failed for ...:" header is kept only while a problem remains."""
-    warnings = [line for line in lines if WARN_ONLY.match(line)]
-    rest = [line for line in lines if not WARN_ONLY.match(line)]
+    """The validator's lines as (problems, warnings): an unknown front-matter field is a warning, unless it is one in
+    STILL_REFUSED; every other line is a problem. Its "Validation failed for ...:" header is kept only while a
+    problem remains."""
+    warnings = [line for line in lines if _warn_only(line)]
+    rest = [line for line in lines if not _warn_only(line)]
     if warnings and all(_FAILED_HEADER.match(line) for line in rest):
         rest = []
     return rest, warnings

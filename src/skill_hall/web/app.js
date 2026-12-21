@@ -29138,7 +29138,7 @@ function wW(e) {
 	}, [e, r]), [t, r];
 }
 function TW(e) {
-	return /^[a-z0-9][a-z0-9-]{0,63}$/.test(e) ? "" : /[_. ]/.test(e) ? "name not allowed: use hyphens" : "name not allowed: use lowercase letters, digits and hyphens";
+	return /^[a-z0-9][a-z0-9-]{0,63}$/.test(e) ? "" : /[_. ]/.test(e) && e === e.toLowerCase() ? "name not allowed: use hyphens" : "name not allowed: use lowercase letters, digits and hyphens";
 }
 function EW(e) {
 	return e.length ? ` Not asked: ${e.slice(0, 8).map((e) => `${e.skill} (${e.reason})`).join(", ")}${e.length > 8 ? ` and ${e.length - 8} more` : ""}.` : "";

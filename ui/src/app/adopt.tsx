@@ -34,7 +34,7 @@ export function useAdoptAsks(on: boolean): [AdoptAsk[], () => void] {
  *  letters, digits and hyphens (adopt.py name_problem says the same). */
 export function nameProblem(name: string): string {
   if (/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) return "";
-  return /[_. ]/.test(name) ? "name not allowed: use hyphens" : "name not allowed: use lowercase letters, digits and hyphens";
+  return /[_. ]/.test(name) && name === name.toLowerCase() ? "name not allowed: use hyphens" : "name not allowed: use lowercase letters, digits and hyphens";
 }
 
 /** The skills a machine was not asked for, with why, in one sentence part ("" when none); at most 8 named. */

@@ -7,8 +7,8 @@ change commands or file formats.
 
 - `skill-hall lint` warns, rather than fails, when a SKILL.md has a front-matter field the Agent Skills spec does not
   name (`argument-hint`, `disable-slash-command`, `author`, `category`, ...): agent tools read such fields or ignore
-  them. So a hub shares those skills with its machines and `skill-hall serve` serves them. A bad or missing name or
-  description, a folder not named as the skill, or front matter that does not parse still fails. A result that failed
+  them. So a hub shares those skills with its machines and `skill-hall serve` serves them. A `hooks` field (Claude
+  Code runs its commands), a bad or missing name or description, a folder not named as the skill, or front matter that does not parse still fails. A result that failed
   under the old reading is judged again the next time the hub would share the skill. The skill's Lint line shows the
   first warning, and Add a skill lists it as a warning. `skill-hall check` on a library is unchanged.
 - A machine's skill whose name the hub cannot take (an underscore, a capital letter) is shown in the Skills list as

@@ -163,7 +163,7 @@ def name_problem(name: object) -> str:
     (the Agent Skills spec), so a name like swarm_monitor is shown as needing hyphens rather than dropped unsaid."""
     if not isinstance(name, str) or not name:
         return "not a skill name"
-    if any(c in "_. " for c in name):
+    if any(c in "_. " for c in name) and name == name.lower():
         return "name not allowed: use hyphens"
     return "name not allowed: use lowercase letters, digits and hyphens"
 

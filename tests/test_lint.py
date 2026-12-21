@@ -33,6 +33,13 @@ class Split(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(split_reference([self.HEADER, line])[0], [self.HEADER, line])
 
+    def test_a_hooks_field_stays_a_problem(self):
+        from skill_hall.library import split_reference
+        for fields in ("hooks", "author, hooks", "hooks, zeta"):
+            line = f"- Unexpected fields in frontmatter: {fields}. Only ['allowed-tools', 'name'] are allowed."
+            with self.subTest(fields=fields):
+                self.assertEqual(split_reference([self.HEADER, line]), ([self.HEADER, line], []))
+
     def test_a_field_named_like_the_warning_inside_another_line_is_still_a_problem(self):
         from skill_hall.library import split_reference
         line = "- Field 'description' must be a non-empty string; Unexpected fields in frontmatter: x"

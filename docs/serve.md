@@ -73,7 +73,8 @@ session.
   catalog's hash of the skill's files, so an edit after the check keeps the skill out until it is checked again.
   `--unchecked` serves without this, to try the server out. A front-matter field the Agent Skills spec does not name
   (`argument-hint`, `author`, `category`, ...) is a lint warning, not a problem: agent tools read such fields or ignore
-  them, so it does not keep a skill out. A bad or missing name or description still does.
+  them, so it does not keep a skill out. A `hooks` field, whose commands Claude Code runs, and a bad or missing name
+  or description still do.
 - A snapshot taken at the start. Restart the server to serve a change.
 - A skill's name must follow the Agent Skills rule (lowercase letters, digits and hyphens).
 
