@@ -126,6 +126,7 @@ export function JoinMachine() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState(false);
+  const [receive, setReceive] = useState(true);
   const machines = useMachines(made !== null && !seen);
   // Joined: a check-in by that name after this code was made (both times written by the hub, so they compare).
   const joined = made ? (machines || []).find((m) => m.name === made.name && (m.last_seen || "") >= made.at) : undefined;
@@ -135,7 +136,7 @@ export function JoinMachine() {
   const make = async () => {
     setBusy(true); setError("");
     try {
-      const r = await pairMachine(wanted);
+      const r = await pairMachine(wanted, receive);
       logAction("machine.pair", {});
       setSeen(false);
       setMade({ name: wanted, code: r.code, at: r.made, replaces: r.replaces });
@@ -158,6 +159,10 @@ export function JoinMachine() {
         </label>
         <Button type="submit" disabled={busy || !wanted} data-action="make-join-line">
           {made ? "Make a new join line" : "Make a join line"}</Button>
+        <label className="flex basis-full items-center gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" name="receive-skills" checked={receive} onChange={(e) => setReceive(e.target.checked)} className="size-4 accent-primary" />
+          It keeps a copy of this hub's skills and links them into its agent tools (never over a skill it has)
+        </label>
       </form>
       {known && !made && <p className="text-xs text-muted-foreground" data-join="known">A machine named <b>{wanted}</b> is already joined: a join line for it gives it a new key, and its old key stops working once the line is used.</p>}
       {error && <p role="alert" className="text-sm text-[var(--wb-s-red,var(--destructive))]">{error}</p>}
