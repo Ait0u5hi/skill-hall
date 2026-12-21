@@ -112,7 +112,9 @@ def cmd_lint(args: argparse.Namespace) -> int:
         return 2
     records = lint_catalog(catalog, state_dir(os.environ, home), home, command, version, args.skills or None)
     for rec in records:
-        if rec["passed"]:
+        if rec["passed"] and rec.get("warnings"):
+            print(f"PASS  {rec['skill']} (warning: {scrub.text('; '.join(rec['warnings']))})")
+        elif rec["passed"]:
             print(f"PASS  {rec['skill']}")
         else:
             print(f"FAIL  {rec['skill']}: {scrub.text('; '.join(rec['problems']))}")

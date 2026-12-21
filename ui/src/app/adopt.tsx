@@ -30,6 +30,20 @@ export function useAdoptAsks(on: boolean): [AdoptAsk[], () => void] {
   return [asks, read];
 }
 
+/** Why a skill on a machine cannot come to this hub under its name, or "" when it can: a skill's name is lowercase
+ *  letters, digits and hyphens (adopt.py name_problem says the same). */
+export function nameProblem(name: string): string {
+  if (/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) return "";
+  return /[_. ]/.test(name) ? "name not allowed: use hyphens" : "name not allowed: use lowercase letters, digits and hyphens";
+}
+
+/** The skills a machine was not asked for, with why, in one sentence part ("" when none); at most 8 named. */
+export function skippedText(skipped: { skill: string; reason: string }[]): string {
+  if (!skipped.length) return "";
+  const named = skipped.slice(0, 8).map((x) => `${x.skill} (${x.reason})`).join(", ");
+  return ` Not asked: ${named}${skipped.length > 8 ? ` and ${skipped.length - 8} more` : ""}.`;
+}
+
 const WORDS: Record<string, string> = {
   waiting: "waiting for the machine", copied: "copied", refused: "refused", variant: "this hub keeps its own copy",
 };

@@ -50,7 +50,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from .library import front_matter, reference_problems
+from .library import front_matter, reference_problems, split_reference
 from .paths import HomeScrubber, expand_user_path
 from .scan import read_skill_md
 from .sources import flat_or_tiers
@@ -559,8 +559,10 @@ def check(bundle: Bundle, cfg, home: Path, state: Path, catalogued: set[str] | f
         raise SkillRefused(f"Every skills folder already holds a skill named {name}: {', '.join(taken[:3])}.")
     fm = front_matter(folder / "SKILL.md") or {}
     problems = None
+    noted: list[str] = []
     if validator:
-        problems = [p.replace(str(folder), "<skill folder>") for p in reference_problems(folder, validator)]
+        problems, noted = split_reference([p.replace(str(folder), "<skill folder>")
+                                           for p in reference_problems(folder, validator)])
     warnings = []
     if name in catalogued:
         warnings.append(f"A skill named {name} is already catalogued: adding it here makes another copy.")
@@ -569,6 +571,10 @@ def check(bundle: Bundle, cfg, home: Path, state: Path, catalogued: set[str] | f
     if problems:
         warnings.append(f"The reference validator says: {problems[0]}" + (f" (and {len(problems) - 1} more)"
                                                                            if len(problems) > 1 else ""))
+    if noted:
+        warnings.append(f"The reference validator warns: {noted[0]}" + (f" (and {len(noted) - 1} more)"
+                                                                          if len(noted) > 1 else "")
+                        + " Agent tools ignore a field they do not know, so it does not keep the skill from being shared.")
     warnings += bundle.notes
     if bundle.left_out:
         warnings.append(f"{bundle.left_out} hidden or archive-tool file(s) are left out.")

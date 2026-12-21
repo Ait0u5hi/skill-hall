@@ -49,7 +49,7 @@ from .bundle import ExportScrubber, _external_paths
 from .catalog import Catalog
 from .hub import Keys
 from .files import plain_name
-from .lint import _safe as _lint_name, lint_dir
+from .lint import RULES as LINT_RULES, _safe as _lint_name, lint_dir
 from .skillscan import DEFAULT_MIN_SEVERITY, SEVERITIES, scan_dir
 from .paths import HomeScrubber
 from .usage import SCHEMA, append_event, usage_dir
@@ -179,6 +179,8 @@ def unchecked_reason(skill: dict, state: Path, min_severity: str = DEFAULT_MIN_S
         return "not linted: run `skill-hall lint`"
     if lint.get("variant") != variant:
         return "changed since it was linted: run `skill-hall lint` again"
+    if lint.get("passed") is not True and lint.get("rules") != LINT_RULES:
+        return "linted under older rules: run `skill-hall lint` again"
     if lint.get("passed") is not True:
         return "lint found problems"
     scan = _record(scan_dir(state) / f"{plain_name(name)}.json")

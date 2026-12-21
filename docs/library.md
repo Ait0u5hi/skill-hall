@@ -51,7 +51,7 @@ cannot run never passes.
 | Code | Refuses |
 |---|---|
 | `LAYOUT-TIER`, `-DEPTH`, `-CASE`, `-NO-SKILL`, `-STRAY`, `-DUPLICATE`, `-SYMLINK`, `-ROOT` | a skill outside `<tier>/<name>/SKILL.md`, a skill inside a skill, `skill.md` or `Evals`, a folder with no skill, any other file, one name in two tiers (installers put every skill in one flat folder), a symlink |
-| `REFERENCE` | front matter the Agent Skills reference validator, [skills-ref](https://pypi.org/project/skills-ref/) 0.1.1, refuses: other fields at the top level, a name other than the folder's, a description over 1,024 characters |
+| `REFERENCE` | front matter the Agent Skills reference validator, [skills-ref](https://pypi.org/project/skills-ref/) 0.1.1, refuses: other fields at the top level, a name other than the folder's, a description over 1,024 characters (`skill-hall check` on a library keeps other top-level fields a refusal; `skill-hall lint`, and so what a hub shares, only warns about them) |
 | `POLICY-STATUS` | a missing or unknown `metadata.status`, or `draft` outside `experimental` |
 | `POLICY-AUTHOR` | a `domain`, `core` or `always-on` skill with no `metadata.author` |
 | `POLICY-VENDOR` | a vendor skill not licensed Apache-2.0, or without `metadata.origin` and `metadata.origin-revision` |

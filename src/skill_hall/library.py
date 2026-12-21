@@ -237,6 +237,25 @@ def reference_problems(folder: Path, command: str) -> list[str]:
     return lines or [f"exit {run.returncode}"]
 
 
+# What skills-ref 0.1.1 says when SKILL.md's front matter has a field beyond the six of the Agent Skills spec (name,
+# description, license, allowed-tools, metadata, compatibility). Agent tools read more fields than that (Claude Code:
+# argument-hint, disable-model-invocation, ...) and ignore the ones they do not know, so a hub warns about such a field
+# rather than refusing the skill. Its other findings (a bad or missing name or description, a folder not named as the
+# skill, no SKILL.md, front matter that does not parse) stay problems.
+WARN_ONLY = re.compile(r"^(?:-\s*)?Unexpected fields in frontmatter: ")
+_FAILED_HEADER = re.compile(r"^Validation failed for .*:$")
+
+
+def split_reference(lines: list[str]) -> tuple[list[str], list[str]]:
+    """The validator's lines as (problems, warnings): an unknown front-matter field is a warning; every other line is
+    a problem. Its "Validation failed for ...:" header is kept only while a problem remains."""
+    warnings = [line for line in lines if WARN_ONLY.match(line)]
+    rest = [line for line in lines if not WARN_ONLY.match(line)]
+    if warnings and all(_FAILED_HEADER.match(line) for line in rest):
+        rest = []
+    return rest, warnings
+
+
 # ---------------------------------------------------------------------------------------------------------- policy
 
 def front_matter(skill_md: Path) -> dict | None:

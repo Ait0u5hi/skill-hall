@@ -443,7 +443,9 @@ rest on every machine within one push.
   at its current version, with the files as `serve` takes them and the hub's home folder written as `~`. The hub runs
   both checks itself on each new or changed skill the first time it would share it, so a skill copied from a machine
   is shared within one push; with no Gitleaks or no validator installed on the hub, new skills are not shared and its
-  output says why. `POST /api/library` lists each with a content hash (the SHA-256 of each file's path
+  output says why. A front-matter field beyond the spec's six (Claude Code's `argument-hint`, an `author` or
+  `category`) is only a warning, shown on the skill's Lint line; a name with an underscore cannot come to the hub at
+  all, and the Skills list shows such a machine's skill as "name not allowed: use hyphens". `POST /api/library` lists each with a content hash (the SHA-256 of each file's path
   and content's SHA-256, sorted), `POST /api/library/skill` sends one as a .zip, both with the machine's key, never
   from a browser. A key that only sends usage gets 403.
 - On the machine, after each background push: the skills go into a folder of their own,

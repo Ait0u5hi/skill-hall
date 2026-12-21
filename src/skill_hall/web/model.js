@@ -911,11 +911,13 @@ export function evalCommand(form, command) {
 }
 
 // A skill's Lint measure in words: the reference validator's verdict on the skill's reference copy, or the command
-// that gives one. A result for another version of the skill says so rather than pass for the version now.
+// that gives one. A result for another version of the skill says so rather than pass for the version now. A warning (a
+// front-matter field the spec does not name) does not keep a skill from passing; the first is shown.
 export function lintText(cell, name) {
   const run = `skill-hall lint ${name || "SKILL"}`;
   if (!cell) return `not run yet: ${run}`;
-  const said = cell.passed ? `passes ${cell.validator}`
+  const warned = cell.warnings ? `, with ${countOf(cell.warnings, "warning")}${cell.first_warning ? `: ${cell.first_warning.replace(/^-\s*/, "")}` : ""}` : "";
+  const said = cell.passed ? `passes ${cell.validator}${warned}`
     : `${countOf(cell.problems, "problem")} (${cell.validator})${cell.first ? `: ${cell.first}` : ""}`;
   return cell.current ? said : `${said}, for an earlier version: ${run} again`;
 }

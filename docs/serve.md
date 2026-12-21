@@ -71,7 +71,9 @@ session.
 - Only skills checked at their current version: `skill-hall lint` passed it, and `skill-hall scan` ran Gitleaks on it
   and found nothing at the configured severity (`scan: min_severity`, medium unless set) or above. The version is the
   catalog's hash of the skill's files, so an edit after the check keeps the skill out until it is checked again.
-  `--unchecked` serves without this, to try the server out.
+  `--unchecked` serves without this, to try the server out. A front-matter field the Agent Skills spec does not name
+  (`argument-hint`, `author`, `category`, ...) is a lint warning, not a problem: agent tools read such fields or ignore
+  them, so it does not keep a skill out. A bad or missing name or description still does.
 - A snapshot taken at the start. Restart the server to serve a change.
 - A skill's name must follow the Agent Skills rule (lowercase letters, digits and hyphens).
 

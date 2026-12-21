@@ -286,7 +286,7 @@ class Checked(unittest.TestCase):
         self.assertIn("not linted", self.reason())
         self.records(lint={"variant": "v1", "passed": True})
         self.assertIn("changed since it was linted", self.reason())
-        self.records(lint={"variant": "v2", "passed": False})
+        self.records(lint={"variant": "v2", "passed": False, "rules": 1})
         self.assertIn("lint found problems", self.reason())
         self.records(lint={"variant": "v2", "passed": True})
         self.assertIn("not scanned", self.reason())
@@ -298,6 +298,13 @@ class Checked(unittest.TestCase):
         self.assertIn("1 finding at medium", self.reason())
         self.records(scan=clean_scan)
         self.assertIsNone(self.reason())  # low findings are under the default floor
+
+    def test_a_record_that_failed_under_older_rules_is_judged_again(self):
+        self.records(lint={"variant": "v2", "passed": False})
+        self.assertIn("linted under older rules", self.reason(), "sync.check_new lints it again")
+        self.records(lint={"variant": "v2", "passed": True}, scan={"variant": "v2", "tools": {"gitleaks": {"ran": True}},
+                                                                  "by_severity": {}})
+        self.assertIsNone(self.reason(), "one that passed stays: the newer rules only relax")
 
     def test_the_snapshot_applies_it(self):
         h = Home(self)
