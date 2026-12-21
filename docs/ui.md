@@ -397,9 +397,38 @@ Machines shows how many skills each machine has. A machine stops sending its lis
 in the catalog with the hub's own: Skills lists each name once with a Machines column and a
 machine filter (`#/skills?machine=desk`), marks the ones with no copy on the hub "on machines
 only", and their page says where they are. A test, a proposal or the text and files need a copy
-on the hub, so those skills offer "Keep a copy on this hub" instead. A list too big for one request goes without
+on the hub, so those skills offer "Copy from MACHINE" instead (below). A list too big for one request goes without
 descriptions, or shortened; the usage goes either way. The page rescans only when a list changed. Snags ([snags.md](snags.md)) are free text, so a machine sends them only after
 `skill-hall config set hub.send_snags true`; they land in the hub's snags files. `GET /api/machines` lists the machines for a signed-in browser.
+
+**Copying a machine's skill to the hub.** A skill only a joined machine has becomes the hub's own
+without a GitHub link or a .zip: an admin asks for it, and the machine sends its files with its next
+background push (within 5 minutes). Ask for one on its page (**Copy from MACHINE**), for several on
+Skills (pick a machine, tick the skills, **Copy N to this hub**), or for all of a machine's in
+Settings, Machines (**Copy all its skills**). A skill the hub has a copy of is never asked for.
+
+- The hub records one ask per machine and skill, with the version the machine's last list gave, in
+  `hub-adopt.json` in its state folder. The page shows each ask: waiting for the machine, copied,
+  refused (with the machine's or the hub's reason), or variant (below). `GET /api/machines` lists
+  them under `adopt`; an admin asks with `POST /api/machines/adopt` (`{"machine": NAME, "skills":
+  [...]}` or `{"machine": NAME, "all": true}`).
+- The machine learns of its asks from the hub's answer to its push, under its own key, so a machine
+  is only ever asked for its own skills. For each one it scans again and refuses when the skill's
+  version there is no longer the one asked for. It takes the files as `skill-hall serve` does: plain
+  files only (no link followed), no hidden file or folder, nothing in `__pycache__`, `node_modules`
+  or `.venv`, UTF-8 text only, at most 1 MB a file, 300 files and 8 MB packed. Gitleaks runs on
+  exactly those files, and any finding at `scan.min_severity` (medium unless set) or above refuses
+  the copy; so does a machine with no Gitleaks installed. The files go as a .zip to `POST
+  /api/adopt` with the machine's key (never from a browser). The machine's own folder is never
+  changed. A machine that should never send a skill's files says
+  `skill-hall config set hub.send_skill_files false`: it answers each ask with that reason.
+- The hub takes the .zip only for a waiting ask, at the version asked for, and runs it through the
+  same check and add as Add a skill, into the first folder that offers. It never writes over a
+  folder that is there: when the hub has a skill of that name by then, its own copy stays and the
+  ask ends as **variant** (the machine's copy is another version of it). The add is recorded in
+  `added.jsonl` with where it came from: the machine, the folder's name there (never its path) and
+  the version; the skill's page shows it under Where it came from. Then the hub scans again, and the
+  skill shows in full, ready for a test or a proposal.
 
 ## What it shows
 

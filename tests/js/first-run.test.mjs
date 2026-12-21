@@ -96,6 +96,8 @@ test("each skill's origin names the real record it came from", () => {
   assert.deepEqual(of("solo").tools, ["claude-code"]);
   assert.equal(m.originText(of("alpha")), "from workstation");
   assert.equal(m.skillOrigin(idx, null, idx.skills.get("alpha")).kind, "source", "no settings: no note to read");
+  assert.equal(m.originText({ kind: "added", origin: { kind: "machine", machine: "desk", folder: "pdf", variant: "ab" } }),
+    "copied from desk", "a skill a hub copied from a joined machine");
 });
 
 test("origin groups put machines first and count skills", () => {

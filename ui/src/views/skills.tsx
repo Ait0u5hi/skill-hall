@@ -11,11 +11,13 @@ import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/page";
 import { AddSkill } from "../app/add-skill";
 import { AddSource } from "../app/add-source";
+import { AFTER_ASK, useAdmin, useAdoptAsks } from "../app/adopt";
+import { askAdopt } from "../api";
 import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
 
 type Row = {
   id: string; name: string; description: string; verdict: string; rank: number; runs: number; bodySize: number;
-  tools: string; problems: string; tiers: string; from: string; machines: string; raw: Any; help: Any;
+  tools: string; problems: string; tiers: string; from: string; machines: string; pick: string; raw: Any; help: Any;
 };
 
 const QUICK: Array<[string, string]> = [["all", "All"], ["hurts", "Hurts"], ["untested", "No test"], ["problems", "Problems"], ["unused", "Unused"]];
@@ -36,7 +38,7 @@ export function SkillsView() {
       id: r.name, name: r.name, description: r.description || "", verdict: help.word, rank: RANK[help.kind] ?? 5,
       runs: cell && typeof cell.runs === "number" ? cell.runs : 0, bodySize: r.bodyTokens,
       tools: r.tools.map((id: string) => M.toolName(ctx.idx, id)).join(", "), problems: r.findings.join(" "),
-      tiers: r.tiers.join(", "), machines: r.machines.join(", "),
+      tiers: r.tiers.join(", "), machines: r.machines.join(", "), pick: "",
       from: r.machineOnly ? "joined machines only" : M.originText(M.skillOrigin(ctx.idx, ctx.bundle.settings, ctx.idx.skills.get(r.name))), raw: r, help,
     };
   }), [filtered, m, ctx.idx, ctx.bundle.settings]);
@@ -61,7 +63,37 @@ export function SkillsView() {
   );
   const machineNames = M.machinesOf(base) as string[];
   const hasMachines = machineNames.length > 0;
+  // An admin who picked a machine can tick its skills this hub has no copy of and ask for them all at once.
+  const admin = useAdmin(hasMachines);
+  const [asks, reread] = useAdoptAsks(hasMachines && admin);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [said, setSaid] = useState("");
+  const from = admin && query.machine && machineNames.includes(query.machine) ? query.machine as string : "";
+  const askedFrom = new Set(asks.filter((a) => a.machine === from && a.state === "waiting").map((a) => a.skill));
+  const pickable = (r: Row) => !!from && r.raw.machineOnly && r.raw.machines.includes(from) && !askedFrom.has(r.name);
+  const chosen = shown.filter((r) => picked.has(r.name) && pickable(r)).map((r) => r.name);
+  const toggle = (name: string) => setPicked((now) => { const next = new Set(now); if (next.has(name)) next.delete(name); else next.add(name); return next; });
+  const copyPicked = async () => {
+    try {
+      const r = await askAdopt(from, chosen);
+      logAction("skills.adopt", { asked: r.asked.length });
+      setSaid(`Asked ${from} for ${M.countOf(r.asked.length, "skill")}: ${AFTER_ASK}.` + (r.skipped.length ? ` Not asked: ${r.skipped.map((x) => `${x.skill} (${x.reason})`).join(", ")}.` : ""));
+      setPicked(new Set());
+      reread();
+    } catch (e) {
+      setSaid((e as Error).message);
+    }
+  };
+  const pickColumn: Column<Row>[] = from ? [{ key: "pick", label: "Copy", render: (r: Row) => (
+    pickable(r) ? (
+      <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <input type="checkbox" name="skills.pick" data-pick={r.name} aria-label={`Copy ${r.name} from ${from}`} checked={picked.has(r.name)}
+          onChange={() => toggle(r.name)} className="size-4 accent-primary" />
+      </span>
+    ) : askedFrom.has(r.name) ? <span data-picked-asked={r.name} className="text-xs text-muted-foreground">asked</span> : null
+  ) }] : [];
   const columns: Column<Row>[] = [
+    ...pickColumn,
     { key: "name", label: "Skill", sort: true, render: (r) => (
       <div className="min-w-0 max-w-[34rem] whitespace-normal" data-skill={r.name}>
         <div className="flex flex-wrap items-center gap-2">
@@ -110,6 +142,16 @@ export function SkillsView() {
               { value: "PARSE", label: "Parse error" }, { value: "none", label: "No problem" }]} />
         </div>
       </div>
+      {from && (
+        <div data-adopt-bar={chosen.length} className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/40 px-4 py-2 text-sm">
+          <span>Tick the skills only {from} has, then copy them to this hub.</span>
+          <button type="button" data-action="adopt-picked" disabled={chosen.length === 0} onClick={() => void copyPicked()}
+            className="h-8 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-50">
+            {chosen.length ? `Copy ${M.countOf(chosen.length, "skill")} to this hub` : "Copy to this hub"}
+          </button>
+          <span role="status" aria-live="polite">{said}</span>
+        </div>
+      )}
       <p role="status" aria-live="polite" data-count="skills-list" className="sr-only">{shown.length} of {M.countOf(base.length, "skill")} shown</p>
       {base.length > 0 && shown.length === 0 ? (
         <Blank icon={Boxes} title="No skill matches" state="no-match">

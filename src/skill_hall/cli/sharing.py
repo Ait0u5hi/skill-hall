@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from .. import adopt
 from ..catalog import build_catalog
 from ..config import ConfigError, load_config
 from .. import sender as sender_job
@@ -173,14 +174,18 @@ def cmd_hub(args: argparse.Namespace) -> int:
                     send_snags = load_config(config_file, home).hub_send_snags is True
                 except ConfigError:
                     send_snags = False
+                asked: list = []
+                catalog = None
                 if args.heartbeat:  # the background job: this machine's skills too, so the hub's list stays current
-                    taken, dropped = push_or_check(state, url, key, snags=send_snags,
-                                                   skills=_skills_here(config_file, home))
+                    catalog, skills = _skills_here(config_file, home)
+                    taken, dropped = push_or_check(state, url, key, snags=send_snags, skills=skills, asked=asked)
                 else:
                     taken, dropped = push(state, url, key, snags=send_snags)
                 note_push(state, taken)
                 print(f"skill-hall hub push: the hub took {taken} event{'' if taken == 1 else 's'}"
                       + (f" and dropped {dropped} it could not read" if dropped else ""), flush=True)
+                if asked:
+                    _answer_asks(config_file, home, scrub, catalog, asked, url, key)
             except (HubError, OSError, ValueError) as exc:
                 print(f"skill-hall hub push: {scrub.text(str(exc))}", file=sys.stderr, flush=True)
                 note_push(state, 0, scrub.text(str(exc)))
@@ -269,22 +274,52 @@ def _hub_status(config_file: Path, home: Path, scrub: HomeScrubber) -> int:
     return 0
 
 
-def _skills_here(config_file: Path, home: Path) -> list[dict] | None:
-    """This machine's skills as the hub keeps them, from a fresh scan; None when the scan fails or the configuration
-    says hub.send_skills: false (nothing is sent)."""
+def _skills_here(config_file: Path, home: Path) -> tuple[dict | None, list[dict] | None]:
+    """A fresh scan of this machine, and its skills as the hub keeps them; (None, None) when the scan fails, and no
+    list when the configuration says hub.send_skills: false (nothing is sent)."""
     try:
         cfg = load_config(config_file, home)
         if cfg.hub_send_skills is False:
-            return None
-        return inventory(build_catalog(cfg, home))
+            return None, None
+        catalog = build_catalog(cfg, home)
+        return catalog, inventory(catalog)
     except (ConfigError, OSError, ValueError):
-        return None
+        return None, None
+
+
+def _answer_asks(config_file: Path, home: Path, scrub: HomeScrubber, catalog, asked: list, url: str, key: str) -> None:
+    """Send the hub the skills it asked for (adopt.py), or say why not; one line each in the push's output."""
+    try:
+        cfg = load_config(config_file, home)
+    except ConfigError as exc:
+        print(f"skill-hall hub push: the hub asked for skills, but the configuration does not load: "
+              f"{scrub.text(str(exc))}", file=sys.stderr, flush=True)
+        return
+    send_files = cfg.hub_send_skill_files is not False
+    if catalog is None and send_files:
+        try:
+            catalog = build_catalog(cfg, home)
+        except (OSError, ValueError) as exc:
+            print(f"skill-hall hub push: the hub asked for skills, but the scan failed: {scrub.text(str(exc))}",
+                  file=sys.stderr, flush=True)
+            return
+    try:
+        done = adopt.answer(catalog or {}, asked, send_files, cfg.scan_min_severity, url, key)
+    except (OSError, ValueError) as exc:
+        print(f"skill-hall hub push: sending the asked-for skills stopped: {scrub.text(str(exc))}; the next push "
+              "tries again", file=sys.stderr, flush=True)
+        return
+    for row in done:
+        said = f"skill-hall hub push: {row['skill']}: {row['state']}"
+        if row.get("reason"):
+            said += f" ({scrub.text(str(row['reason']))})"
+        print(said, file=sys.stderr if row["state"] in ("refused", "failed") else sys.stdout, flush=True)
 
 
 def _first_push(config_file: Path, home: Path, scrub: HomeScrubber) -> None:
     """Right after joining: this machine's skills and the usage it recorded before, in one go."""
     state = state_dir(os.environ, home)
-    skills = _skills_here(config_file, home)
+    _, skills = _skills_here(config_file, home)
     try:
         url, key = joined(config_file, dict(os.environ))
         try:

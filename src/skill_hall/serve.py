@@ -126,6 +126,31 @@ def _plain_files(folder: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     return found, left
 
 
+def skill_files(folder: Path) -> tuple[dict[str, bytes], list[str]]:
+    """The files of a skill folder that may leave this machine, by relative path, as they are on disk, and the relative
+    paths left out: plain files only (no link is followed), no hidden file or folder, nothing in __pycache__,
+    node_modules or .venv, no file over MAX_FILE_BYTES, and only text that is UTF-8. `serve` and a hub's copy of a
+    machine's skill (adopt.py) both take a skill's files this way."""
+    listed, left = _plain_files(folder)
+    files: dict[str, bytes] = {}
+    for rel, path in listed:
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            left.append(rel)
+            continue
+        if len(raw) > MAX_FILE_BYTES:
+            left.append(rel)
+            continue
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            left.append(rel)
+            continue
+        files[rel] = raw
+    return files, left
+
+
 def _published(value: Any, scrub: ExportScrubber) -> Any:
     if isinstance(value, str):
         return scrub.place(value)
@@ -204,24 +229,11 @@ def snapshot(catalog: Catalog, home: Path, state: Path | None = None,
             out.notes.append(f"{name}: left out; its SKILL.md does not parse ({inst['parse_error']})")
             continue
         folder = catalog.folders[iid]
-        listed, left = _plain_files(folder)
+        raw_files, left = skill_files(folder)
         files: dict[str, bytes] = {}
         total = 0
-        for rel, path in listed:
-            try:
-                raw = path.read_bytes()
-            except OSError:
-                left.append(rel)
-                continue
-            if len(raw) > MAX_FILE_BYTES:
-                left.append(rel)
-                continue
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                left.append(rel)
-                continue
-            data = scrub.place(text).encode("utf-8")
+        for rel, raw in raw_files.items():
+            data = scrub.place(raw.decode("utf-8")).encode("utf-8")
             files[rel] = data
             total += len(data)
         if "SKILL.md" not in files:

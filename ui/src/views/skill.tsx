@@ -9,6 +9,8 @@ import { type Any, BackLink, Chip, Finding, Link, LinkSegments, M, Track, Verdic
 import { Action, Strip } from "./skill-parts";
 import { CopiesTab, CopyPicker, EvalsTab, FilesTab, OverviewTab, TextTab } from "./skill-tabs";
 import { AddSkill } from "../app/add-skill";
+import { AFTER_ASK, AdoptStateLine, useAdmin, useAdoptAsks } from "../app/adopt";
+import { askAdopt } from "../api";
 
 const chosenCopy = new Map<string, string>();
 
@@ -83,22 +85,52 @@ export function SkillView() {
 }
 
 // A skill only joined machines have: no copy on this hub, so no text, files or test to show. What the machines said
-// about it, its runs, and the way to keep a copy here.
+// about it, its runs, and the way to keep a copy here: ask a machine for it (an admin), or add it from a link or a file.
 function MachineOnlySkill({ skill }: { skill: Any }) {
   const ctx = useApp();
   const m = ctx.bundle.measures;
   const cell = m ? M.own(m.skills, skill.name) || {} : {};
   const machines = (skill.machines || []) as string[];
+  const admin = useAdmin(machines.length > 0);
+  const [asks, reread] = useAdoptAsks(machines.length > 0);
+  const [said, setSaid] = useState("");
+  const mine = asks.filter((a) => a.skill === skill.name);
+  const ask = async (machine: string) => {
+    try {
+      const r = await askAdopt(machine, [skill.name]);
+      setSaid(r.asked.length ? `Asked ${machine} for ${skill.name}: ${AFTER_ASK}.` : `Not asked: ${r.skipped.map((x) => x.reason).join("; ")}.`);
+      reread();
+    } catch (e) {
+      setSaid((e as Error).message);
+    }
+  };
+  const waiting = (machine: string) => mine.some((a) => a.machine === machine && a.state === "waiting");
   return (
     <Page tabTitle={skill.name} crumbs={["skills", skill.name]}
       title={<span className="flex flex-wrap items-center gap-3 break-all"><span data-name="">{skill.name}</span> <Chip className="bg-info-bg text-info">on machines only</Chip></span>}
-      actions={<AddSkill variant="outline" label="Keep a copy on this hub" />}
+      actions={(
+        <div className="flex flex-wrap items-center gap-2">
+          {admin && machines.map((n) => (
+            <button key={n} type="button" data-action="adopt" data-machine={n} disabled={waiting(n)} onClick={() => void ask(n)}
+              className="inline-flex h-9 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+              {waiting(n) ? `Asked ${n}` : `Copy from ${n}`}
+            </button>
+          ))}
+          <AddSkill variant="outline" label={admin && machines.length ? "Add from a link or file" : "Keep a copy on this hub"} />
+        </div>
+      )}
       lede={<span className="line-clamp-3">{skill.description || "No description."}</span>}>
       <BackLink to={{ view: "skills" }}>All skills</BackLink>
       <section data-state="machine-only" className="sh-card space-y-3 p-5">
         <p className="text-sm">{machines.length ? <>On {machines.map((n, i) => <span key={n}>{i ? ", " : ""}<Link to={{ view: "skills", query: { ...M.emptyQuery(), machine: n } }}>{n}</Link></span>)}</> : "On a joined machine"}{skill.agent_tools.length ? `, loaded by ${skill.agent_tools.map((t: string) => M.toolName(ctx.idx, t)).join(", ")}` : ""}.</p>
         <p className="text-sm">{m ? (cell.runs ? `${M.countOf(cell.runs, "run")} in the last ${m.days} days${cell.last_used ? `, the last ${M.relativeTime(cell.last_used) || cell.last_used}` : ""}.` : `No run in the last ${m.days} days.`) : ""}</p>
-        <p className="text-sm text-muted-foreground">This hub has no copy of it, so its text, files, size and tests are not here, and a test or a proposal cannot run on it. To keep a copy here, add it from its GitHub link or a .zip of its folder (Keep a copy on this hub); the next scan then shows it in full.</p>
+        <p className="text-sm text-muted-foreground">This hub has no copy of it, so its text, files, size and tests are not here, and a test or a proposal cannot run on it. {admin ? "Copy it from a machine that has it: the machine sends its files with its next push, after Gitleaks finds no secret in them, and the next scan here shows it in full." : "An admin can copy it here from a machine that has it."} A GitHub link or a .zip of its folder works too.</p>
+        {mine.length > 0 && (
+          <ul className="space-y-1 border-t pt-3 text-sm" data-adopt-asks={mine.length}>
+            {mine.map((a) => <li key={a.machine} className="flex flex-wrap items-center gap-2"><strong>{a.machine}</strong> <AdoptStateLine ask={a} /></li>)}
+          </ul>
+        )}
+        <p role="status" aria-live="polite" className="text-sm">{said}</p>
       </section>
     </Page>
   );

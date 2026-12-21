@@ -13,7 +13,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .. import addskill, service
+from .. import addskill, adopt, service
 from ..bundle import BundleError, remove_marked_folder, settings_view, write_bundle
 from ..catalog import build_catalog
 from ..config import UI_MODES, Config, ConfigError, load_config
@@ -311,6 +311,45 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
                 raise JobRefused(409, "nothing was added: " + scrub.text(str(exc))) from None
         return {"added": added, "rescan": True}
 
+    def _adopt_act(path: str, given: dict) -> dict:
+        """Ask a joined machine for skills this hub has no copy of (an admin, from the page), or take one a machine
+        sent (its key, from server.py, which put the key's machine name in given): adopt.py."""
+        if server.hub is None:
+            raise JobRefused(404, "this skill-hall ui is not a hub")
+        scrub = HomeScrubber(home)
+        if path == "/api/machines/adopt":
+            if set(given) - {"machine", "skills", "all"}:
+                raise JobRefused(400, "send the machine's name and the skills (or all: true)")
+            machine, skills = given.get("machine"), given.get("skills")
+            if not isinstance(machine, str) or not MACHINE.match(machine):
+                raise JobRefused(400, "machine: a machine name as Settings, Machines shows it")
+            if given.get("all") is True:
+                skills = None
+            elif not isinstance(skills, list) or not skills or len(skills) > 2000:
+                raise JobRefused(400, "skills: a list of the skills' names, or all: true")
+            kept = server.hub.inventories().get(machine)
+            if machine not in server.hub.keys.read() or kept is None:
+                raise JobRefused(404, f"{machine} has not sent this hub a list of its skills")
+            ask, skip = adopt.plan(machine, skills, kept, set(state["skills"]))
+            asked = [server.hub.asks.ask(machine, a["skill"], a["variant"]) for a in ask]
+            return {"machine": machine, "asked": [a["skill"] for a in asked], "skipped": skip}
+        with acting:
+            try:
+                try:
+                    validator = find_skills_ref(None)
+                except LibraryError:
+                    validator = None
+                done = adopt.take_upload(server.hub.asks, given["machine"], given, load_config(cfg.path, home), home,
+                                         state_dir(os.environ, home), catalogued=set(state["skills"]),
+                                         validator=validator)
+            except adopt.AdoptError as no:
+                raise JobRefused(no.status, no.reason) from None
+            except (OSError, ConfigError) as exc:
+                raise JobRefused(409, "nothing was added: " + scrub.text(str(exc))) from None
+        if done.get("reason"):
+            done["reason"] = scrub.text(done["reason"])
+        return {**done, "rescan": done["state"] == "copied"}
+
     def act(path: str, given: dict) -> dict:
         """Revoke a hub machine's key, apply an accepted proposal, check or add a source (sources.py), or check or add
         a skill (addskill.py); one at a time."""
@@ -371,6 +410,8 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             return {"added": added, "rescan": True}
         if path in ("/api/skills/check", "/api/skills/add"):
             return _skill_act(path, given)
+        if path in ("/api/machines/adopt", adopt.UPLOAD_PATH):
+            return _adopt_act(path, given)
         if set(given) - {"proposal"}:
             raise JobRefused(400, "send only the proposal's id")
         with acting:

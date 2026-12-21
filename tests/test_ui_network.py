@@ -467,7 +467,11 @@ class SignIn(_Served):
             thread.join()
         self.assertEqual(len(statuses), 20, statuses)
         self.assertEqual(statuses.count(401), gate.TRIES_PER_MINUTE, "only five are checked, however they arrive")
-        self.assertEqual(statuses.count(429), 20 - gate.TRIES_PER_MINUTE)
+        self.assertEqual(statuses.count(429), 20 - gate.TRIES_PER_MINUTE, statuses)
+
+    def test_twenty_connections_at_once_are_all_held_for_an_answer(self):
+        from skill_hall.server import UiServer
+        self.assertGreaterEqual(UiServer.request_queue_size, 20, "socketserver's 5 resets a burst of connections")
 
     def test_five_wrong_a_minute_or_thirty_an_hour_stop_the_checking_for_a_while(self):
         server = self.serve(protected=True)
@@ -665,7 +669,7 @@ class OwnBrowser(_Served):
         row = ("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
                "   0: 0100007F:D431 0100007F:223D 01 00000000:00000000 00:00000000 00000000 {uid}        0 1\n")
         table = self.folder / "tcp"
-        for uid, want in ((os.getuid(), True), (os.getuid() + 1, False)):
+        for uid, want in ((os.getuid(), True), (os.getuid() + 1, False)):  # windows-footgun: ok - POSIX only
             with self.subTest(uid=uid):
                 table.write_text(row.format(uid=uid), encoding="ascii")
                 self.assertIs(same_user_peer(("127.0.0.1", 0xD431), ("127.0.0.1", 0x223D), table_path=str(table)),
@@ -783,7 +787,8 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
                                   "ui.port = 9100  (the file)", "ui.public_url = not set  (default)",
                                   "usage.window_days = 30  (default)",
-                                  "hub.send_snags = false  (default)", "hub.send_skills = true  (default)"])
+                                  "hub.send_snags = false  (default)", "hub.send_skills = true  (default)",
+                                  "hub.send_skill_files = true  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
 
     def test_the_usage_window_is_set_read_back_and_unset(self):
