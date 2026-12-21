@@ -5,6 +5,17 @@ change commands or file formats.
 
 ## Unreleased
 
+- Every machine joined to a hub keeps a copy of the hub's skills and links them into its agent tools, with its
+  background push: into `~/.local/share/skill-hall/hub-skills/`, fetched only when a skill's hash changed, never over a
+  path that is there, with each skill's hub and hash kept in `hub-sync.json`. A copy the machine has already stays
+  and is reported "same as hub" or different; `skill-hall hub use-hub-copy NAME` swaps a same copy for a link to the
+  hub's, after a backup. A join line made on the page lets the machine read the hub's skills (the admin can choose
+  usage only); Settings, Machines changes it; `hub.receive_skills false` says no on the machine (docs/ui.md, Keeping
+  the hub's skills on each machine).
+- `skill-hall serve --from-hub` serves that copy to the machine's own agents over MCP, each instance with its own key,
+  and their loads count on the hub as the machine's runs (docs/serve.md).
+- `hub status` shows the name the hub knows the machine by, after a rename on the hub.
+- The page's server holds up to 128 waiting connections, not 5, so many machines pushing at once are not reset.
 - A hub copies a skill that only a joined machine has, with no GitHub link or .zip: Copy from MACHINE on the skill's
   page, a choice of several on Skills (pick a machine), or Copy all its skills in Settings, Machines (an admin). The
   machine sends the files with its next background push, taken as `skill-hall serve` takes them and only after

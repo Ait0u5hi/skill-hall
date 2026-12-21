@@ -788,7 +788,7 @@ class ConfigCommand(unittest.TestCase):
                                   "ui.port = 9100  (the file)", "ui.public_url = not set  (default)",
                                   "usage.window_days = 30  (default)",
                                   "hub.send_snags = false  (default)", "hub.send_skills = true  (default)",
-                                  "hub.send_skill_files = true  (default)"])
+                                  "hub.send_skill_files = true  (default)", "hub.receive_skills = true  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
 
     def test_the_usage_window_is_set_read_back_and_unset(self):

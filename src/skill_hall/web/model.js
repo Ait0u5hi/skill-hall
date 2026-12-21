@@ -1202,7 +1202,7 @@ export function uiYaml(ui) {
 }
 
 // The `skill-hall config` command for a key the command line can set.
-export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port", "ui.public_url", "usage.window_days", "hub.send_snags", "hub.send_skills", "hub.send_skill_files"]);
+export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port", "ui.public_url", "usage.window_days", "hub.send_snags", "hub.send_skills", "hub.send_skill_files", "hub.receive_skills"]);
 
 // The windows usage.window_days accepts: how many days of use the Overview, the skills' measures and the scorecard count.
 export const USAGE_WINDOWS = [30, 60, 90, 180];

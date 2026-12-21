@@ -68,12 +68,40 @@ session.
 - A snapshot taken at the start. Restart the server to serve a change.
 - A skill's name must follow the Agent Skills rule (lowercase letters, digits and hyphens).
 
+## Serving the hub's skills on a machine: `--from-hub`
+
+A machine joined to a hub keeps a copy of the hub's skills (docs/ui.md, Keeping the hub's skills on each machine).
+Agents on that machine that load skills from an MCP server can be given that copy, so every agent tool and every
+instance of one on the machine uses the hub's library without a copy of its own:
+
+```
+skill-hall hub keys add claude-a --scope skills    # on this machine: one key for each agent instance
+skill-hall hub keys add copilot --scope skills
+skill-hall serve --from-hub                         # http://127.0.0.1:8790/mcp, this machine only
+```
+
+Then add `http://127.0.0.1:8790/mcp` to each agent as above, each with its own key. Several instances of one agent
+tool share the one server; their keys tell their loads apart.
+
+- It serves the managed folder, not the configured sources: each skill exactly as the hub sent it (the content hash
+  `hub-sync.json` records). A skill changed here since is left out, with a line saying so. The hub checked each skill
+  when it took it (Gitleaks on the machine it came from, or Add a skill's check), so `lint` and `scan` are not asked
+  for here.
+- Each load is this machine's own use: the event carries no `machine` field (it names the key in `client`), so the
+  background push sends it to the hub, which counts it as this machine's run.
+- Restart it to serve a change the push brought.
+- Claude Code also finds the links the push makes in `~/.claude/skills`, so a skill can show twice there: as itself and
+  as `<server>:<name>`. Use one or the other for an agent tool: the links (`hub: receive_skills` on) or the server.
+
 ## Keys
 
-A key has one scope. `skill-hall hub keys add NAME` makes an `events` key, which sends usage to the hub, as every key
-did before scopes. `--scope skills` makes a key that reads skills here and cannot send events. A key made before
-scopes is an `events` key, so a key copied from a machine that only sends events cannot read the library. Give a
-machine that needs both two names. `hub keys list` shows each key's scope; `hub keys revoke NAME` stops it at once.
+`skill-hall hub keys add NAME` makes an `events` key, which sends usage to the hub, as every key did before scopes.
+`--scope skills` makes a key that reads skills here and cannot send events. A key made before scopes is an `events`
+key, so a key copied from a machine that only sends events cannot read the library. On a hub, a machine joined with a
+join line from the page gets both, so it can keep a copy of the hub's skills, unless the admin chose usage only;
+Settings, Machines changes it for a machine (Share skills with it, Stop sharing skills). A machine that reads the
+library keeps it on its disk anyway, so the key adds nothing a person there could not read. `hub keys list` shows
+each key's scopes; `hub keys revoke NAME` stops it at once.
 
 A request with no key, or with an `events` key, gets 401. A request carrying an `Origin` header comes from a browser
 page and gets 403.

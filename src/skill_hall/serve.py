@@ -362,7 +362,7 @@ class SkillServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, snap: Snapshot, keys: Keys, state: Path, host: str = "127.0.0.1", port: int = DEFAULT_PORT,
-                 tls: tuple[Path, Path] | None = None) -> None:
+                 tls: tuple[Path, Path] | None = None, own_loads: bool = False) -> None:
         if tls is None and not is_loopback(host):
             raise ServeError(f"{host} is not this machine: serve on another address only with HTTPS "
                              "(--tls-cert and --tls-key), or keep 127.0.0.1 behind a proxy that adds it")
@@ -375,6 +375,7 @@ class SkillServer(ThreadingHTTPServer):
             # finishes it would otherwise hold up every other.
             self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
         self.snap = snap
+        self.own_loads = own_loads  # --from-hub: a load is this machine's own use, so the push sends it to the hub
         self.keys = keys
         self.state = state
         self.tls = tls is not None
@@ -421,6 +422,9 @@ class SkillServer(ThreadingHTTPServer):
         event = {"schema": SCHEMA, "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "skill": skill.name,
                  "skill_sha256": skill.skill_md_sha256, "invoked_by": None, "tool": None, "session": None,
                  "machine": machine, "via": "mcp"}
+        if self.own_loads:  # this machine's own agents: no machine field, so `hub push` sends it on as this machine's
+            event.pop("machine")
+            event["client"] = machine
         with self.lock:
             if self.counts(machine, skill.name):
                 append_event(usage_dir(self.state), event, now)

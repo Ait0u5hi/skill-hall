@@ -252,7 +252,8 @@ class Jobs:
                 answer["job"] = self.get(self.start_rescan().id)
             except JobRefused as busy:
                 answer["job"] = self.get(busy.job) if busy.job is not None else None
-                answer["note"] = "a rescan was already running: rescan again to see the change"
+                self.rescan_soon(2)  # once the running one ends, so the change is read without anyone asking
+                answer["note"] = "a rescan was already running: another follows it, to show the change"
         return answer
 
     def list(self) -> list[dict]:

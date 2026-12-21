@@ -12,13 +12,13 @@ import sys
 import time
 from pathlib import Path
 
-from .. import adopt
+from .. import adopt, sync
 from ..catalog import build_catalog
 from ..config import ConfigError, load_config
 from .. import sender as sender_job
 from ..agent_hooks import HooksError, add_claude_code, claude_code_path
 from ..hub import (HubError, Keys, claim, inventory, join, joined, joined_record, keys_file, last_push, leave,
-                   note_push, push, push_or_check)
+                   note_machine, note_push, push, push_or_check)
 from ..service import command_parts, lingering
 from ..serve import ServeError, SkillServer, snapshot
 from ..skillscan import DEFAULT_MIN_SEVERITY
@@ -34,21 +34,26 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if bool(args.tls_cert) != bool(args.tls_key):
         print("skill-hall serve: give both --tls-cert and --tls-key", file=sys.stderr)
         return 2
-    if not cfg.sources:
+    state = state_dir(os.environ, home)
+    if args.from_hub:
+        snap = _hub_snapshot(cfg, home, state, scrub)
+        if snap is None:
+            return 2
+    elif not cfg.sources:
         print("skill-hall serve: no sources configured; add a skills folder with `skill-hall source add PATH`",
               file=sys.stderr)
         return 2
+    else:
+        snap = snapshot(build_catalog(cfg, home), home, None if args.unchecked else state,
+                        cfg.scan_min_severity or DEFAULT_MIN_SEVERITY)
     tls = (user_path(args.tls_cert, home), user_path(args.tls_key, home)) if args.tls_cert else None
-    state = state_dir(os.environ, home)
-    snap = snapshot(build_catalog(cfg, home), home, None if args.unchecked else state,
-                    cfg.scan_min_severity or DEFAULT_MIN_SEVERITY)
-    if args.unchecked:
+    if args.unchecked and not args.from_hub:
         print("skill-hall serve: --unchecked: serving skills whether or not lint and scan passed them", file=sys.stderr)
     for note in snap.notes:
         print(f"skill-hall serve: {scrub.text(note)}", file=sys.stderr)
     keys = Keys(keys_file(cfg.path))
     try:
-        server = SkillServer(snap, keys, state, args.host, args.port, tls)
+        server = SkillServer(snap, keys, state, args.host, args.port, tls, own_loads=args.from_hub)
     except (ServeError, OSError, ssl.SSLError) as exc:
         print(f"skill-hall serve: {scrub.text(str(exc))}", file=sys.stderr)
         return 2
@@ -66,13 +71,38 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _hub_snapshot(cfg, home: Path, state: Path, scrub: HomeScrubber):
+    """The copy of the hub's skills this machine keeps, as `serve --from-hub` serves it: each skill exactly as the hub
+    sent it (its content hash is the one hub-sync.json records), so one changed here since is left out; the hub
+    checked it when it took it (adopt.py, Add a skill), and this machine checked the hash."""
+    from dataclasses import replace
+    from ..serve import skill_files
+    folder = sync.hub_skills_dir(os.environ, home)
+    record = sync.read_record(state)
+    if not record.get("skills"):
+        print("skill-hall serve --from-hub: this machine keeps no copy of a hub's skills yet: join a hub whose admin "
+              "lets it read skills, and the background push brings them", file=sys.stderr)
+        return None
+    snap = snapshot(build_catalog(replace(cfg, sources=[sync.hub_source(cfg, folder).sources[-1]]), home), home, None)
+    for name in list(snap.skills):
+        want = (record["skills"].get(name) or {}).get("hash")
+        if not want or sync.content_hash(skill_files(folder / name)[0]) != want:
+            del snap.skills[name]
+            snap.notes.append(f"{name}: left out; it is not as the hub sent it (changed here, or not from the hub)")
+    print(f"skill-hall serve --from-hub: the hub's skills, from {record.get('hub') or 'the hub'}", file=sys.stderr)
+    return snap
+
+
 def cmd_hub(args: argparse.Namespace) -> int:
     home = home_dir()
     scrub = HomeScrubber(home)
     if args.hub_command is None:
-        print("skill-hall hub: choose keys, join, push, status or leave (see skill-hall hub --help)", file=sys.stderr)
+        print("skill-hall hub: choose keys, join, push, status, use-hub-copy or leave (see skill-hall hub --help)",
+              file=sys.stderr)
         return 2
     config_file = config_path(args, home)
+    if args.hub_command == "use-hub-copy":
+        return _use_hub_copy(config_file, home, scrub, args.name)
     if args.hub_command == "keys":
         keys = Keys(keys_file(config_file))
         if args.op == "list":
@@ -178,7 +208,11 @@ def cmd_hub(args: argparse.Namespace) -> int:
                 catalog = None
                 if args.heartbeat:  # the background job: this machine's skills too, so the hub's list stays current
                     catalog, skills = _skills_here(config_file, home)
-                    taken, dropped = push_or_check(state, url, key, snags=send_snags, skills=skills, asked=asked)
+                    heard_as: dict = {}
+                    taken, dropped = push_or_check(state, url, key, snags=send_snags, skills=skills, asked=asked,
+                                                   heard_as=heard_as)
+                    if heard_as.get("machine") and not os.environ.get("SKILL_HALL_HUB_URL"):
+                        note_machine(config_file, heard_as["machine"])
                 else:
                     taken, dropped = push(state, url, key, snags=send_snags)
                 note_push(state, taken)
@@ -186,6 +220,8 @@ def cmd_hub(args: argparse.Namespace) -> int:
                       + (f" and dropped {dropped} it could not read" if dropped else ""), flush=True)
                 if asked:
                     _answer_asks(config_file, home, scrub, catalog, asked, url, key)
+                if args.heartbeat:
+                    _receive(config_file, home, scrub, state, url, key)
             except (HubError, OSError, ValueError) as exc:
                 print(f"skill-hall hub push: {scrub.text(str(exc))}", file=sys.stderr, flush=True)
                 note_push(state, 0, scrub.text(str(exc)))
@@ -285,6 +321,86 @@ def _skills_here(config_file: Path, home: Path) -> tuple[dict | None, list[dict]
         return catalog, inventory(catalog)
     except (ConfigError, OSError, ValueError):
         return None, None
+
+
+def _use_hub_copy(config_file: Path, home: Path, scrub: HomeScrubber, name: str) -> int:
+    try:
+        cfg = load_config(config_file, home)
+    except ConfigError as exc:
+        print(f"skill-hall hub use-hub-copy: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    state = state_dir(os.environ, home)
+    backup = state / "hub-swapped" / time.strftime("%Y%m%dT%H%M%S")
+    try:
+        done = sync.use_hub_copy(cfg, home, state, sync.hub_skills_dir(os.environ, home), name, backup)
+    except (sync.SyncError, OSError) as exc:
+        print(f"skill-hall hub use-hub-copy: {scrub.text(str(exc))}", file=sys.stderr)
+        return 2
+    if not done:
+        print(f"skill-hall hub use-hub-copy: no agent tool's folder here holds {name}; the push links the hub's copy "
+              "into them")
+    for path, what in done:
+        print(f"{scrub.path(Path(path))}: {scrub.text(what)}")
+    return 0
+
+
+def _library_post(url: str, path: str, key: str, body: bytes) -> tuple[int, object]:
+    import json
+    import urllib.error
+    import urllib.request
+    from ..hub import _OPENER
+    request = urllib.request.Request(url + path.lstrip("/"), data=body, method="POST", headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "skill-hall"})
+    try:
+        with _OPENER.open(request, timeout=120) as reply:
+            data = reply.read(sync.REPLY_MAX + 1)
+            if len(data) > sync.REPLY_MAX:
+                raise ValueError(f"the hub's answer is over {sync.REPLY_MAX // 1_000_000} MB")
+            return reply.status, json.loads(data or b"{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read(64 * 1024) or b"{}")
+        except ValueError:
+            return exc.code, {}
+
+
+def _receive(config_file: Path, home: Path, scrub: HomeScrubber, state: Path, url: str, key: str) -> None:
+    """Keep a copy of the hub's skills and link them into the agent tools (sync.py), unless hub.receive_skills is
+    false. One line of what changed; a failure is said and tried again next push."""
+    try:
+        cfg = load_config(config_file, home)
+    except ConfigError:
+        return
+    if cfg.hub_receive_skills is False:
+        return
+    folder = sync.hub_skills_dir(os.environ, home)
+    try:
+        got = sync.pull(state, folder, url, key, _library_post)
+        if got.off:
+            if not (state / "hub-sync-off").exists():  # said once, not every five minutes
+                print(f"skill-hall hub push: not keeping the hub's skills: {scrub.text(got.off)}", flush=True)
+                (state / "hub-sync-off").write_text(got.off[:300] + "\n", encoding="utf-8")
+            return
+        (state / "hub-sync-off").unlink(missing_ok=True)
+        linked = sync.reach(cfg, home, state, folder)
+    except (sync.SyncError, OSError, ValueError) as exc:
+        print(f"skill-hall hub push: keeping the hub's skills stopped: {scrub.text(str(exc))}; the next push tries "
+              "again", file=sys.stderr, flush=True)
+        return
+    total = got.kept + len(got.fetched)
+    parts = [f"{total} of the hub's skills kept here" + (f", {len(got.fetched)} new or changed" if got.fetched else "")]
+    if got.removed:
+        parts.append(f"{len(got.removed)} gone from the hub removed")
+    if linked.made:
+        parts.append(f"{len(linked.made)} link{'' if len(linked.made) == 1 else 's'} made")
+    if linked.same:
+        parts.append(f"{len(linked.same)} same as hub here")
+    if linked.differs:
+        parts.append(f"{len(linked.differs)} differ from the hub here ({', '.join(linked.differs[:5])}"
+                     + (" and more" if len(linked.differs) > 5 else "") + ")")
+    print("skill-hall hub push: " + "; ".join(parts), flush=True)
+    for name, why in got.refused:
+        print(f"skill-hall hub push: {name}: not kept ({scrub.text(why)})", file=sys.stderr, flush=True)
 
 
 def _answer_asks(config_file: Path, home: Path, scrub: HomeScrubber, catalog, asked: list, url: str, key: str) -> None:

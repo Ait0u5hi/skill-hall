@@ -98,8 +98,10 @@ def scopes_of(entry: dict) -> list[str]:
 
 class Keys:
     """The machines' keys, as SHA-256 hashes, with when each was made and last used, and what each may do: send usage
-    events (the scope every key had before scopes existed) or read skills from `skill-hall serve`. A key has one scope,
-    so a key that leaks from a machine that only sends events cannot read the library."""
+    events (the scope every key had before scopes existed), read skills (from `skill-hall serve`, or a hub's library
+    for its machines to keep a copy of: sync.py), or both. A key that only sends events cannot read the library; a
+    machine is given both only when an admin chose it (the page's join line, or Settings, Machines), and such a
+    machine keeps the library on its disk anyway."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -133,10 +135,12 @@ class Keys:
     def _write(self, machines: dict[str, dict]) -> None:
         _write_private(self.path, json.dumps({"schema": "hub-keys/0", "machines": machines}, indent=2) + "\n")
 
-    def add(self, name: str, scope: str = "events") -> str:
-        """A new key for the machine (replacing any earlier one), returned once; only its hash is kept."""
-        if scope not in SCOPES:
-            raise HubError(f"a key's scope is one of {', '.join(SCOPES)}")
+    def add(self, name: str, scope: "str | tuple[str, ...] | list[str]" = "events") -> str:
+        """A new key for the machine (replacing any earlier one), returned once; only its hash is kept. scope is one
+        of SCOPES or several."""
+        wanted = [scope] if isinstance(scope, str) else list(scope)
+        if not wanted or any(s not in SCOPES for s in wanted):
+            raise HubError(f"a key's scope is one or more of {', '.join(SCOPES)}")
         if not MACHINE.match(name):
             raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
                            "with a letter or digit")
@@ -144,9 +148,21 @@ class Keys:
         with self._changing():
             machines = self.read()
             machines[name] = {"sha256": _digest(key), "created": _now(), "last_push": None, "events": 0,
-                              "scopes": [scope]}
+                              "scopes": [s for s in SCOPES if s in wanted]}
             self._write(machines)
         return key
+
+    def set_scopes(self, name: str, scopes: "list[str] | tuple[str, ...]") -> list[str]:
+        """Change what a machine's key may do, keeping the key; the scopes it has now. HubError for no such machine."""
+        if not scopes or any(s not in SCOPES for s in scopes):
+            raise HubError(f"a key's scope is one or more of {', '.join(SCOPES)}")
+        with self._changing():
+            machines = self.read()
+            if name not in machines:
+                raise HubError(f"no machine named {name} has a key")
+            machines[name]["scopes"] = [s for s in SCOPES if s in scopes]
+            self._write(machines)
+            return machines[name]["scopes"]
 
     def revoke(self, name: str) -> bool:
         with self._changing():
@@ -228,10 +244,12 @@ class Pairings:
         self.clock = clock
         self.lock = threading.Lock()
         self.open: dict[str, tuple[str, float, str]] = {}  # code -> (machine name, when it ends, when made)
+        self.scopes: dict[str, tuple[str, ...]] = {}  # code -> what the key it gives may do
 
-    def make(self, name: str) -> tuple[str, int, str]:
+    def make(self, name: str, scopes: tuple[str, ...] = ("events", "skills")) -> tuple[str, int, str]:
         """A new code for the machine (any earlier code for that name stops working), its seconds, and when it was
-        made (as last_seen is written), so the page counts only a check-in after it."""
+        made (as last_seen is written), so the page counts only a check-in after it. The key it gives has scopes:
+        by default the machine sends usage and keeps a copy of the hub's skills (sync.py)."""
         if not MACHINE.match(name or ""):
             raise HubError("a machine name is lowercase letters, digits, dots and hyphens, at most 63, starting "
                            "with a letter or digit")
@@ -240,11 +258,19 @@ class Pairings:
         with self.lock:
             now = self.clock()
             self.open = {c: v for c, v in self.open.items() if v[1] > now and v[0] != name}
+            self.scopes = {c: s for c, s in self.scopes.items() if c in self.open}
             self.open[code] = (name, now + PAIR_SECONDS, made)
+            self.scopes[code] = tuple(s for s in SCOPES if s in scopes) or ("events",)
         return f"{code[:4]}-{code[4:]}", PAIR_SECONDS, made
 
     def take(self, code: str) -> str | None:
         """The machine name a code was made for, once; None for a wrong, used or expired code."""
+        taken = self.take_with_scopes(code)
+        return None if taken is None else taken[0]
+
+    def take_with_scopes(self, code: str) -> tuple[str, tuple[str, ...]] | None:
+        """The machine name a code was made for and the scopes its key is to have, once; None for a wrong, used or
+        expired code."""
         given = pair_code_form(code)
         if not re.fullmatch(f"[{PAIR_ALPHABET}]{{8}}", given):
             return None
@@ -257,7 +283,7 @@ class Pairings:
             if found is None:
                 return None
             del self.open[found[0]]
-            return found[1]
+            return found[1], self.scopes.pop(found[0], ("events",))
 
     def waiting(self) -> list[dict]:
         with self.lock:
@@ -670,6 +696,17 @@ def joined_record(config_file: Path) -> dict:
     return record if isinstance(record, dict) else {}
 
 
+def note_machine(config_file: Path, name: str) -> bool:
+    """Keep the name the hub knows this machine by in hub.json, when it changed (renamed on the hub's page), so
+    `hub status` shows it. Whether it changed."""
+    record = joined_record(config_file)
+    if not record or record.get("machine") == name or not MACHINE.match(name):
+        return False
+    record["machine"] = name
+    _write_private(join_files(config_file)[0], json.dumps(record, indent=2) + "\n")
+    return True
+
+
 def leave(config_file: Path) -> list[Path]:
     """Forget the hub: remove the address and key `hub join` kept. The files removed."""
     removed = []
@@ -815,17 +852,22 @@ def _push(state: Path, url: str, key: str, sender: Sender, snags: bool) -> tuple
 
 
 def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags: bool = False,
-                  skills: list[dict] | None = None, asked: list | None = None) -> tuple[int, int]:
+                  skills: list[dict] | None = None, asked: list | None = None,
+                  heard_as: dict | None = None) -> tuple[int, int]:
     """push, and when it had nothing to send, an empty push instead, so the hub still learns this machine is there
     (its last-seen time). With skills (inventory()), the list of this machine's skills goes first, which is a
-    check-in too. With asked, the skills the hub's last answer asks this machine to send it (adopt.py) are put in it.
-    HubError when the hub refuses any of it."""
+    check-in too. With asked, the skills the hub's last answer asks this machine to send it (adopt.py) are put in it;
+    with heard_as, the name the hub knows this machine by ("machine"), which a rename on the hub changes. HubError
+    when the hub refuses any of it."""
     calls = 0
     body = _skills_body(skills) if skills is not None else None
 
     def heard(status: int, answer: Any) -> None:
         if asked is not None and status == 200 and isinstance(answer, dict) and isinstance(answer.get("adopt"), list):
             asked[:] = answer["adopt"]
+        if heard_as is not None and status == 200 and isinstance(answer, dict) and isinstance(answer.get("machine"), str) \
+                and MACHINE.match(answer["machine"]):
+            heard_as["machine"] = answer["machine"]
 
     def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
         nonlocal calls

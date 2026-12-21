@@ -97,6 +97,8 @@ export interface Machine {
   /** How many skills its last list named, and when it sent it; null before it sends one. */
   skills?: number | null;
   skills_at?: string | null;
+  /** What its key may do: "events" (send usage), "skills" (keep a copy of this hub's skills). */
+  scopes?: string[];
 }
 
 // A refusal from the server: its status and the reason it gave ({"error": ...}), and the job it names, if any (a
@@ -176,8 +178,11 @@ export const waitingCodes = () => getJSON<{ waiting?: Array<{ name: string; seco
 export const renameMachine = (name: string, to: string) =>
   postJSON<{ renamed: string; to: string; events: number }>("api/machines/rename", { name, to });
 /** A one-time code for a machine to join this hub with (an admin only): `hub join URL --pair CODE`. */
-export const pairMachine = (name: string) =>
-  postJSON<{ code: string; seconds: number; made: string; replaces: boolean }>("api/machines/pair", { name });
+export const pairMachine = (name: string, receiveSkills = true) =>
+  postJSON<{ code: string; seconds: number; made: string; replaces: boolean }>("api/machines/pair", { name, receive_skills: receiveSkills });
+/** Let a machine keep a copy of this hub's skills (its key may read them), or stop it (an admin only). */
+export const setReceiveSkills = (name: string, receive: boolean) =>
+  postJSON<{ name: string; scopes: string[] }>("api/machines/scopes", { name, receive_skills: receive });
 // Copying a joined machine's skill to this hub (adopt.py): an admin asks, the machine sends it with its next push.
 export type AdoptState = "waiting" | "copied" | "refused" | "variant";
 export interface AdoptAsk {

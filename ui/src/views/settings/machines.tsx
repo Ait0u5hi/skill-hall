@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConfirm } from "@/components/workbench/confirm";
 import { logAction } from "@/components/workbench/log";
-import { askAdopt, listMachines, type Machine, renameMachine, revokeMachine, signinState, waitingCodes } from "../../api";
+import { askAdopt, listMachines, type Machine, renameMachine, revokeMachine, setReceiveSkills, signinState, waitingCodes } from "../../api";
 import { AFTER_ASK, AdoptStateLine, useAdoptAsks } from "../../app/adopt";
 import { type Any, CopyBlock, Facts, hashHref, Link, M, Note, useApp } from "../../app/core";
 
@@ -21,8 +21,10 @@ function Liveness({ m }: { m: Machine }) {
 
 
 // One machine: its name (or the rename form), whether it is live, what it sent, and Copy its skills, Rename and Revoke.
-function MachineRow({ m, admin, only, onRename, onRevoke, onAdopt }: { m: Machine; admin: boolean; only: number;
-  onRename: (m: Machine, to: string) => Promise<boolean>; onRevoke: (m: Machine) => void; onAdopt: (m: Machine) => void }) {
+function MachineRow({ m, admin, only, onRename, onRevoke, onAdopt, onReceive }: { m: Machine; admin: boolean; only: number;
+  onRename: (m: Machine, to: string) => Promise<boolean>; onRevoke: (m: Machine) => void; onAdopt: (m: Machine) => void;
+  onReceive: (m: Machine, on: boolean) => void }) {
+  const receives = (m.scopes || []).includes("skills");
   const [editing, setEditing] = useState(false);
   const [to, setTo] = useState(m.name);
   const wanted = M.machineName(to);
@@ -43,8 +45,12 @@ function MachineRow({ m, admin, only, onRename, onRevoke, onAdopt }: { m: Machin
       <Liveness m={m} />
       <span className="font-mono text-xs text-muted-foreground">
         {typeof m.skills === "number" ? `${M.countOf(m.skills, "skill")} · ` : ""}{M.countOf(m.events || 0, "event")} · last push {m.last_push || "never"}</span>
+      <span data-receives={receives ? "yes" : "no"} className="text-xs text-muted-foreground">{receives ? "keeps this hub's skills" : "usage only"}</span>
       {admin && !editing && (
         <span className="ml-auto flex gap-2">
+          <button type="button" data-action="receive-skills" onClick={() => onReceive(m, !receives)}
+            title={receives ? `Stop ${m.name} reading this hub's skills (what it has stays there)` : `Let ${m.name} keep a copy of this hub's skills, linked into its agent tools`}
+            className="h-8 rounded-full px-3 text-xs font-semibold ring-1 ring-border hover:ring-primary">{receives ? "Stop sharing skills" : "Share skills with it"}</button>
           <button type="button" data-action="adopt-all" disabled={only === 0} onClick={() => onAdopt(m)}
             title={only ? `Ask ${m.name} for the ${M.countOf(only, "skill")} this hub has no copy of` : "This hub has a copy of every skill it listed"}
             className="h-8 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-50">Copy all its skills{only ? ` (${only})` : ""}</button>
@@ -73,6 +79,17 @@ export function Machines() {
   const [waiting, setWaiting] = useState<Array<{ name: string; seconds_left: number }>>([]);
   const [asks, rereadAsks] = useAdoptAsks(hub);
   const onlyOn = (name: string) => ctx.idx.catalog.skills.filter((s: Any) => s.machine_only && (s.machines || []).includes(name)).length;
+  const receiveSkills = async (m: Machine, on: boolean) => {
+    try {
+      await setReceiveSkills(m.name, on);
+      logAction("machine.receive-skills", { on });
+      setSaid(on ? `${m.name} keeps a copy of this hub's skills from its next push (within 5 minutes), linked into its agent tools; a skill it has already stays its own.`
+        : `${m.name} no longer reads this hub's skills; the copy it has stays there.`);
+      read();
+    } catch (e) {
+      setSaid((e as Error).message);
+    }
+  };
   const adoptAll = async (m: Machine) => {
     const n = onlyOn(m.name);
     if (!(await confirm({ name: "machine.adopt-all", yes: `Copy ${M.countOf(n, "skill")}`, title: `Copy all of ${m.name}'s skills to this hub?`,
@@ -127,7 +144,7 @@ export function Machines() {
       {machines === undefined ? <Note>Reading the machines...</Note> : machines === null ? <Note>The machines could not be read.</Note>
         : machines.length === 0 ? <Note>No machine has joined yet: make a join line in Get started.</Note> : (
           <ul className="divide-y rounded-xl bg-muted/40">
-            {machines.map((m) => <MachineRow key={m.name} m={m} admin={admin} only={onlyOn(m.name)} onRename={rename} onRevoke={revoke} onAdopt={(x) => void adoptAll(x)} />)}
+            {machines.map((m) => <MachineRow key={m.name} m={m} admin={admin} only={onlyOn(m.name)} onRename={rename} onRevoke={revoke} onAdopt={(x) => void adoptAll(x)} onReceive={(x, on) => void receiveSkills(x, on)} />)}
           </ul>
         )}
       {waiting.length > 0 && (

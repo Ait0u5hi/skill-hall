@@ -13,7 +13,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .. import addskill, adopt, service
+from .. import addskill, adopt, service, sync
 from ..bundle import BundleError, remove_marked_folder, settings_view, write_bundle
 from ..catalog import build_catalog
 from ..config import UI_MODES, Config, ConfigError, load_config
@@ -263,6 +263,7 @@ def _with_files(catalog: dict) -> set[str]:
 def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, catalog: dict) -> Jobs:
     """The rescan and eval jobs the page can start (the local view only: a published view starts nothing)."""
     lock = threading.Lock()
+    library_lock = threading.Lock()
     acting = threading.Lock()
     state = {"n": 0, "skills": _with_files(catalog),
              "catalog": catalog}
@@ -310,6 +311,19 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             except (OSError, ConfigError) as exc:
                 raise JobRefused(409, "nothing was added: " + scrub.text(str(exc))) from None
         return {"added": added, "rescan": True}
+
+    def _shared():
+        """The skills this hub shares with its machines, as `serve` would serve them: one snapshot per scan (every
+        machine asks every few minutes). Call with library_lock held."""
+        if state.get("library_of") is not state["catalog"]:
+            current = load_config(cfg.path, home)
+            for problem in sync.check_new(state["catalog"], home, state_dir(os.environ, home)):
+                print(f"skill-hall ui: sharing skills with machines: {HomeScrubber(home).text(problem)}", file=sys.stderr,
+                      flush=True)
+            state["library"] = sync.library(state["catalog"], home, state_dir(os.environ, home),
+                                            current.scan_min_severity)
+            state["library_of"] = state["catalog"]
+        return state["library"]
 
     def _adopt_act(path: str, given: dict) -> dict:
         """Ask a joined machine for skills this hub has no copy of (an admin, from the page), or take one a machine
@@ -412,6 +426,31 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             return _skill_act(path, given)
         if path in ("/api/machines/adopt", adopt.UPLOAD_PATH):
             return _adopt_act(path, given)
+        if path == sync.LIBRARY_PATH:  # from server.py, for a machine whose key may read skills
+            with library_lock:  # one listing per scan: every machine asks every few minutes
+                return {"skills": sync.listing(_shared())}
+        if path == sync.LIBRARY_SKILL_PATH:
+            try:
+                with library_lock:
+                    snap = _shared()
+                return sync.one(snap, given.get("name"))
+            except sync.SyncError as no:
+                raise JobRefused(404, str(no)) from None
+        if path == "/api/machines/scopes":
+            if set(given) - {"name", "receive_skills"} or not isinstance(given.get("receive_skills"), bool):
+                raise JobRefused(400, "send the machine's name and receive_skills: true or false")
+            if server.hub is None:
+                raise JobRefused(404, "this skill-hall ui is not a hub")
+            name = given.get("name")
+            if not isinstance(name, str) or not MACHINE.match(name):
+                raise JobRefused(400, "name: a machine name as Settings, Machines shows it")
+            with acting:
+                try:
+                    scopes = server.hub.keys.set_scopes(name, ["events", "skills"] if given["receive_skills"]
+                                                        else ["events"])
+                except HubError as no:
+                    raise JobRefused(404, str(no)) from None
+            return {"name": name, "scopes": scopes}
         if set(given) - {"proposal"}:
             raise JobRefused(400, "send only the proposal's id")
         with acting:

@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -1025,6 +1026,17 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
             proc.stdout.close()
 
 
+def _stand_in_checkers(root: Path) -> Path:
+    """A folder with stand-ins for Gitleaks (finds nothing) and the skills-ref validator (passes), for PATH."""
+    tools = root / "fake-tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "gitleaks").write_text("#!/bin/sh\necho '[]'\n", encoding="utf-8")
+    (tools / "agentskills").write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 0.1.1\nexit 0\n", encoding="utf-8")
+    for name in ("gitleaks", "agentskills"):
+        (tools / name).chmod(0o755)
+    return tools
+
+
 def _copy_from_desk(r: Report, w, url: str, skill_hall: str, client) -> None:
     """The hub copies a skill only desk has: Copy from desk on its page, a tick on Skills for the other, and desk sends
     both with its next background push (a stand-in Gitleaks that finds nothing); the page then shows the first in full,
@@ -1043,15 +1055,26 @@ def _copy_from_desk(r: Report, w, url: str, skill_hall: str, client) -> None:
     p.click('[data-action="adopt-picked"]')
     p.wait_for_selector('[data-picked-asked="remote-two"]', timeout=20000)
     r.check(True, "copy: a ticked skill on Skills is asked for")
-    tools = client.root / "fake-tools"
-    tools.mkdir()
-    (tools / "gitleaks").write_text("#!/bin/sh\necho '[]'\n", encoding="utf-8")
-    (tools / "gitleaks").chmod(0o755)
+    tools = _stand_in_checkers(client.root)
     env = {**clean_env(client.home), "PATH": f"{tools}:{os.environ.get('PATH', '')}"}
     done = subprocess.run([skill_hall, "hub", "push", "--heartbeat"], cwd=str(client.home), env=env, text=True,
                           capture_output=True, timeout=180)
     r.check(done.returncode == 0 and "remote-one: copied" in done.stdout and "remote-two: copied" in done.stdout,
             "copy: desk's push sends both skills and the hub copies them", (done.stdout + done.stderr)[:400])
+    # The next push keeps the hub's copies on desk (its join line let it read them): its own copies stay, the same.
+    for _ in range(30):  # the hub reads both copies with the rescan after a copy, up to 30 seconds after events
+        again = subprocess.run([skill_hall, "hub", "push", "--heartbeat"], cwd=str(client.home), env=env, text=True,
+                               capture_output=True, timeout=180)
+        if "2 same as hub here" in again.stdout:
+            break
+        time.sleep(3)
+    kept = client.home / ".local" / "share" / "skill-hall" / "hub-skills" / "remote-one" / "SKILL.md"
+    r.check(again.returncode == 0 and kept.is_file() and "2 same as hub here" in again.stdout,
+            "sync: desk keeps the hub's skills, and its own copies stay, the same as the hub's",
+            (again.stdout + again.stderr)[:900])
+    linked = client.home / ".agents" / "skills" / "remote-one"
+    r.check(linked.is_symlink() and kept.parent.resolve() == linked.resolve(),
+            "sync: an agent tool that did not load the skill gets a link to the hub's copy")
     for _ in range(60):
         w.go(url + "#/skill/remote-one")
         p.wait_for_timeout(1000)
@@ -1073,7 +1096,8 @@ def machines_only_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
     config.write_text("ui:\n  mode: hub\n", encoding="utf-8")
     subprocess.run([skill_hall, "ui", "password", "set", "--config", str(config)], input=SIGN_IN_WORD + "\n",
                    text=True, check=True, env=clean_env(hub.home), capture_output=True)
-    env = {**clean_env(hub.home), "PYTHONUNBUFFERED": "1"}
+    tools = _stand_in_checkers(hub.root)  # the hub checks each skill it shares: lint (skills-ref) and Gitleaks
+    env = {**clean_env(hub.home), "PYTHONUNBUFFERED": "1", "PATH": f"{tools}:{os.environ.get('PATH', '')}"}
     proc = subprocess.Popen([skill_hall, "ui", "--host", "127.0.0.2", "--port", "0", "--cache", str(hub.root / "cache")],
                             cwd=str(hub.home), env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     w = None

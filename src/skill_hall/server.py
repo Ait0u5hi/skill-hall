@@ -70,13 +70,15 @@ ROLES = ("reader", "editor", "admin")
 PAIR_MAKE = "/api/machines/pair"  # an admin makes a one-time code for a machine to join with (hub.Pairings)
 MODE_PATH = "/api/settings/mode"  # Get started's choice: a hub for several machines, or just this machine
 ADOPT_ASK = "/api/machines/adopt"  # an admin asks a joined machine for skills this hub has no copy of: adopt.py
-ADMIN_PATHS = ("/api/machines/revoke", "/api/machines/rename", PAIR_MAKE, MODE_PATH, ADOPT_ASK)  # only an admin
+SCOPES_PATH = "/api/machines/scopes"  # an admin lets a machine keep a copy of the hub's skills, or stops it: sync.py
+ADMIN_PATHS = ("/api/machines/revoke", "/api/machines/rename", PAIR_MAKE, MODE_PATH, ADOPT_ASK, SCOPES_PATH)
 ACCOUNT_POSTS = ("/api/accounts/invite", "/api/accounts/role", "/api/accounts/delete", "/api/accounts/reset")
 PASSKEY_POSTS = ("/api/passkeys/add-options", "/api/passkeys/add", "/api/passkeys/remove")  # a person's own passkeys
 ACCOUNTS_DB, AUDIT_LOG = "accounts.db", "audit.log"  # beside the page password's old file
 OWNER = Who("owner", "owner", "person", "admin", "owner")  # this user's own browser on this machine (SI-1)
 JOB_PATHS = ("/api/rescan", "/api/evals")  # the jobs the page can start: jobs.py
-ACT_PATHS = ("/api/machines/revoke", "/api/machines/rename", PAIR_MAKE, MODE_PATH, ADOPT_ASK, "/api/improve/apply",  # done at once
+ACT_PATHS = ("/api/machines/revoke", "/api/machines/rename", PAIR_MAKE, MODE_PATH, ADOPT_ASK, SCOPES_PATH,  # done at once
+             "/api/improve/apply",
              "/api/sources/check", "/api/sources/add", "/api/skills/check", "/api/skills/add")
 UPLOAD_PATHS = ("/api/skills/check",)  # takes an uploaded file, so a larger body
 UPLOAD_LIMIT = 11_000_000  # bytes: an 8 MB file as base64, and its name
@@ -84,11 +86,13 @@ WRITE_PATHS = JOB_PATHS + ACT_PATHS
 EVENTS_PATH = "/api/events"  # other machines send usage events here with their key: hub.py
 PAIR_PATH = "/api/pair"  # a machine trades a pairing code for its own key here, once: hub.py
 ADOPT_PATH = "/api/adopt"  # a machine sends a skill this hub asked it for, with its key: adopt.py
+LIBRARY_PATHS = ("/api/library", "/api/library/skill")  # a machine reads the hub's skills, with its key: sync.py
 ORG_START, ORG_CALLBACK = "/api/oidc/start", "/api/oidc/callback"  # the browser's trip to the organization's server
 ORG_LOGOUT = "/api/oidc/backchannel"  # the organization's server ends a person's sessions here (form-encoded)
 ORG_COOKIE = "skill_hall_oidc"  # binds a sign-in to the browser that started it: 10 minutes, Lax
 SECURE_ORG_COOKIE = "__Host-" + ORG_COOKIE  # over https: no other host of the domain can plant one
-POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH, PAIR_PATH, ADOPT_PATH, ORG_LOGOUT)
+POST_PATHS = SIGNIN_POSTS + WRITE_PATHS + ACCOUNT_POSTS + PASSKEY_POSTS + (EVENTS_PATH, PAIR_PATH, ADOPT_PATH, ORG_LOGOUT,
+                                                                         *LIBRARY_PATHS)
 JOB_PATH = re.compile(r"^/api/jobs/([1-9][0-9]{0,8})$")
 WEB = Path(__file__).parent / "web"
 SIGNIN_FILES = {"/signin.js": ("signin.js", "text/javascript; charset=utf-8"),
@@ -516,6 +520,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == ADOPT_PATH:
             self._adopt(body)  # a machine's key, never a browser's cookie
             return
+        if path in LIBRARY_PATHS:
+            self._library(path, body)  # a machine's key with the skills scope, never a browser's cookie
+            return
         if path in (ORG_START, ORG_CALLBACK, ORG_LOGOUT):
             self._org(path, body)  # the organization's login server: the browser's trip there and back, its logout
             return
@@ -826,7 +833,10 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(404, "this skill-hall ui is not a hub: start it with --host 0.0.0.0")
         try:
             name = str(given.get("name") or "").strip()
-            code, seconds, made = self.server.pairings.make(name)
+            receive = given.get("receive_skills", True)
+            if not isinstance(receive, bool):
+                raise HubError("receive_skills: true or false")
+            code, seconds, made = self.server.pairings.make(name, ("events", "skills") if receive else ("events",))
         except HubError as no:
             raise Refused(400, str(no)) from None
         known = any(m["name"] == name for m in self.server.hub.keys.listing())
@@ -849,11 +859,12 @@ class Handler(BaseHTTPRequestHandler):
         now = self.server.accounts.clock()
         if not self.server.pair_asks.reserve(now) or not self.server.pair_asks_from(self.client_address[0]).reserve(now):
             raise Refused(429, "too many pairing codes tried just now: wait a minute")
-        machine = self.server.pairings.take(str(given.get("code") or ""))
+        taken = self.server.pairings.take_with_scopes(str(given.get("code") or ""))
+        machine, scopes = taken if taken is not None else (None, ("events",))
         if machine is None:
             raise Refused(403, "that pairing code is wrong, used or older than 10 minutes: make a new one on the "
                                "hub's page")
-        key = hub.keys.add(machine)
+        key = hub.keys.add(machine, scopes)
         self._json(200, {"machine": machine, "key": key})
 
     def _events(self, body: bool) -> None:
@@ -890,6 +901,33 @@ class Handler(BaseHTTPRequestHandler):
         if asked:  # the skills this hub asks the machine to send it (adopt.py); an older machine leaves this be
             answer["adopt"] = asked
         self._json(200, answer)
+
+    def _library(self, path: str, body: bool) -> None:
+        """The hub's own skills for a machine to keep a copy of (sync.py): POST, no browser Origin or cookie, a key
+        with the skills scope (a key that only sends usage reads nothing), JSON. /api/library lists each skill and its
+        content hash; /api/library/skill sends one as a .zip."""
+        hub = self.server.hub
+        if hub is None:
+            self._json(404, {"error": "this skill-hall ui is not a hub"}, body=body, close=self.command == "POST")
+            return
+        if self.command != "POST":
+            self._reply(405, "Only POST is answered here.\n", extra=(("Allow", "POST"),), body=body, close=True)
+            return
+        if self.headers.get("Origin") is not None or self.headers.get("Cookie") is not None:
+            self._admit()
+            raise Refused(403, "the library is for skill-hall on another machine, not for a browser")
+        given = self._admit()
+        machine = hub.keys.machine_of(self.headers.get("Authorization"), scope="skills")
+        if machine is None:
+            raise Refused(403 if hub.keys.machine_of(self.headers.get("Authorization")) else 401,
+                          "this machine's key may not read the hub's skills: an admin allows it in Settings, Machines")
+        jobs = self.server.jobs
+        if jobs is None:
+            raise Refused(503, "this server reads no library")
+        try:
+            self._json(200, jobs.act(path, {"name": given.get("name"), "machine": machine}))
+        except JobRefused as no:
+            raise Refused(no.status, no.reason) from None
 
     def _adopt(self, body: bool) -> None:
         """A skill this hub asked a machine for (adopt.py): POST, no browser Origin or cookie, the machine's key, JSON
