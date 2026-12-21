@@ -361,7 +361,7 @@ def write_bundle(catalog: Catalog, cfg: Config, home: Path, out: Path, publish: 
     found = _withhold(catalog.as_found, outside)
     if publish:
         found = _as_shown(found, outside, {i: (f, git_root(f)) for i, f in folders.items()}, cfg.ignore, scrub)
-    public = _public_catalog(found, scrub)
+    public = _with_machines(_public_catalog(found, scrub), catalog)
     by_id = {i["id"]: i for i in public["instances"]}
     texts: dict[str, dict] = {}
     files: dict[str, dict] = {}
@@ -887,6 +887,24 @@ def _behind_links(path: str, walked: list[str], may_show, scrub: ExportScrubber)
         # A name that is not UTF-8 reads differently in the catalog, and may read like another's: show no more.
         lost = lost or "\ufffd" in name or not os.path.lexists(here)
     return "/".join([start, *shown])
+
+
+def _with_machines(public: dict, catalog: dict) -> dict:
+    """public with what hub.with_machine_skills put on catalog (a hub's joined machines): each skill's "machines", and
+    the rows of skills with no copy here. as_found, which public is made from, never holds them: they have no folder
+    to label or withhold."""
+    rows = catalog.get("skills", [])
+    if not any("machines" in s for s in rows):
+        return public
+    machines = {s["name"]: s.get("machines", []) for s in rows}
+    for skill in public["skills"]:
+        skill["machines"] = machines.get(skill["name"], [])
+        skill["machine_only"] = False
+    public["skills"] += [copy.deepcopy(s) for s in rows if s.get("machine_only")]
+    public["skills"].sort(key=lambda s: s["name"])
+    public.setdefault("summary", {}).update({k: catalog["summary"][k] for k in ("skills", "machine_only")
+                                             if k in catalog.get("summary", {})})
+    return public
 
 
 def _public_catalog(catalog: dict, scrub: ExportScrubber) -> dict:

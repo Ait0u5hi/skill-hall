@@ -180,3 +180,19 @@ test("on a hub, machines that bring skills tick Add skills and say how many", ()
   assert.equal(skills.detail, "desk brings 34 skills.");
   assert.equal(steps.find((s) => s.id === "see").done, true, "runs of skills the hub lacks count as seen");
 });
+
+test("on a hub, skills only joined machines have are rows with their machines, filterable, and not testable", () => {
+  const c = catalog(true);
+  c.skills = [...c.skills.map((s) => ({ ...s, variants: [], machines: ["desk"], machine_only: false })),
+    { name: "remote", instances: [], reference_variant: null, variants: [], agent_tools: ["claude-code"],
+      machines: ["desk", "laptop"], machine_only: true, description: "Only out there" }];
+  const idx = m.indexCatalog(c);
+  const rows = m.skillRows(idx, "");
+  const remote = rows.find((r) => r.name === "remote");
+  assert.deepEqual([remote.machineOnly, remote.machines, remote.description], [true, ["desk", "laptop"], "Only out there"]);
+  assert.deepEqual(m.machinesOf(rows), ["desk", "laptop"]);
+  assert.deepEqual(m.filterRows(rows, { machine: "laptop" }).map((r) => r.name), ["remote"]);
+  assert.ok(!m.skillsWithFiles(idx).some((s) => s.name === "remote"), "a test needs the skill's files");
+  const steps = m.startSteps(c, { ui: { mode: "local" }, start: {} }, [], null);
+  assert.match(steps.find((s) => s.id === "skills").detail, /^5 skills found/, "only the copies here count as found");
+});

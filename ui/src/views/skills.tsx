@@ -15,7 +15,7 @@ import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText,
 
 type Row = {
   id: string; name: string; description: string; verdict: string; rank: number; runs: number; bodySize: number;
-  tools: string; problems: string; tiers: string; from: string; raw: Any; help: Any;
+  tools: string; problems: string; tiers: string; from: string; machines: string; raw: Any; help: Any;
 };
 
 const QUICK: Array<[string, string]> = [["all", "All"], ["hurts", "Hurts"], ["untested", "No test"], ["problems", "Problems"], ["unused", "Unused"]];
@@ -36,7 +36,8 @@ export function SkillsView() {
       id: r.name, name: r.name, description: r.description || "", verdict: help.word, rank: RANK[help.kind] ?? 5,
       runs: cell && typeof cell.runs === "number" ? cell.runs : 0, bodySize: r.bodyTokens,
       tools: r.tools.map((id: string) => M.toolName(ctx.idx, id)).join(", "), problems: r.findings.join(" "),
-      tiers: r.tiers.join(", "), from: M.originText(M.skillOrigin(ctx.idx, ctx.bundle.settings, ctx.idx.skills.get(r.name))), raw: r, help,
+      tiers: r.tiers.join(", "), machines: r.machines.join(", "),
+      from: r.machineOnly ? "joined machines only" : M.originText(M.skillOrigin(ctx.idx, ctx.bundle.settings, ctx.idx.skills.get(r.name))), raw: r, help,
     };
   }), [filtered, m, ctx.idx, ctx.bundle.settings]);
   const counts: Record<string, number> = {
@@ -58,6 +59,8 @@ export function SkillsView() {
       ))}
     </span>
   );
+  const machineNames = M.machinesOf(base) as string[];
+  const hasMachines = machineNames.length > 0;
   const columns: Column<Row>[] = [
     { key: "name", label: "Skill", sort: true, render: (r) => (
       <div className="min-w-0 max-w-[34rem] whitespace-normal" data-skill={r.name}>
@@ -65,6 +68,7 @@ export function SkillsView() {
           <Link to={{ view: "skill", name: r.name }} className="font-semibold hover:underline">{r.name}</Link>
           {r.raw.findings.map((k: string) => <Finding key={k} kind={k} />)}
           {r.raw.tiers.map((t: string) => <Chip key={t}>{t}</Chip>)}
+          {r.raw.machineOnly && <span data-machine-only=""><Chip className="bg-info-bg text-info">on machines only</Chip></span>}
         </div>
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{r.description || "No description."}</p>
       </div>
@@ -72,8 +76,9 @@ export function SkillsView() {
     { key: "rank", label: "Does it help", sort: true, render: (r) => <Verdict kind={r.help.kind} word={r.help.word} /> },
     { key: "runs", label: m ? `Runs, ${m.days} d` : "Runs", sort: true, align: "right", mono: true, wide: true, render: (r) => (usageRead ? String(r.runs) : "-") },
     { key: "from", label: "From", sort: true, wide: true, render: (r) => <span data-from="" className="text-xs text-muted-foreground">{r.from || "-"}</span> },
+    ...(hasMachines ? [{ key: "machines" as const, label: "Machines", sort: true, wide: true, render: (r: Row) => <span data-machines-cell="" className="text-xs text-muted-foreground">{r.machines || "-"}</span> }] : []),
     { key: "tools", label: "Agent tools", wide: true, render: tools },
-    { key: "bodySize", label: "Body", sort: true, align: "right", mono: true, wide: true, render: (r) => `~${tokensText(r.bodySize)}` },
+    { key: "bodySize", label: "Body", sort: true, align: "right", mono: true, wide: true, render: (r) => (r.raw.machineOnly ? "-" : `~${tokensText(r.bodySize)}`) },
   ];
   const sources = ctx.idx.catalog.sources;
   const tiers = M.tiersOf(base);
@@ -81,7 +86,8 @@ export function SkillsView() {
   return (
     <Page title="Skills" crumbs={["skill-hall", "skills"]} actions={<><AddSkill variant="outline" /><ToolPicker /></>}
       lede={ctx.tool ? `Skills ${M.toolName(ctx.idx, ctx.tool)} loads, the ones that hurt first.`
-        : "Every skill on this machine, the ones that hurt first. Pick an agent tool to see only what it loads."}>
+        : hasMachines ? "Every skill kept here and on the machines that joined, the ones that hurt first. Pick a machine or an agent tool to narrow it."
+          : "Every skill on this machine, the ones that hurt first. Pick an agent tool to see only what it loads."}>
       {m && !none && !Object.values(m.skills || {}).some((r: Any) => r && (r.runs > 0 || r.with_without)) && (
         <p data-state="unmeasured" className="rounded-xl bg-info-bg px-4 py-3 text-sm text-info">
           <strong>No skill has a recorded run or a test yet.</strong> Runs appear once the usage hook is on
@@ -97,6 +103,8 @@ export function SkillsView() {
             options={[{ value: "", label: "All sources" }, ...sources.map((s: Any) => ({ value: String(s.index), label: `${s.index}. ${s.path}` }))]} />}
           {tiers.length > 0 && <Picker name="skills.tier" label={<span>{"Tier "}</span>} variant="chip" value={query.tier || ""} onChange={(v) => set({ tier: v })}
             options={[{ value: "", label: "All tiers" }, ...tiers.map((t: string) => ({ value: t, label: t }))]} />}
+          {hasMachines && <Picker name="skills.machine" label={<span>{"Machine "}</span>} variant="chip" value={query.machine || ""} onChange={(v) => set({ machine: v })}
+            options={[{ value: "", label: "All machines" }, ...machineNames.map((n) => ({ value: n, label: n }))]} />}
           <Picker name="skills.problem" label={<span>{"Problem "}</span>} variant="chip" value={query.finding || ""} onChange={(v) => set({ finding: v })}
             options={[{ value: "", label: "Any" }, { value: "DUPLICATE", label: "Duplicate" }, { value: "FORK", label: "Fork" },
               { value: "PARSE", label: "Parse error" }, { value: "none", label: "No problem" }]} />
@@ -118,7 +126,7 @@ export function SkillsView() {
         </Blank>
       ) : (
         <DataTable name="skills" title={`${shown.length} ${shown.length === 1 ? "skill" : "skills"}`} rows={shown} columns={columns}
-          filterOn={["name", "description", "tools", "tiers", "from"]} onOpen={(r) => ctx.go({ view: "skill", name: r.name })} />
+          filterOn={["name", "description", "tools", "tiers", "from", "machines"]} onOpen={(r) => ctx.go({ view: "skill", name: r.name })} />
       )}
     </Page>
   );

@@ -94,8 +94,8 @@ export const STARTER_SKILLS: { name: string; what: string }[] = [
 
 /** A short list of well-known skills, each one Add away: Add opens the check, with its files, first. */
 export function FindSkills() {
-  const { catalog } = useApp();
-  const have = new Set((catalog.skills ?? []).map((s: Any) => s.name));
+  const { idx } = useApp();
+  const have = new Set(M.skillsWithFiles(idx).map((s: Any) => s.name)); // a machine's own skill can still be added here
   return (
     <div data-part="find-skills" className="space-y-2">
       <p className="text-xs text-muted-foreground">Start with a few well-known skills from Anthropic&apos;s open collection:</p>
@@ -418,10 +418,10 @@ export function OriginWelcome({ force = false }: { force?: boolean }) {
   const { idx, bundle, catalog } = useApp();
   const [welcomed, setWelcomed] = useFlag(WELCOMED);
   const { steps } = useSteps();
-  if (!bundle.settings || catalog.skills.length === 0 || (welcomed && !force)) return null;
+  if (!bundle.settings || M.skillsWithFiles(idx).length === 0 || (welcomed && !force)) return null;
   const groups = M.originGroups(idx, bundle.settings);
   const hub = M.servedOnNetwork(bundle) as boolean;
-  const total = catalog.skills.length;
+  const total = M.skillsWithFiles(idx).length;
   const machines = groups.filter((g: Any) => g.kind === "from" && g.machine);
   const doneCount = steps.filter((s: Any) => s.done).length;
   const lead = machines.length === 1

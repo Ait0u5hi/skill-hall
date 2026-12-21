@@ -8,6 +8,7 @@ import { Page, ToolPicker } from "../app/page";
 import { type Any, BackLink, Chip, Finding, Link, LinkSegments, M, Track, Verdict, useApp } from "../app/core";
 import { Action, Strip } from "./skill-parts";
 import { CopiesTab, CopyPicker, EvalsTab, FilesTab, OverviewTab, TextTab } from "./skill-tabs";
+import { AddSkill } from "../app/add-skill";
 
 const chosenCopy = new Map<string, string>();
 
@@ -26,6 +27,7 @@ export function SkillView() {
       </Page>
     );
   }
+  if (skill.machine_only) return <MachineOnlySkill skill={skill} />;
   const tab = M.SKILL_TABS.includes(ctx.route.tab) ? ctx.route.tab : "overview";
   const actions = M.skillActions(ctx.idx, ctx.tool, ctx.bundle.measures, skill.name);
   const shared = M.sharedBy(ctx.idx, skill);
@@ -76,6 +78,28 @@ export function SkillView() {
               : tab === "evals" ? <EvalsTab name={skill.name} />
                 : <OverviewTab skill={skill} insts={insts} reference={reference} more={actions.slice(1)} />}
       </div>
+    </Page>
+  );
+}
+
+// A skill only joined machines have: no copy on this hub, so no text, files or test to show. What the machines said
+// about it, its runs, and the way to keep a copy here.
+function MachineOnlySkill({ skill }: { skill: Any }) {
+  const ctx = useApp();
+  const m = ctx.bundle.measures;
+  const cell = m ? M.own(m.skills, skill.name) || {} : {};
+  const machines = (skill.machines || []) as string[];
+  return (
+    <Page tabTitle={skill.name} crumbs={["skills", skill.name]}
+      title={<span className="flex flex-wrap items-center gap-3 break-all"><span data-name="">{skill.name}</span> <Chip className="bg-info-bg text-info">on machines only</Chip></span>}
+      actions={<AddSkill variant="outline" label="Keep a copy on this hub" />}
+      lede={<span className="line-clamp-3">{skill.description || "No description."}</span>}>
+      <BackLink to={{ view: "skills" }}>All skills</BackLink>
+      <section data-state="machine-only" className="sh-card space-y-3 p-5">
+        <p className="text-sm">{machines.length ? <>On {machines.map((n, i) => <span key={n}>{i ? ", " : ""}<Link to={{ view: "skills", query: { ...M.emptyQuery(), machine: n } }}>{n}</Link></span>)}</> : "On a joined machine"}{skill.agent_tools.length ? `, loaded by ${skill.agent_tools.map((t: string) => M.toolName(ctx.idx, t)).join(", ")}` : ""}.</p>
+        <p className="text-sm">{m ? (cell.runs ? `${M.countOf(cell.runs, "run")} in the last ${m.days} days${cell.last_used ? `, the last ${M.relativeTime(cell.last_used) || cell.last_used}` : ""}.` : `No run in the last ${m.days} days.`) : ""}</p>
+        <p className="text-sm text-muted-foreground">This hub has no copy of it, so its text, files, size and tests are not here, and a test or a proposal cannot run on it. To keep a copy here, add it from its GitHub link or a .zip of its folder (Keep a copy on this hub); the next scan then shows it in full.</p>
+      </section>
     </Page>
   );
 }

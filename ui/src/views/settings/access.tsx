@@ -16,7 +16,7 @@ export function Access({ s }: { s: Any }) {
         ["Public address", ui.public_url ? <code className="sh-code">{String(ui.public_url)}</code> : "not set (passkeys stay off)"],
         ["First account from the network", typeof ui.first_account_minutes === "number" ? (ui.first_account_minutes ? `for ${ui.first_account_minutes} minutes after a start, until one exists` : "off: only the printed setup link") : "-"],
         ["Organization login", ui.org_login === true ? "on (ui.org_login)" : "off"],
-        ["Accounts", <span data-password={pw}>{pw === "on" ? <>on (<a className="text-primary hover:underline" href={hashHref({ view: "settings", section: "accounts" })}>Accounts</a>)</> : pw === "off" ? "none yet" : pw}</span>],
+        ["Accounts", <span data-password={pw}>{pw === "on" ? <>on (<a className="text-primary underline underline-offset-2" href={hashHref({ view: "settings", section: "accounts" })}>Accounts</a>)</> : pw === "off" ? "none yet" : pw}</span>],
       ]} /></div>
       <Block title="In the file" text={M.uiYaml(ui)} />
       <div className="space-y-3 border-t pt-4">
@@ -27,7 +27,7 @@ export function Access({ s }: { s: Any }) {
           [pw === "on" ? "Set an account's password" : "Make the first admin", pw === "on" ? "skill-hall ui password set NAME" : "skill-hall ui password set"]] as Array<[string, string]>)
           .map(([what, cmd]) => <div key={what} className="space-y-1"><p className="text-xs text-muted-foreground">{what}</p><CopyBlock text={cmd} label={what} name="config-command" /></div>)}
       </div>
-      <Note className="text-xs">The machines that send their usage here are under <a className="text-primary hover:underline" href={hashHref({ view: "settings", section: "machines" })}>Machines</a>.</Note>
+      <Note className="text-xs">The machines that send their usage here are under <a className="text-primary underline underline-offset-2" href={hashHref({ view: "settings", section: "machines" })}>Machines</a>.</Note>
     </>
   );
 }

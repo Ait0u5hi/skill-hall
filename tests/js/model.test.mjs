@@ -82,7 +82,10 @@ test("parseRoute names each view and refuses anything else", () => {
 
 test("the skills query is read strictly and written in one order, defaults left out", () => {
   const route = m.parseRoute("#/skills?tier=core&q=Plan+x&finding=FORK&page=3&sort=size&source=2");
-  assert.deepEqual(route.query, { q: "Plan x", source: "2", finding: "FORK", tier: "core", sort: "size", page: 3 });
+  assert.deepEqual(route.query, { q: "Plan x", source: "2", finding: "FORK", tier: "core", machine: "", sort: "size", page: 3 });
+  assert.equal(m.parseRoute("#/skills?machine=build-box").query.machine, "build-box");
+  assert.equal(m.parseRoute("#/skills?machine=Bad%2Fname").query.machine, "", "a name the hub could not have");
+  assert.equal(m.formatRoute({ view: "skills", query: { machine: "desk" } }), "#/skills?machine=desk");
   assert.equal(m.formatRoute(route), "#/skills?q=Plan+x&source=2&finding=FORK&tier=core&sort=size&page=3");
   const odd = m.parseRoute("#/skills?finding=BAD&page=-3&sort=evil&source=abc").query;
   assert.deepEqual(odd, m.emptyQuery());
@@ -634,6 +637,7 @@ test("a config command is offered only for the keys the command line sets", () =
   assert.equal(m.configCommand("ui.host", "0.0.0.0"), "skill-hall config set ui.host 0.0.0.0");
   assert.equal(m.configCommand("ui.port", 8765), "skill-hall config set ui.port 8765");
   assert.equal(m.configCommand("ui.host", null), "skill-hall config unset ui.host");
+  assert.equal(m.configCommand("ui.public_url", "https://skills.example.com"), "skill-hall config set ui.public_url https://skills.example.com");
   assert.equal(m.configCommand("sources", "~/x"), null);
   assert.equal(m.configCommand("ignore", "*.log"), null);
 });

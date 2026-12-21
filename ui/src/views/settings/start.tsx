@@ -14,8 +14,8 @@ export function Start() {
       <Note>What a first run walks through. Each step ticks from what Skill Hall finds, not from what was clicked.</Note>
       {M.startMode(ctx.bundle.settings) && <ChooseMode />}
       <GetStarted place="settings" />
-      {ctx.catalog.skills.length > 0 && <OriginWelcome force />}
-      {welcomed && ctx.catalog.skills.length > 0 && (
+      {M.skillsWithFiles(ctx.idx).length > 0 && <OriginWelcome force />}
+      {welcomed && M.skillsWithFiles(ctx.idx).length > 0 && (
         <button type="button" data-welcome="show" onClick={() => { logAction("welcome.show"); setWelcomed(false); }}
           className="h-8 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted">Show the welcome on the Overview again</button>
       )}

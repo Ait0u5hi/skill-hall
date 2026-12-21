@@ -104,7 +104,7 @@ export function Machines() {
   if (!hub) return <Note><span data-state="not-hub">This page is for this machine only, so no other machine sends to it. To gather usage from several machines, run Skill Hall as a hub (skill-hall ui --host 0.0.0.0) and join each machine from its Get started.</span></Note>;
   return (
     <div className="space-y-3" data-machines={machines === undefined ? "loading" : machines === null ? "unknown" : String(machines.length)}>
-      <Note>Each machine that joined sends its usage and its list of skills every 5 minutes with a key of its own. Rename keeps the key; Revoke stops it. To add a machine, make a join line in <a className="text-primary hover:underline" href={hashHref({ view: "settings", section: "start" })}>Get started</a>.</Note>
+      <Note>Each machine that joined sends its usage and its list of skills every 5 minutes with a key of its own. Rename keeps the key; Revoke stops it. To add a machine, make a join line in <a className="text-primary underline underline-offset-2" href={hashHref({ view: "settings", section: "start" })}>Get started</a>.</Note>
       {machines === undefined ? <Note>Reading the machines...</Note> : machines === null ? <Note>The machines could not be read.</Note>
         : machines.length === 0 ? <Note>No machine has joined yet: make a join line in Get started.</Note> : (
           <ul className="divide-y rounded-xl bg-muted/40">

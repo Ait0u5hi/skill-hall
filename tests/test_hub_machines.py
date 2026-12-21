@@ -175,5 +175,63 @@ class ServedMachines(_Served):
         self.assertIsNotNone(listed[0]["skills_at"])
 
 
+
+class MachineCatalogTest(Temp):
+    def test_machine_skills_join_the_catalog_once_each_with_their_machines(self) -> None:
+        from skill_hall.hub import read_inventories, with_machine_skills
+        keys = Keys(self.root / "k.json")
+        for name in ("desk", "laptop"):
+            keys.add(name)
+        state = self.root / "state"
+        hub = Hub(keys, state)
+        hub.take_skills("desk", [{"name": "alpha"}, {"name": "remote", "agent_tools": ["codex"], "description": "Far"}])
+        hub.take_skills("laptop", [{"name": "remote", "agent_tools": ["claude-code"]}])
+        catalog = {"skills": [{"name": "alpha", "instances": ["i1"], "variants": [{}], "agent_tools": ["claude-code"]}],
+                   "summary": {"skills": 1}}
+        with_machine_skills(catalog, read_inventories(state))
+        by = {s["name"]: s for s in catalog["skills"]}
+        self.assertEqual((by["alpha"]["machines"], by["alpha"]["machine_only"]), (["desk"], False))
+        self.assertEqual(by["remote"], {"name": "remote", "instances": [], "reference_variant": None, "variants": [],
+                                        "agent_tools": ["claude-code", "codex"], "machines": ["desk", "laptop"],
+                                        "machine_only": True, "description": "Far"})
+        self.assertEqual((catalog["summary"]["skills"], catalog["summary"]["machine_only"]), (2, 1))
+        self.assertEqual([r["name"] for r in inventory(catalog)], ["alpha"], "a hub never sends on what others sent")
+
+    def test_a_test_or_proposal_is_offered_only_for_skills_with_a_copy_here(self) -> None:
+        from skill_hall.cli.ui import _with_files
+        self.assertEqual(_with_files({"skills": [{"name": "a"}, {"name": "b", "machine_only": True}]}), {"a"})
+
+    def test_the_written_page_files_carry_the_machine_skills(self) -> None:
+        import os
+        from catalog_fixtures import Home
+        from skill_hall import bundle as bundle_module
+        from skill_hall.catalog import build_catalog
+        from skill_hall.config import load_config
+        from skill_hall.hub import with_machine_skills
+        h = Home(self)
+        alpha = h.root / "srv" / "alpha"
+        alpha.mkdir(parents=True)
+        (alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\n\nBody.\n", encoding="utf-8")
+        (h.root / "elsewhere").mkdir()
+        os.symlink(h.root / "elsewhere", alpha / "out")  # a link out of the folder: the export withholds it
+        h.config({"sources": [str(alpha.parent)]})
+        cfg = load_config(h.home / ".config" / "skill-hall" / "config.yaml", h.home, explicit=True)
+        catalog = build_catalog(cfg, h.home)
+        seen = {"desk": {"skills": [{"name": "alpha"}, {"name": "remote", "description": "Far"}]},
+                "aaa": {"skills": [{"name": "remote", "description": "Spoof"}]},
+                "zed": {"skills": [{"name": "remote", "description": "Far"}]}}
+        with_machine_skills(catalog, seen)
+        with_machine_skills(catalog, seen)  # twice, as a cache or a second build might
+        out = h.root / "out"
+        bundle_module.write_bundle(catalog, cfg, h.home, out, publish=False)
+        written = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
+        by = {s["name"]: s for s in written["skills"]}
+        self.assertEqual((by["alpha"]["machines"], by["alpha"]["machine_only"]), (["desk"], False))
+        self.assertEqual((by["remote"]["machine_only"], by["remote"]["machines"]), (True, ["aaa", "desk", "zed"]))
+        self.assertEqual(by["remote"]["description"], "Far", "the description most machines give")
+        self.assertEqual((written["summary"]["skills"], written["summary"]["machine_only"]), (2, 1))
+        self.assertEqual([r["name"] for r in inventory(catalog)], ["alpha"])
+
+
 if __name__ == "__main__":
     unittest.main()
