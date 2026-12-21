@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-checks.yml@3c88c112bf6e464bed816b1d501e758190994286
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-checks.yml@304195acf7aca3700d03ff8acbd7c5add576191d
     with:
       runs-on: ubuntu-latest   # or self-hosted
       doc-paths: '.github/CONTRIBUTING.md'
