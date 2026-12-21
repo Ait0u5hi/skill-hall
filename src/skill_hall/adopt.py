@@ -158,6 +158,16 @@ class Asks:
                     a["machine"] = to
 
 
+def name_problem(name: object) -> str:
+    """Why a machine's skill cannot be copied under its name: a skill's name is lowercase letters, digits and hyphens
+    (the Agent Skills spec), so a name like swarm_monitor is shown as needing hyphens rather than dropped unsaid."""
+    if not isinstance(name, str) or not name:
+        return "not a skill name"
+    if any(c in "_. " for c in name) and name == name.lower():
+        return "name not allowed: use hyphens"
+    return "name not allowed: use lowercase letters, digits and hyphens"
+
+
 def plan(machine: str, skills: list[str] | None, inventory: dict | None, here: set[str]) -> tuple[list[dict], list[dict]]:
     """Which of the machine's skills to ask for: (skill and version to ask, skill and why not). skills None means all
     the machine listed. A skill is skipped when the machine did not list it, listed no version for it, or the hub has
@@ -167,7 +177,7 @@ def plan(machine: str, skills: list[str] | None, inventory: dict | None, here: s
     ask, skip = [], []
     for name in wanted:
         if not isinstance(name, str) or not _NAME.match(name):
-            skip.append({"skill": str(name)[:80], "reason": "not a skill name"})
+            skip.append({"skill": str(name)[:80], "reason": name_problem(name)})
         elif name in here:
             skip.append({"skill": name, "reason": "this hub has a copy already"})
         elif name not in listed:

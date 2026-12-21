@@ -3,7 +3,8 @@ run on each catalogued skill wherever it lives, with each result kept for the we
 
 A skill is linted in its reference copy (the catalog's reference variant). The result is kept as
 $XDG_STATE_HOME/skill-hall/lint/<skill>.json: the skill, the variant it judged, the validator and its version, and what
-the validator said, with the folder's path replaced by "<skill folder>". A result for a variant the catalog no longer
+the validator said, with the folder's path replaced by "<skill folder>": its problems, which keep a skill from being
+shared, and its warnings (a front-matter field the spec does not name), which do not. A result for a variant the catalog no longer
 has as its reference is shown as out of date, never as the skill's current state.
 """
 
@@ -16,11 +17,14 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .library import reference_problems
+from .library import reference_problems, split_reference
 from .paths import expand_user_path
 
 SCHEMA = "skill-hall/lint@0"
 PROBLEMS_KEPT = 20
+# Which reading of the validator's output a record was made under. 1: an unknown front-matter field is a warning, not a
+# problem (split_reference). A record that failed under an older reading is judged again; one that passed stays.
+RULES = 1
 
 
 def lint_dir(state: Path) -> Path:
@@ -61,12 +65,13 @@ def lint_catalog(catalog: dict, state: Path, home: Path, command: str, version: 
         folder = reference_copy(catalog, skill, home)
         if folder is None:
             continue
-        problems = [p.replace(str(folder), "<skill folder>").replace(str(home), "~")
-                    for p in reference_problems(folder, command)]
-        record = {"schema": SCHEMA, "generated_at": stamp, "skill": skill["name"],
+        problems, warnings = split_reference([p.replace(str(folder), "<skill folder>").replace(str(home), "~")
+                                              for p in reference_problems(folder, command)])
+        record = {"schema": SCHEMA, "rules": RULES, "generated_at": stamp, "skill": skill["name"],
                   "variant": skill.get("reference_variant"),
                   "validator": {"name": "skills-ref", "version": version},
-                  "passed": not problems, "problems": problems[:PROBLEMS_KEPT], "problems_total": len(problems)}
+                  "passed": not problems, "problems": problems[:PROBLEMS_KEPT], "problems_total": len(problems),
+                  "warnings": warnings[:PROBLEMS_KEPT]}
         folder_out.mkdir(parents=True, exist_ok=True)
         path = folder_out / f"{_safe(skill['name'])}.json"
         tmp = path.with_name(f".{path.name}.{os.getpid()}")
@@ -88,11 +93,15 @@ def lint_cells(catalog: dict, state: Path) -> dict[str, dict]:
         if not isinstance(rec, dict) or rec.get("schema") != SCHEMA or rec.get("skill") != skill["name"]:
             continue
         problems = rec.get("problems") if isinstance(rec.get("problems"), list) else []
+        warnings = [w for w in rec.get("warnings") or [] if isinstance(w, str)] \
+            if isinstance(rec.get("warnings"), list) else []
         validator = rec.get("validator") if isinstance(rec.get("validator"), dict) else {}
         cells[skill["name"]] = {
             "passed": rec.get("passed") is True,
             "problems": rec.get("problems_total") if isinstance(rec.get("problems_total"), int) else len(problems),
             "first": problems[0] if problems and isinstance(problems[0], str) else None,
+            "warnings": len(warnings),
+            "first_warning": warnings[0] if warnings else None,
             "generated_at": rec.get("generated_at") if isinstance(rec.get("generated_at"), str) else None,
             "validator": f"{validator.get('name', 'skills-ref')} {validator.get('version', '')}".strip(),
             "current": rec.get("variant") == skill.get("reference_variant"),

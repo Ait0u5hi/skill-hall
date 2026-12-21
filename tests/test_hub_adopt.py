@@ -217,6 +217,16 @@ class HubSide(Base):
                 jobs.act("/api/machines/adopt", given)
             self.assertEqual(caught.exception.status, status)
 
+    def test_a_name_with_an_underscore_is_skipped_saying_to_use_hyphens(self) -> None:
+        inventory = {"skills": [{"name": "swarm_monitor", "variant": "sha256:aa11"},
+                                {"name": "Big", "variant": "sha256:aa11"},
+                                {"name": "pdf", "variant": "sha256:aa11"}]}
+        ask, skip = adopt.plan("desk", None, inventory, set())
+        self.assertEqual(ask, [{"skill": "pdf", "variant": "sha256:aa11"}])
+        self.assertEqual({s["skill"]: s["reason"] for s in skip},
+                         {"swarm_monitor": "name not allowed: use hyphens",
+                          "Big": "name not allowed: use lowercase letters, digits and hyphens"})
+
     def test_an_asked_skill_is_added_with_where_it_came_from_and_a_rescan(self) -> None:
         jobs = self.jobs()
         jobs.act("/api/machines/adopt", {"machine": "desk", "skills": ["pdf"]})

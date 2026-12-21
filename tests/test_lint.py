@@ -13,6 +13,39 @@ from catalog_fixtures import Home
 AGENTSKILLS = Path(sys.executable).parent / "agentskills"
 
 
+class Split(unittest.TestCase):
+    """An unknown front-matter field is a warning; every other finding of the validator stays a problem."""
+
+    HEADER = "Validation failed for <skill folder>:"
+    FIELDS = ("- Unexpected fields in frontmatter: argument-hint. Only ['allowed-tools', 'compatibility', "
+              "'description', 'license', 'metadata', 'name'] are allowed.")
+
+    def test_only_unknown_fields_means_no_problem(self):
+        from skill_hall.library import split_reference
+        self.assertEqual(split_reference([self.HEADER, self.FIELDS]), ([], [self.FIELDS]))
+
+    def test_a_real_problem_is_kept_with_its_header(self):
+        from skill_hall.library import split_reference
+        name = "- Skill name 'x_y' contains invalid characters. Only letters, digits, and hyphens are allowed."
+        self.assertEqual(split_reference([self.HEADER, self.FIELDS, name]), ([self.HEADER, name], [self.FIELDS]))
+        for line in ("- Missing required field in frontmatter: description", "the validator crashed: boom",
+                     "exit 2", "- Directory name 'a' must match skill name 'b'"):
+            with self.subTest(line=line):
+                self.assertEqual(split_reference([self.HEADER, line])[0], [self.HEADER, line])
+
+    def test_a_hooks_field_stays_a_problem(self):
+        from skill_hall.library import split_reference
+        for fields in ("hooks", "author, hooks", "hooks, zeta"):
+            line = f"- Unexpected fields in frontmatter: {fields}. Only ['allowed-tools', 'name'] are allowed."
+            with self.subTest(fields=fields):
+                self.assertEqual(split_reference([self.HEADER, line]), ([self.HEADER, line], []))
+
+    def test_a_field_named_like_the_warning_inside_another_line_is_still_a_problem(self):
+        from skill_hall.library import split_reference
+        line = "- Field 'description' must be a non-empty string; Unexpected fields in frontmatter: x"
+        self.assertEqual(split_reference([line]), ([line], []))
+
+
 @unittest.skipUnless(AGENTSKILLS.is_file() or shutil.which("agentskills"), "the reference validator is not installed")
 class Lint(unittest.TestCase):
     def setUp(self) -> None:
@@ -39,6 +72,19 @@ class Lint(unittest.TestCase):
         self.assertEqual(len(failed), 1)
         self.assertNotIn(str(self.h.home), failed[0].read_text(encoding="utf-8"))
         self.assertNotIn(str(self.h.home), done.stdout)
+
+    def test_a_field_the_spec_does_not_name_warns_and_still_passes(self):
+        self.h.skill(".claude/skills", "gamma", frontmatter="name: gamma\ndescription: x\nargument-hint: '[file]'\n")
+        self.h.skill(".claude/skills", "delta", frontmatter="name: delta\ndescription: ''\nauthor: someone\n")
+        done = self.lint("gamma", "delta")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("PASS  gamma (warning: - Unexpected fields in frontmatter: argument-hint", done.stdout)
+        gamma, delta = self.kept("gamma"), self.kept("delta")
+        self.assertEqual((gamma["passed"], gamma["problems"], gamma["rules"]), (True, [], 1))
+        self.assertEqual(len(gamma["warnings"]), 1)
+        self.assertFalse(delta["passed"], "an empty description still fails")
+        self.assertFalse(any("Unexpected fields" in p for p in delta["problems"]), delta["problems"])
+        self.assertTrue(any("author" in w for w in delta["warnings"]), delta["warnings"])
 
     def test_a_validator_crash_is_kept_as_its_error_without_its_traceback(self):
         folder = self.h.skill(".claude/skills", "gamma")

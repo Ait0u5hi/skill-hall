@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { Page, ToolPicker } from "../app/page";
 import { AddSkill } from "../app/add-skill";
 import { AddSource } from "../app/add-source";
-import { AFTER_ASK, useAdmin, useAdoptAsks } from "../app/adopt";
+import { AFTER_ASK, nameProblem, skippedText, useAdmin, useAdoptAsks } from "../app/adopt";
 import { askAdopt } from "../api";
 import { type Any, Blank, Chip, Finding, Link, M, Segments, Verdict, tokensText, usageWasRead, useApp } from "../app/core";
 
@@ -70,14 +70,14 @@ export function SkillsView() {
   const [said, setSaid] = useState("");
   const from = admin && query.machine && machineNames.includes(query.machine) ? query.machine as string : "";
   const askedFrom = new Set(asks.filter((a) => a.machine === from && a.state === "waiting").map((a) => a.skill));
-  const pickable = (r: Row) => !!from && r.raw.machineOnly && r.raw.machines.includes(from) && !askedFrom.has(r.name);
+  const pickable = (r: Row) => !!from && r.raw.machineOnly && r.raw.machines.includes(from) && !askedFrom.has(r.name) && !nameProblem(r.name);
   const chosen = shown.filter((r) => picked.has(r.name) && pickable(r)).map((r) => r.name);
   const toggle = (name: string) => setPicked((now) => { const next = new Set(now); if (next.has(name)) next.delete(name); else next.add(name); return next; });
   const copyPicked = async () => {
     try {
       const r = await askAdopt(from, chosen);
       logAction("skills.adopt", { asked: r.asked.length });
-      setSaid(`Asked ${from} for ${M.countOf(r.asked.length, "skill")}: ${AFTER_ASK}.` + (r.skipped.length ? ` Not asked: ${r.skipped.map((x) => `${x.skill} (${x.reason})`).join(", ")}.` : ""));
+      setSaid(`Asked ${from} for ${M.countOf(r.asked.length, "skill")}: ${AFTER_ASK}.` + skippedText(r.skipped));
       setPicked(new Set());
       reread();
     } catch (e) {
@@ -101,6 +101,7 @@ export function SkillsView() {
           {r.raw.findings.map((k: string) => <Finding key={k} kind={k} />)}
           {r.raw.tiers.map((t: string) => <Chip key={t}>{t}</Chip>)}
           {r.raw.machineOnly && <span data-machine-only=""><Chip className="bg-info-bg text-info">on machines only</Chip></span>}
+          {r.raw.machineOnly && nameProblem(r.name) && <span data-name-not-allowed={r.name}><Chip className="bg-caution-bg text-caution">{nameProblem(r.name)}</Chip></span>}
         </div>
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{r.description || "No description."}</p>
       </div>

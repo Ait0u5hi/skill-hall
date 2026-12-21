@@ -5,6 +5,16 @@ change commands or file formats.
 
 ## Unreleased
 
+- `skill-hall lint` warns, rather than fails, when a SKILL.md has a front-matter field the Agent Skills spec does not
+  name (`argument-hint`, `disable-slash-command`, `author`, `category`, ...): agent tools read such fields or ignore
+  them. So a hub shares those skills with its machines and `skill-hall serve` serves them. A `hooks` field (Claude
+  Code runs its commands), a bad or missing name or description, a folder not named as the skill, or front matter that does not parse still fails. A result that failed
+  under the old reading is judged again the next time the hub would share the skill. The skill's Lint line shows the
+  first warning, and Add a skill lists it as a warning. `skill-hall check` on a library is unchanged.
+- A machine's skill whose name the hub cannot take (an underscore, a capital letter) is shown in the Skills list as
+  "name not allowed: use hyphens" and is not offered for copying; asking for it says the same instead of "not a skill
+  name".
+
 - Every machine joined to a hub keeps a copy of the hub's skills and links them into its agent tools, with its
   background push: into `~/.local/share/skill-hall/hub-skills/`, fetched only when a skill's hash changed, never over a
   path that is there, with each skill's hub and hash kept in `hub-sync.json`. A copy the machine has already stays

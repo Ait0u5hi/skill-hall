@@ -13879,8 +13879,8 @@ function bm(e, t) {
 function xm(e, t) {
 	let n = `skill-hall lint ${t || "SKILL"}`;
 	if (!e) return `not run yet: ${n}`;
-	let r = e.passed ? `passes ${e.validator}` : `${wf(e.problems, "problem")} (${e.validator})${e.first ? `: ${e.first}` : ""}`;
-	return e.current ? r : `${r}, for an earlier version: ${n} again`;
+	let r = e.warnings ? `, with ${wf(e.warnings, "warning")}${e.first_warning ? `: ${e.first_warning.replace(/^-\s*/, "")}` : ""}` : "", i = e.passed ? `passes ${e.validator}${r}` : `${wf(e.problems, "problem")} (${e.validator})${e.first ? `: ${e.first}` : ""}`;
+	return e.current ? i : `${i}, for an earlier version: ${n} again`;
 }
 function Sm(e, t = (e) => e) {
 	if (!e) return null;
@@ -29137,26 +29137,32 @@ function wW(e) {
 		return () => window.clearInterval(t);
 	}, [e, r]), [t, r];
 }
-var TW = {
+function TW(e) {
+	return /^[a-z0-9][a-z0-9-]{0,63}$/.test(e) ? "" : /[_. ]/.test(e) && e === e.toLowerCase() ? "name not allowed: use hyphens" : "name not allowed: use lowercase letters, digits and hyphens";
+}
+function EW(e) {
+	return e.length ? ` Not asked: ${e.slice(0, 8).map((e) => `${e.skill} (${e.reason})`).join(", ")}${e.length > 8 ? ` and ${e.length - 8} more` : ""}.` : "";
+}
+var eG = {
 	waiting: "waiting for the machine",
 	copied: "copied",
 	refused: "refused",
 	variant: "this hub keeps its own copy"
-}, EW = {
+}, tG = {
 	waiting: "bg-info-bg text-info",
 	copied: "bg-helps-bg text-helps",
 	refused: "bg-hurts-bg text-hurts",
 	variant: "bg-caution-bg text-caution"
 };
-function eG({ ask: e }) {
+function nG({ ask: e }) {
 	return C.jsxs("span", {
 		"data-adopt": e.state,
 		"data-adopt-machine": e.machine,
 		className: "inline-flex flex-wrap items-center gap-2",
 		children: [
 			C.jsx(p1, {
-				className: EW[e.state] || "",
-				children: TW[e.state] || e.state
+				className: tG[e.state] || "",
+				children: eG[e.state] || e.state
 			}),
 			e.reason && e.state !== "copied" && C.jsx("span", {
 				className: "text-xs text-muted-foreground",
@@ -29169,20 +29175,20 @@ function eG({ ask: e }) {
 		]
 	});
 }
-var tG = "it sends the files with its next push, within 5 minutes; this page shows when they arrive", nG = [
+var rG = "it sends the files with its next push, within 5 minutes; this page shows when they arrive", iG = [
 	["all", "All"],
 	["hurts", "Hurts"],
 	["untested", "No test"],
 	["problems", "Problems"],
 	["unused", "Unused"]
-], rG = {
+], aG = {
 	hurts: 0,
 	noverdict: 1,
 	none: 2,
 	helps: 3,
 	untested: 4
 };
-function iG() {
+function oG() {
 	let e = X(), t = e.bundle.measures, n = g1(t), r = {
 		...Y.emptyQuery(),
 		...e.route.query || {}
@@ -29196,7 +29202,7 @@ function iG() {
 			name: n.name,
 			description: n.description || "",
 			verdict: i.word,
-			rank: rG[i.kind] ?? 5,
+			rank: aG[i.kind] ?? 5,
 			runs: r && typeof r.runs == "number" ? r.runs : 0,
 			bodySize: n.bodyTokens,
 			tools: n.tools.map((t) => Y.toolName(e.idx, t)).join(", "),
@@ -29234,13 +29240,13 @@ function iG() {
 			className: G("rounded px-1.5 py-0.5 font-mono text-[10px]", t.raw.tools.includes(e.id) ? "bg-foreground/85 text-background" : "border border-dashed border-border text-muted-foreground"),
 			children: e.name.split(" ")[0]
 		}, e.id))
-	}), p = Y.machinesOf(o), m = p.length > 0, h = CW(m), [g, _] = wW(m && h), [y, b] = v.useState(new Set()), [x, S] = v.useState(""), w = h && r.machine && p.includes(r.machine) ? r.machine : "", T = new Set(g.filter((e) => e.machine === w && e.state === "waiting").map((e) => e.skill)), E = (e) => !!w && e.raw.machineOnly && e.raw.machines.includes(w) && !T.has(e.name), D = u.filter((e) => y.has(e.name) && E(e)).map((e) => e.name), O = (e) => b((t) => {
+	}), p = Y.machinesOf(o), m = p.length > 0, h = CW(m), [g, _] = wW(m && h), [y, b] = v.useState(new Set()), [x, S] = v.useState(""), w = h && r.machine && p.includes(r.machine) ? r.machine : "", T = new Set(g.filter((e) => e.machine === w && e.state === "waiting").map((e) => e.skill)), E = (e) => !!w && e.raw.machineOnly && e.raw.machines.includes(w) && !T.has(e.name) && !TW(e.name), D = u.filter((e) => y.has(e.name) && E(e)).map((e) => e.name), O = (e) => b((t) => {
 		let n = new Set(t);
 		return n.has(e) ? n.delete(e) : n.add(e), n;
 	}), k = async () => {
 		try {
 			let e = await pe(w, D);
-			J("skills.adopt", { asked: e.asked.length }), S(`Asked ${w} for ${Y.countOf(e.asked.length, "skill")}: ${tG}.` + (e.skipped.length ? ` Not asked: ${e.skipped.map((e) => `${e.skill} (${e.reason})`).join(", ")}.` : "")), b(new Set()), _();
+			J("skills.adopt", { asked: e.asked.length }), S(`Asked ${w} for ${Y.countOf(e.asked.length, "skill")}: ${rG}.` + EW(e.skipped)), b(new Set()), _();
 		} catch (e) {
 			S(e.message);
 		}
@@ -29291,6 +29297,13 @@ function iG() {
 							children: C.jsx(p1, {
 								className: "bg-info-bg text-info",
 								children: "on machines only"
+							})
+						}),
+						e.raw.machineOnly && TW(e.name) && C.jsx("span", {
+							"data-name-not-allowed": e.name,
+							children: C.jsx(p1, {
+								className: "bg-caution-bg text-caution",
+								children: TW(e.name)
 							})
 						})
 					]
@@ -29390,7 +29403,7 @@ function iG() {
 					label: "Show",
 					value: i,
 					onChange: a,
-					options: nG.filter(([e]) => e !== "unused" || n).map(([e, t]) => [e, C.jsxs(C.Fragment, { children: [
+					options: iG.filter(([e]) => e !== "unused" || n).map(([e, t]) => [e, C.jsxs(C.Fragment, { children: [
 						t,
 						" ",
 						C.jsx("span", {
@@ -29569,7 +29582,7 @@ function iG() {
 	});
 }
 // src/views/skill-parts.tsx
-function aG({ skill: e, f: t, insts: n }) {
+function sG({ skill: e, f: t, insts: n }) {
 	let r = X(), i = e.name, a;
 	if (t.kind === "HURTS") {
 		let e = Y.latestHelpRecord(r.bundle, i);
@@ -29727,7 +29740,7 @@ function aG({ skill: e, f: t, insts: n }) {
 		}), a]
 	});
 }
-function oG({ name: e, reference: t }) {
+function cG({ name: e, reference: t }) {
 	let n = X(), { tiles: r, measured: i } = Y.skillTiles(n.bundle.measures, e, t);
 	return C.jsxs("div", {
 		className: "space-y-2",
@@ -29770,25 +29783,25 @@ function oG({ name: e, reference: t }) {
 	});
 }
 // src/app/files.ts
-var sG = new Map();
-function cG(e, t) {
+var lG = new Map();
+function uG(e, t) {
 	let n = Y.bundlePath(e);
-	return n ? (sG.has(n) || sG.set(n, fetch(n, {
+	return n ? (lG.has(n) || lG.set(n, fetch(n, {
 		cache: "no-store",
 		credentials: "same-origin",
 		redirect: "error"
 	}).then((e) => {
 		if (!e.ok) throw Error(`${n}: HTTP ${e.status}`);
 		return t(e);
-	})), sG.get(n)) : Promise.reject(Error("not a file of this bundle"));
+	})), lG.get(n)) : Promise.reject(Error("not a file of this bundle"));
 }
-var lG = (e) => cG(e, (e) => e.text()), uG = (e) => cG(e, (e) => e.json());
-function dG(e, t) {
+var dG = (e) => uG(e, (e) => e.text()), fG = (e) => uG(e, (e) => e.json());
+function pG(e, t) {
 	let [n, r] = v.useState(null), [i, a] = v.useState("");
 	return v.useEffect(() => {
 		if (r(null), a(""), !e) return;
 		let n = !0;
-		return (t === "text" ? lG(e) : uG(e)).then((e) => n && r(e), (e) => n && a(e.message)), () => {
+		return (t === "text" ? dG(e) : fG(e)).then((e) => n && r(e), (e) => n && a(e.message)), () => {
 			n = !1;
 		};
 	}, [e, t]), {
@@ -29797,7 +29810,7 @@ function dG(e, t) {
 	};
 }
 // src/app/words.ts
-var fG = {
+var mG = {
 	user: "user skills",
 	synced: "synced from claude.ai",
 	plugin: "plugin",
@@ -29805,12 +29818,12 @@ var fG = {
 	global: "global skills",
 	builtin: "built in"
 };
-function pG(e) {
+function hG(e) {
 	if (!e) return "not evaluated";
 	let t = `${e.verdict}: ${Y.helpNumbers(e)}`;
 	return e.reportable || (t += " (below the minimum)"), e.vs_placebo && (t += `; against the placebo: ${e.vs_placebo}`), t;
 }
-function mG(e) {
+function gG(e) {
 	if (!e) return "none tested";
 	let t = [e.decision];
 	if (e.try && t.push(`try ${e.try}`), e.held_out && t.push(`held-out ${e.held_out.passed ? "passed" : "failed"} (use ${e.held_out.use} of ${e.held_out.budget})`), e.judge_check === !1 && t.push("judge check failed"), typeof e.pass_rate_change == "number") {
@@ -29820,20 +29833,20 @@ function mG(e) {
 	return e.cost_flag && t.push("costs more than double"), t.join("; ");
 }
 // src/views/snags.tsx
-var hG = [
+var _G = [
 	["tried", "Tried"],
 	["expected", "Expected"],
 	["got", "Got"],
 	["fix", "Suggested fix"]
-], gG = new Set([
+], vG = new Set([
 	"tried",
 	"expected",
 	"got"
-]), _G = "skill-hall snag --print-skill";
-function vG(e, t) {
+]), yG = "skill-hall snag --print-skill";
+function bG(e, t) {
 	return t === Y.SNAG_UNKNOWN_AGENT ? "Agent not recorded" : Y.toolName(e, t);
 }
-function yG({ snag: e, showSkill: t = !1 }) {
+function xG({ snag: e, showSkill: t = !1 }) {
 	let n = X();
 	return C.jsxs("li", {
 		"data-snag": e.id,
@@ -29854,16 +29867,16 @@ function yG({ snag: e, showSkill: t = !1 }) {
 						className: "text-muted-foreground",
 						children: C.jsx(m1, { iso: e.ts })
 					}),
-					C.jsx(p1, { children: vG(n.idx, e.tool || Y.SNAG_UNKNOWN_AGENT) }),
+					C.jsx(p1, { children: bG(n.idx, e.tool || Y.SNAG_UNKNOWN_AGENT) }),
 					e.machine && C.jsxs(p1, { children: ["from ", e.machine] }),
 					e.version && C.jsxs(p1, { children: ["SKILL.md ", e.version] })
 				]
 			}),
 			C.jsx("dl", {
 				className: "grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[minmax(7rem,max-content)_1fr]",
-				children: hG.map(([t, n]) => {
+				children: _G.map(([t, n]) => {
 					let r = typeof e[t] == "string" && e[t] ? e[t] : null;
-					return !r && !gG.has(t) ? null : C.jsxs("div", {
+					return !r && !vG.has(t) ? null : C.jsxs("div", {
 						className: "contents",
 						"data-field": t,
 						children: [C.jsx("dt", {
@@ -29893,7 +29906,7 @@ function yG({ snag: e, showSkill: t = !1 }) {
 		]
 	});
 }
-function bG() {
+function SG() {
 	let e = X(), t = e.bundle.measures, n = e.route, r = Y.snagList(t), i = typeof n.skill == "string" ? n.skill : "", a = typeof n.agent == "string" ? n.agent : "", o = Y.filterSnags(r, {
 		skill: i,
 		agent: a
@@ -29916,7 +29929,7 @@ function bG() {
 		description: Y.countOf(r.length, "snag")
 	}, ...c.agents.map(([t, n]) => ({
 		value: t,
-		label: vG(e.idx, t),
+		label: bG(e.idx, t),
 		description: Y.countOf(n, "snag")
 	}))];
 	return C.jsxs(lL, {
@@ -29986,7 +29999,7 @@ function bG() {
 				children: C.jsx("ul", {
 					className: "divide-y",
 					"data-snags": e.skill,
-					children: e.snags.map((e) => C.jsx(yG, { snag: e }, e.id))
+					children: e.snags.map((e) => C.jsx(xG, { snag: e }, e.id))
 				})
 			}, e.skill)),
 			t && r.length < (t.snags_total || 0) && C.jsxs(Q, { children: [
@@ -30004,7 +30017,7 @@ function bG() {
 	});
 }
 // src/views/skill-tabs.tsx
-var xG = [
+var CG = [
 	["Usage", "skill-hall usage: the skill-use events an agent tool's hook writes"],
 	["Files read", "the read hook (Claude Code): each file in the skill's own folder a run read"],
 	["Cost", "skill-hall usage collect: the cost an agent tool reports while the skill is active"],
@@ -30013,7 +30026,7 @@ var xG = [
 	["Lint", "skill-hall lint: the Agent Skills reference validator, on the skill's reference copy"],
 	["Scan", "skill-hall scan: Gitleaks, Bandit and Semgrep over the skill's folder"]
 ];
-function SG(e, t, n, r, i) {
+function wG(e, t, n, r, i) {
 	if (!t) return "not measured yet";
 	switch (e) {
 		case "Usage": return t.runs ? C.jsxs(C.Fragment, { children: [
@@ -30027,14 +30040,14 @@ function SG(e, t, n, r, i) {
 		] }) : `no runs in the last ${Y.countOf(n, "day")}`;
 		case "Cost": return typeof t.cost_usd == "number" ? `${Y.moneyText(t.cost_usd)} over ${Y.countOf(n, "day")}, ${Y.moneyText(t.cost_per_run_usd)} a run` : "not measured";
 		case "Files read": return Y.filesReadText(t.files_read, (e) => Y.toolName(i, e)) || `no run ended in the last ${Y.countOf(n, "day")}`;
-		case "Does it help": return pG(t.with_without);
-		case "Latest new version": return mG(t.new_version);
+		case "Does it help": return hG(t.with_without);
+		case "Latest new version": return gG(t.new_version);
 		case "Lint": return Y.lintText(t.lint, r);
 		case "Scan": return Y.scanText(t.scan, r);
 		default: return "not measured yet";
 	}
 }
-function CG(e, t, n) {
+function TG(e, t, n) {
 	if (e.tool) {
 		let t = Y.toolName(e.idx, e.tool), r = n.filter((t) => Y.loadedBy(t, e.tool));
 		if (r.length === 0) return `${t} does not load this skill.`;
@@ -30043,7 +30056,7 @@ function CG(e, t, n) {
 	}
 	return t.agent_tools.length === 0 ? "No agent tool loads this skill; it is listed because it sits in a source." : `Loaded by ${t.agent_tools.map((t) => Y.toolName(e.idx, t)).join(", ")}.`;
 }
-function wG({ skill: e, insts: t, reference: n, more: r }) {
+function EG({ skill: e, insts: t, reference: n, more: r }) {
 	let i = X(), a = i.bundle.measures, o = a ? Y.own(a.skills, e.name) : null, s = (e) => {
 		let t = o && (e === "Does it help" ? o.with_without : e === "Latest new version" ? o.new_version : null);
 		return t && t.evaluated_at ? t.evaluated_at : "";
@@ -30054,15 +30067,15 @@ function wG({ skill: e, insts: t, reference: n, more: r }) {
 			C.jsx("p", {
 				"data-shown": i.tool || "all",
 				className: "text-sm",
-				children: CG(i, e, t)
+				children: TG(i, e, t)
 			}),
-			C.jsx(eK, { name: e.name }),
+			C.jsx(nK, { name: e.name }),
 			r.length > 0 && C.jsxs("div", {
 				className: "space-y-3",
 				children: [C.jsx("h2", {
 					className: "font-display text-lg font-bold",
 					children: "Also to fix"
-				}), r.map((n, r) => C.jsx(aG, {
+				}), r.map((n, r) => C.jsx(sG, {
 					skill: e,
 					f: n,
 					insts: t
@@ -30078,7 +30091,7 @@ function wG({ skill: e, insts: t, reference: n, more: r }) {
 				}), C.jsx("dl", {
 					className: "divide-y",
 					"data-measures": "",
-					children: xG.map(([t, n]) => C.jsxs("div", {
+					children: CG.map(([t, n]) => C.jsxs("div", {
 						"data-measure": t,
 						className: "grid gap-1 py-3 sm:grid-cols-[11rem_minmax(0,1fr)]",
 						children: [C.jsx("dt", {
@@ -30087,7 +30100,7 @@ function wG({ skill: e, insts: t, reference: n, more: r }) {
 							children: t
 						}), C.jsxs("dd", {
 							className: "min-w-0 text-sm",
-							children: [a ? SG(t, o, a.days, e.name, i.idx) : C.jsx("span", {
+							children: [a ? wG(t, o, a.days, e.name, i.idx) : C.jsx("span", {
 								className: "text-muted-foreground",
 								children: "not measured yet"
 							}), s(t) && C.jsxs("span", {
@@ -30099,8 +30112,8 @@ function wG({ skill: e, insts: t, reference: n, more: r }) {
 				})]
 			}),
 			i.bundle.settings && C.jsx(CB, { skill: e }),
-			C.jsx(TG, { name: e.name }),
-			C.jsx(nK, { name: e.name }),
+			C.jsx(eK, { name: e.name }),
+			C.jsx(iK, { name: e.name }),
 			n && C.jsxs(b1, {
 				title: "Size",
 				id: "size",
@@ -30118,7 +30131,7 @@ function wG({ skill: e, insts: t, reference: n, more: r }) {
 		]
 	});
 }
-function TG({ name: e }) {
+function eK({ name: e }) {
 	let t = X().bundle.measures;
 	if (!t) return null;
 	let n = Y.triggerSplit(Y.own(t.skills, e)), r = [
@@ -30176,7 +30189,7 @@ function TG({ name: e }) {
 					}) : "no with/without test with a load rate yet"]
 				] }),
 				C.jsx(Q, { children: "Real use only sees a miss when someone types the command; a test's prompts ask for the skill's job without naming it, so its load rate counts the misses nobody noticed." }),
-				C.jsx(EG, {
+				C.jsx(tK, {
 					name: e,
 					row: Y.own(t.skills, e)
 				})
@@ -30184,7 +30197,7 @@ function TG({ name: e }) {
 		})
 	});
 }
-function EG({ name: e, row: t }) {
+function tK({ name: e, row: t }) {
 	let n = Y.triggerTest(t), r = Y.pctText, i = (e) => e ? `95% range ${r(e[0])} to ${r(e[1])}` : "";
 	return C.jsxs("section", {
 		"aria-labelledby": "trigger-test",
@@ -30288,7 +30301,7 @@ should_not_trigger:
 		] })]
 	});
 }
-function eK({ name: e }) {
+function nK({ name: e }) {
 	let t = X(), n = Y.listingFor(Y.listingOf(t.bundle.measures), e);
 	return n ? C.jsxs("div", {
 		role: "note",
@@ -30315,8 +30328,8 @@ function eK({ name: e }) {
 		]
 	}) : null;
 }
-var tK = 3;
-function nK({ name: e }) {
+var rK = 3;
+function iK({ name: e }) {
 	let t = X().bundle.measures;
 	if (!t) return null;
 	let n = Y.filterSnags(Y.snagList(t), { skill: e }), r = Y.own(t.skills, e), i = r && typeof r.snags == "number" ? r.snags : 0;
@@ -30324,7 +30337,7 @@ function nK({ name: e }) {
 		title: "Snags",
 		id: "skill-snags",
 		eyebrow: "what agents logged when this skill let them down",
-		actions: n.length > tK ? C.jsxs(Z, {
+		actions: n.length > rK ? C.jsxs(Z, {
 			to: {
 				view: "snags",
 				skill: e
@@ -30344,18 +30357,18 @@ function nK({ name: e }) {
 			]
 		}), n.length > 0 ? C.jsx("ul", {
 			className: "divide-y",
-			children: n.slice(0, tK).map((e) => C.jsx(yG, { snag: e }, e.id))
+			children: n.slice(0, rK).map((e) => C.jsx(xG, { snag: e }, e.id))
 		}) : C.jsxs(Q, { children: [
 			"None logged. Agents log one with the log-snag skill (",
 			C.jsx("code", {
 				className: "sh-code",
-				children: _G
+				children: yG
 			}),
 			" prints it)."
 		] })]
 	});
 }
-function rK({ skill: e, insts: t }) {
+function aK({ skill: e, insts: t }) {
 	let n = X(), r = new Map(e.variants.map((e) => [e.variant, e])), i = new Map(e.variants.flatMap((e) => e.registered_forks.map((e) => [e.instance, e.reason])));
 	return C.jsxs(b1, {
 		title: `Copies (${t.length}) and variants (${e.variants.length})`,
@@ -30446,7 +30459,7 @@ function rK({ skill: e, insts: t }) {
 		})]
 	});
 }
-function iK({ insts: e, value: t, onChange: n }) {
+function oK({ insts: e, value: t, onChange: n }) {
 	return e.length < 2 ? null : C.jsxs("label", {
 		className: "flex flex-wrap items-center gap-2 text-sm",
 		children: [C.jsx("span", {
@@ -30466,8 +30479,8 @@ function iK({ insts: e, value: t, onChange: n }) {
 		})]
 	});
 }
-function aK({ inst: e }) {
-	let t = X(), n = Y.own(t.bundle.texts, e.id), { value: r, error: i } = dG(n ? n.file : null, "text"), a = Object.entries(e.frontmatter || {}), o = r === null ? [] : Y.splitLines(r), s = r === null ? { end: -1 } : Y.splitFrontmatter(o);
+function sK({ inst: e }) {
+	let t = X(), n = Y.own(t.bundle.texts, e.id), { value: r, error: i } = pG(n ? n.file : null, "text"), a = Object.entries(e.frontmatter || {}), o = r === null ? [] : Y.splitLines(r), s = r === null ? { end: -1 } : Y.splitFrontmatter(o);
 	return C.jsxs("div", {
 		className: "space-y-6",
 		children: [C.jsxs(b1, {
@@ -30518,7 +30531,7 @@ function aK({ inst: e }) {
 		})]
 	});
 }
-function oK({ inst: e }) {
+function cK({ inst: e }) {
 	let t = X(), n = Y.own(t.bundle.files, e.id) || {
 		items: [],
 		total: 0,
@@ -30564,7 +30577,7 @@ function oK({ inst: e }) {
 		]
 	});
 }
-function sK({ name: e }) {
+function lK({ name: e }) {
 	let t = X(), n = Y.evalRecords(t.bundle);
 	if (!n) return C.jsx(Q, { children: w1 });
 	let r = n.filter((t) => t.skill === e);
@@ -30624,9 +30637,9 @@ function sK({ name: e }) {
 	});
 }
 // src/views/skill.tsx
-var cK = new Map();
-function lK() {
-	let e = X(), t = e.idx.skills.get(e.route.name), n = t ? t.instances.map((t) => e.idx.instances.get(t)).filter(Boolean) : [], r = t ? n.find((e) => e.variant === t.reference_variant) || n[0] : null, i = t ? n.find((e) => e.id === cK.get(t.name)) || e.tool && n.find((t) => Y.loadedBy(t, e.tool)) || r : null, [a, o] = v.useState(i);
+var uK = new Map();
+function dK() {
+	let e = X(), t = e.idx.skills.get(e.route.name), n = t ? t.instances.map((t) => e.idx.instances.get(t)).filter(Boolean) : [], r = t ? n.find((e) => e.variant === t.reference_variant) || n[0] : null, i = t ? n.find((e) => e.id === uK.get(t.name)) || e.tool && n.find((t) => Y.loadedBy(t, e.tool)) || r : null, [a, o] = v.useState(i);
 	if (v.useEffect(() => o(i), [e.route.name]), !t) return C.jsx(lL, {
 		title: "No skill by that name",
 		crumbs: ["skill-hall", "skills"],
@@ -30643,9 +30656,9 @@ function lK() {
 			})
 		] })
 	});
-	if (t.machine_only) return C.jsx(uK, { skill: t });
+	if (t.machine_only) return C.jsx(fK, { skill: t });
 	let s = Y.SKILL_TABS.includes(e.route.tab) ? e.route.tab : "overview", c = Y.skillActions(e.idx, e.tool, e.bundle.measures, t.name), l = Y.sharedBy(e.idx, t), u = [...new Set(c.map((e) => e.kind))], d = e.bundle.measures, f = d ? (Y.own(d.skills, t.name) || {}).with_without : null, p = Y.helpState(f), m = (e) => {
-		cK.set(t.name, e.id), o(e);
+		uK.set(t.name, e.id), o(e);
 	}, h = r && r.withheld ? `No description shown: ${r.withheld}.` : r && r.description ? r.description : "No description.";
 	return C.jsxs(lL, {
 		tabTitle: s === "overview" ? t.name : `${t.name}: ${Y.SKILL_TAB_LABELS[s]}`,
@@ -30709,12 +30722,12 @@ function lK() {
 					" agent tools"
 				] }) : null]
 			}),
-			c.length > 0 && C.jsx(aG, {
+			c.length > 0 && C.jsx(sG, {
 				skill: t,
 				f: c[0],
 				insts: n
 			}),
-			C.jsx(oG, {
+			C.jsx(cG, {
 				name: t.name,
 				reference: r
 			}),
@@ -30755,24 +30768,24 @@ function lK() {
 			C.jsx("div", {
 				id: "skill-panel",
 				"data-tab": s,
-				children: s === "copies" ? C.jsx(rK, {
+				children: s === "copies" ? C.jsx(aK, {
 					skill: t,
 					insts: n
 				}) : s === "text" ? C.jsxs("div", {
 					className: "space-y-4",
-					children: [C.jsx(iK, {
+					children: [C.jsx(oK, {
 						insts: n,
 						value: a || r,
 						onChange: m
-					}), C.jsx(aK, { inst: a || r })]
+					}), C.jsx(sK, { inst: a || r })]
 				}) : s === "files" ? C.jsxs("div", {
 					className: "space-y-4",
-					children: [C.jsx(iK, {
+					children: [C.jsx(oK, {
 						insts: n,
 						value: a || r,
 						onChange: m
-					}), C.jsx(oK, { inst: a || r })]
-				}) : s === "evals" ? C.jsx(sK, { name: t.name }) : C.jsx(wG, {
+					}), C.jsx(cK, { inst: a || r })]
+				}) : s === "evals" ? C.jsx(lK, { name: t.name }) : C.jsx(EG, {
 					skill: t,
 					insts: n,
 					reference: r,
@@ -30782,11 +30795,11 @@ function lK() {
 		]
 	});
 }
-function uK({ skill: e }) {
+function fK({ skill: e }) {
 	let t = X(), n = t.bundle.measures, r = n && Y.own(n.skills, e.name) || {}, i = e.machines || [], a = CW(i.length > 0), [o, s] = wW(i.length > 0), [c, l] = v.useState(""), u = o.filter((t) => t.skill === e.name), d = async (t) => {
 		try {
 			let n = await pe(t, [e.name]);
-			l(n.asked.length ? `Asked ${t} for ${e.name}: ${tG}.` : `Not asked: ${n.skipped.map((e) => e.reason).join("; ")}.`), s();
+			l(n.asked.length ? `Asked ${t} for ${e.name}: ${rG}.` : `Not asked: ${n.skipped.map((e) => e.reason).join("; ")}.`), s();
 		} catch (e) {
 			l(e.message);
 		}
@@ -30871,7 +30884,7 @@ function uK({ skill: e }) {
 						children: [
 							C.jsx("strong", { children: e.machine }),
 							" ",
-							C.jsx(eG, { ask: e })
+							C.jsx(nG, { ask: e })
 						]
 					}, e.machine))
 				}),
@@ -30886,19 +30899,19 @@ function uK({ skill: e }) {
 	});
 }
 // src/views/diff.tsx
-var dK = {
+var pK = {
 	add: "bg-helps-bg/70",
 	del: "bg-hurts-bg/70",
 	hunk: "bg-info-bg/60 text-info",
 	meta: "text-muted-foreground",
 	ctx: ""
 };
-function fK(e, t, n) {
+function mK(e, t, n) {
 	let r = Y.toolName(e.idx, e.tool);
 	return t.instances.map((t) => e.idx.instances.get(t)).filter((e) => e && e.variant === n.variant).some((t) => Y.loadedBy(t, e.tool)) ? `${r} loads this copy.` : `${r} loads another copy, not this one.`;
 }
-function pK() {
-	let e = X(), t = e.idx.skills.get(e.route.name), n = t && t.variants.find((t) => t.variant === e.route.variant), r = n && Y.own(Y.own(e.bundle.diffs, t.name), n.variant), { value: i, error: a } = dG(r ? r.file : null, "json");
+function hK() {
+	let e = X(), t = e.idx.skills.get(e.route.name), n = t && t.variants.find((t) => t.variant === e.route.variant), r = n && Y.own(Y.own(e.bundle.diffs, t.name), n.variant), { value: i, error: a } = pG(r ? r.file : null, "json");
 	if (!r) return C.jsx(lL, {
 		title: "No differences recorded",
 		crumbs: ["skills", e.route.name || ""],
@@ -30922,7 +30935,7 @@ function pK() {
 			e.tool && C.jsx("p", {
 				"data-shown": e.tool,
 				className: "-mt-2 text-sm text-muted-foreground",
-				children: fK(e, t, n)
+				children: mK(e, t, n)
 			}),
 			C.jsxs(a1, {
 				to: {
@@ -30980,7 +30993,7 @@ function pK() {
 						className: "max-h-[70vh] overflow-auto rounded-xl bg-muted/40 py-2 font-mono text-xs leading-relaxed",
 						children: Y.diffRows(e.lines).map((e, t) => C.jsx("span", {
 							"data-row": e.kind,
-							className: G("block whitespace-pre-wrap break-words px-3", dK[e.kind] || ""),
+							className: G("block whitespace-pre-wrap break-words px-3", pK[e.kind] || ""),
 							children: e.text || " "
 						}, t))
 					}), e.truncated && C.jsx(Q, {
@@ -30996,8 +31009,8 @@ function pK() {
 	});
 }
 // src/views/evals.tsx
-var mK = "This page was made without the local evaluation records (a published site leaves them out). Run skill-hall ui on this machine to see them.";
-function hK({ current: e }) {
+var gK = "This page was made without the local evaluation records (a published site leaves them out). Run skill-hall ui on this machine to see them.";
+function _K({ current: e }) {
 	return C.jsx(E1, {
 		label: "Evals views",
 		value: e,
@@ -31012,7 +31025,7 @@ function hK({ current: e }) {
 		]]
 	});
 }
-function gK({ skill: e, candidate: t }) {
+function vK({ skill: e, candidate: t }) {
 	return C.jsxs(Z, {
 		to: {
 			view: "setup",
@@ -31027,7 +31040,7 @@ function gK({ skill: e, candidate: t }) {
 		}), " New evaluation"]
 	});
 }
-function _K(e) {
+function yK(e) {
 	let t = Y.recordState(e);
 	return {
 		id: `${e.skill}/${e.id}`,
@@ -31066,12 +31079,12 @@ function _K(e) {
 		})
 	};
 }
-function vK() {
+function bK() {
 	let e = X(), t = Y.evalRecords(e.bundle), n = e.route.show || "all";
 	if (!t) return C.jsxs(lL, {
 		title: "Evals",
 		crumbs: ["skill-hall", "evals"],
-		children: [C.jsx(hK, { current: "evals" }), C.jsx(Q, { children: mK })]
+		children: [C.jsx(_K, { current: "evals" }), C.jsx(Q, { children: gK })]
 	});
 	let r = Y.filterRecords(t, n), i = [["hurts", "Hurts"], ...Y.EVAL_FILTERS.filter(([e]) => e !== "hurts")].map(([e, n]) => {
 		let r = Y.filterRecords(t, e).length;
@@ -31094,11 +31107,11 @@ function vK() {
 	return i.sort((e, t) => e[0] === "all" ? -1 : t[0] === "all" ? 1 : e[0] === "hurts" ? -1 : +(t[0] === "hurts")), C.jsxs(lL, {
 		title: "Evals",
 		crumbs: ["skill-hall", "evals"],
-		actions: C.jsx(gK, {}),
+		actions: C.jsx(vK, {}),
 		lede: "Every result the evaluator recorded on this machine, newest first: with/without (does a skill help?) and new-version tests (is a candidate no worse than the version in use?).",
 		children: [C.jsx("div", {
 			className: "flex flex-wrap items-center gap-3",
-			children: C.jsx(hK, { current: "evals" })
+			children: C.jsx(_K, { current: "evals" })
 		}), t.length === 0 ? C.jsx("div", {
 			className: "sh-card",
 			"data-state": "no-evals",
@@ -31138,41 +31151,41 @@ function vK() {
 				className: "sh-card px-5 py-2",
 				"aria-label": "Eval records",
 				children: C.jsx(Td, {
-					rows: r.map((e) => _K(e)),
+					rows: r.map((e) => yK(e)),
 					note: "Each track runs from 0 to 100%: the bar is the 95% interval of the win rate, the dot its value, the dashed line 50%."
 				})
 			})
 		] })]
 	});
 }
-var yK = {
+var xK = {
 	ok: Et,
 	fail: sa,
 	info: pr,
 	unchecked: bn
-}, bK = {
+}, SK = {
 	ok: "bg-helps-bg text-helps",
 	fail: "bg-hurts-bg text-hurts",
 	info: "bg-muted text-muted-foreground",
 	unchecked: "bg-muted text-muted-foreground"
-}, xK = {
+}, CK = {
 	ok: "passed",
 	fail: "failed",
 	info: "for information",
 	unchecked: "unchecked"
 };
-function SK({ checks: e, label: t }) {
+function wK({ checks: e, label: t }) {
 	return C.jsx("ul", {
 		"aria-label": t,
 		className: "divide-y",
 		children: e.map((e, t) => {
-			let n = yK[e.state] || bn;
+			let n = xK[e.state] || bn;
 			return C.jsxs("li", {
 				"data-state": e.state,
 				className: "grid grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-3 py-2.5 sm:grid-cols-[1.75rem_13rem_minmax(0,1fr)]",
 				children: [
 					C.jsx("span", {
-						className: G("grid size-6 place-items-center rounded-full", bK[e.state]),
+						className: G("grid size-6 place-items-center rounded-full", SK[e.state]),
 						"aria-hidden": !0,
 						children: C.jsx(n, { className: "size-3.5" })
 					}),
@@ -31180,7 +31193,7 @@ function SK({ checks: e, label: t }) {
 						className: "text-sm font-medium",
 						children: [C.jsxs("span", {
 							className: "sr-only",
-							children: [xK[e.state], ": "]
+							children: [CK[e.state], ": "]
 						}), e.label]
 					}),
 					C.jsx("span", {
@@ -31192,18 +31205,18 @@ function SK({ checks: e, label: t }) {
 		})
 	});
 }
-var CK = {
+var TK = {
 	hurts: "bg-hurts-bg text-hurts ring-hurts/40",
 	helps: "bg-helps-bg text-helps ring-helps/30",
 	none: "bg-muted text-foreground ring-border",
 	noverdict: "bg-caution-bg text-caution ring-caution/30"
 };
-function wK({ rec: e, sentence: t }) {
+function EK({ rec: e, sentence: t }) {
 	let n = Y.recordState(e);
 	return C.jsxs("section", {
 		"aria-labelledby": "verdict",
 		"data-verdict": n.kind,
-		className: G("wb-enter rounded-2xl p-6 ring-1", CK[n.kind] || CK.none),
+		className: G("wb-enter rounded-2xl p-6 ring-1", TK[n.kind] || TK.none),
 		children: [
 			C.jsx("p", {
 				className: "sh-mono-label !text-current",
@@ -31229,7 +31242,7 @@ function wK({ rec: e, sentence: t }) {
 		]
 	});
 }
-function TK({ rec: e }) {
+function eq({ rec: e }) {
 	let t = [];
 	return (e.runner.model || e.runner.backend) && t.push(["agent", e.runner.model || e.runner.backend]), t.push(["k", String(e.method.k ?? "-")]), t.push(["judge", e.method.judge_model || "Claude Code's default model"]), e.runner.version && t.push(["caliper", e.runner.version]), t.push(["sandbox", e.method.sandbox || "not recorded"]), C.jsxs("div", {
 		className: "flex flex-wrap items-center gap-2 text-xs",
@@ -31259,7 +31272,7 @@ function TK({ rec: e }) {
 		]
 	});
 }
-function EK({ rec: e }) {
+function tq({ rec: e }) {
 	let { rows: t, noise: n } = Y.intervalRows(e);
 	return C.jsxs(b1, {
 		title: "Blind win rate, with its 95% interval over prompts",
@@ -31311,7 +31324,7 @@ function EK({ rec: e }) {
 		})]
 	});
 }
-function eq({ rec: e }) {
+function nq({ rec: e }) {
 	let t = Y.recordState(e);
 	return C.jsxs(b1, {
 		title: "Can this result be trusted?",
@@ -31328,7 +31341,7 @@ function eq({ rec: e }) {
 				className: "mb-2 text-sm text-caution",
 				children: t.why
 			}),
-			C.jsx(SK, {
+			C.jsx(wK, {
 				checks: Y.trustChecks(e),
 				label: "Checks behind this result"
 			}),
@@ -31339,7 +31352,7 @@ function eq({ rec: e }) {
 		]
 	});
 }
-function tq({ rec: e, title: t, order: n }) {
+function rq({ rec: e, title: t, order: n }) {
 	let r = n.filter((t) => Y.own(e.arms, t)).map((t) => ({
 		arm: t,
 		...e.arms[t]
@@ -31381,13 +31394,13 @@ function tq({ rec: e, title: t, order: n }) {
 		})]
 	});
 }
-var nq = {
+var iq = {
 	won: "bg-helps",
 	lost: "bg-hurts",
 	tied: "bg-muted-foreground/50",
 	"-": "bg-muted"
 };
-function rq({ comparison: e, title: t }) {
+function aq({ comparison: e, title: t }) {
 	let { rows: n, byScore: r, tally: i } = Y.promptRows(e);
 	return n.length === 0 ? null : C.jsxs(b1, {
 		title: t,
@@ -31418,7 +31431,7 @@ function rq({ comparison: e, title: t }) {
 				children: r.map((e) => C.jsx("span", {
 					"data-result": e.result,
 					title: `${e.label}: ${Y.pctText(e.score)}, ${e.result === "-" ? "not scored" : e.result}`,
-					className: G("size-4 rounded-sm", nq[e.result])
+					className: G("size-4 rounded-sm", iq[e.result])
 				}, e.label))
 			}),
 			C.jsxs("details", {
@@ -31475,13 +31488,13 @@ function rq({ comparison: e, title: t }) {
 		]
 	});
 }
-function iq() {
+function oq() {
 	let e = X(), t = Y.findRecord(e.bundle, e.route.name, e.route.id);
 	if (!t) return C.jsx(lL, {
 		title: "No such result",
 		crumbs: ["evals"],
 		children: C.jsxs("p", { children: [
-			Y.evalRecords(e.bundle) ? "This machine has no result recorded under that name." : mK,
+			Y.evalRecords(e.bundle) ? "This machine has no result recorded under that name." : gK,
 			" ",
 			C.jsx(Z, {
 				to: { view: "evals" },
@@ -31504,7 +31517,7 @@ function iq() {
 			t.id
 		],
 		title: n ? `${t.skill}: candidate against the version in use` : `Does ${t.skill} help?`,
-		actions: C.jsx(gK, {
+		actions: C.jsx(vK, {
 			skill: t.skill,
 			candidate: i.kind === "hurts" || n
 		}),
@@ -31527,15 +31540,15 @@ function iq() {
 					children: t.skill
 				})]
 			}),
-			C.jsx(TK, { rec: t }),
-			C.jsx(wK, {
+			C.jsx(eq, { rec: t }),
+			C.jsx(EK, {
 				rec: t,
 				sentence: a
 			}),
 			n && C.jsxs(b1, {
 				title: "What the gate checked",
 				id: "gate",
-				children: [C.jsx(SK, {
+				children: [C.jsx(wK, {
 					checks: Y.gateChecks(t),
 					label: "The gate's checks"
 				}), C.jsx(Q, {
@@ -31545,13 +31558,13 @@ function iq() {
 			}),
 			C.jsxs("div", {
 				className: "grid gap-6 xl:grid-cols-2",
-				children: [C.jsx(EK, { rec: t }), C.jsx(rq, {
+				children: [C.jsx(tq, { rec: t }), C.jsx(aq, {
 					comparison: r,
 					title: n ? "Prompts, candidate against the version in use" : "Prompts, against no skill"
 				})]
 			}),
-			C.jsx(eq, { rec: t }),
-			C.jsx(tq, {
+			C.jsx(nq, { rec: t }),
+			C.jsx(rq, {
 				rec: t,
 				title: n ? "Cost per version" : "Cost per arm",
 				order: n ? ["current", "candidate"] : [
@@ -31564,7 +31577,7 @@ function iq() {
 	});
 }
 // src/views/setup.tsx
-function aq({ id: e, label: t, hint: n, children: r }) {
+function sq({ id: e, label: t, hint: n, children: r }) {
 	return C.jsxs("div", {
 		className: "grid gap-1.5",
 		children: [
@@ -31581,8 +31594,8 @@ function aq({ id: e, label: t, hint: n, children: r }) {
 		]
 	});
 }
-var oq = "h-10 rounded-xl bg-background font-mono text-sm";
-function sq(e) {
+var cq = "h-10 rounded-xl bg-background font-mono text-sm";
+function lq(e) {
 	let [t, n] = v.useState(e);
 	return v.useEffect(() => {
 		if (n(e), !e) return;
@@ -31599,7 +31612,7 @@ function sq(e) {
 		};
 	}, [e]), t;
 }
-function cq() {
+function uq() {
 	let e = X(), t = e.route, n = Y.skillsWithFiles(e.idx).map((e) => e.name), [r, i] = v.useState({
 		spec: "",
 		skill: t.skill || "",
@@ -31620,7 +31633,7 @@ function cq() {
 	let a = (e, t) => i((n) => ({
 		...n,
 		[e]: t
-	})), o = v.useMemo(() => Y.evalCommand(r, (e.bundle.commands || {}).evaluate), [r, e.bundle]), s = Y.setupWarnings(r, n), [c, l] = v.useState(null), [u, d] = v.useState(""), f = sq(c), p = e.bundle.signin === !0 && !r.candidate, m = async () => {
+	})), o = v.useMemo(() => Y.evalCommand(r, (e.bundle.commands || {}).evaluate), [r, e.bundle]), s = Y.setupWarnings(r, n), [c, l] = v.useState(null), [u, d] = v.useState(""), f = lq(c), p = e.bundle.signin === !0 && !r.candidate, m = async () => {
 		d("");
 		let e = Number.parseInt(r.k, 10), t = Y.judgeOf(r);
 		J("evaluation.start", {
@@ -31694,26 +31707,26 @@ function cq() {
 								h(!0, "Is the new version no worse?", "A candidate SKILL.md against the version in use.", "s-q-candidate")
 							]
 						}),
-						C.jsx(aq, {
+						C.jsx(sq, {
 							id: "s-spec",
 							label: "Spec",
 							hint: "the caliper spec file (YAML) whose tasks to run",
 							children: C.jsx(E3, {
 								id: "s-spec",
-								className: oq,
+								className: cq,
 								value: r.spec,
 								autoComplete: "off",
 								spellCheck: !1,
 								onChange: (e) => a("spec", e.target.value.trim())
 							})
 						}),
-						C.jsxs(aq, {
+						C.jsxs(sq, {
 							id: "s-skill",
 							label: "Skill",
 							hint: `${Y.countOf(n.length, "skill")} in the catalog; only needed when the spec declares more than one`,
 							children: [C.jsx(E3, {
 								id: "s-skill",
-								className: oq,
+								className: cq,
 								list: "s-skill-names",
 								value: r.skill,
 								autoComplete: "off",
@@ -31727,18 +31740,18 @@ function cq() {
 						}),
 						C.jsxs("div", {
 							className: "grid gap-5 sm:grid-cols-2",
-							children: [C.jsx(aq, {
+							children: [C.jsx(sq, {
 								id: "s-k",
 								label: "Repeats k",
 								hint: "3 or more for a reportable result",
 								children: C.jsx(E3, {
 									id: "s-k",
-									className: oq,
+									className: cq,
 									inputMode: "numeric",
 									value: r.k,
 									onChange: (e) => a("k", e.target.value.trim())
 								})
-							}), C.jsx(aq, {
+							}), C.jsx(sq, {
 								id: "s-judge-pick",
 								label: "Judge model",
 								hint: "best a model other than the agent's; the calibrated one is the evaluator's default",
@@ -31756,12 +31769,12 @@ function cq() {
 								})
 							})]
 						}),
-						r.judgePick === "other" && C.jsx(aq, {
+						r.judgePick === "other" && C.jsx(sq, {
 							id: "s-judge",
 							label: "Judge model id",
 							children: C.jsx(E3, {
 								id: "s-judge",
-								className: oq,
+								className: cq,
 								value: r.judge,
 								placeholder: "passed to claude --model",
 								autoComplete: "off",
@@ -31769,13 +31782,13 @@ function cq() {
 								onChange: (e) => a("judge", e.target.value.trim())
 							})
 						}),
-						C.jsx(aq, {
+						C.jsx(sq, {
 							id: "s-container",
 							label: "Container image",
 							hint: "keeps your home folder out of the agent's reach",
 							children: C.jsx(E3, {
 								id: "s-container",
-								className: oq,
+								className: cq,
 								value: r.container,
 								autoComplete: "off",
 								spellCheck: !1,
@@ -31784,23 +31797,23 @@ function cq() {
 						}),
 						r.candidate ? C.jsxs("div", {
 							className: "grid gap-5 sm:grid-cols-2",
-							children: [C.jsx(aq, {
+							children: [C.jsx(sq, {
 								id: "s-candidate",
 								label: "Candidate SKILL.md",
 								hint: "the new version, beside its own folder",
 								children: C.jsx(E3, {
 									id: "s-candidate",
-									className: oq,
+									className: cq,
 									value: r.candidateMd,
 									onChange: (e) => a("candidateMd", e.target.value.trim())
 								})
-							}), C.jsx(aq, {
+							}), C.jsx(sq, {
 								id: "s-heldout",
 								label: "Held-out spec",
 								hint: "needed after 3 tries on one spec",
 								children: C.jsx(E3, {
 									id: "s-heldout",
-									className: oq,
+									className: cq,
 									value: r.heldOut,
 									onChange: (e) => a("heldOut", e.target.value.trim())
 								})
@@ -31970,7 +31983,7 @@ function cq() {
 	});
 }
 // src/components/workbench/heatmap.tsx
-var lq = [
+var dq = [
 	{
 		from: 0,
 		label: "none"
@@ -31995,14 +32008,14 @@ var lq = [
 		from: 20,
 		label: "20 or more"
 	}
-], uq = (e, t) => {
+], fq = (e, t) => {
 	if (e == null) return -1;
 	let n = 0;
 	return t.forEach((t, r) => {
 		e >= t.from && (n = r);
 	}), n;
-}, dq = (e, t) => e <= 0 ? "var(--muted)" : `color-mix(in oklab, var(--chart-1) ${Math.round(25 + 75 * (e - 1) / Math.max(1, t - 2))}%, var(--card))`;
-function fq({ rows: e, columns: t, value: n, bins: r = lq, unit: i = "", title: a, summary: o, className: s, loading: c, error: l, onRetry: u, empty: d }) {
+}, pq = (e, t) => e <= 0 ? "var(--muted)" : `color-mix(in oklab, var(--chart-1) ${Math.round(25 + 75 * (e - 1) / Math.max(1, t - 2))}%, var(--card))`;
+function mq({ rows: e, columns: t, value: n, bins: r = dq, unit: i = "", title: a, summary: o, className: s, loading: c, error: l, onRetry: u, empty: d }) {
 	let [f, p] = v.useState(!1), m = typeof a == "string" ? a : "Heatmap", h = l ? C.jsx(vd, {
 		name: "heatmap",
 		title: "This heatmap didn’t load",
@@ -32040,10 +32053,10 @@ function fq({ rows: e, columns: t, value: n, bins: r = lq, unit: i = "", title: 
 					className: "truncate pr-2 text-left font-normal",
 					children: e.label
 				}), t.map((t) => {
-					let a = n(e.id, t.id), o = uq(a, r), s = o >= Math.ceil(r.length * .6);
+					let a = n(e.id, t.id), o = fq(a, r), s = o >= Math.ceil(r.length * .6);
 					return C.jsx("td", {
 						className: G("h-6 rounded text-center font-mono tabular-nums", o < 0 && "border border-dashed"),
-						style: o < 0 ? void 0 : { background: dq(o, r.length) },
+						style: o < 0 ? void 0 : { background: pq(o, r.length) },
 						children: f ? C.jsx("span", {
 							className: G("wb-num", s ? "font-semibold text-primary-foreground" : "text-foreground"),
 							children: a ?? "–"
@@ -32061,7 +32074,7 @@ function fq({ rows: e, columns: t, value: n, bins: r = lq, unit: i = "", title: 
 				className: "flex items-center gap-1.5",
 				children: [C.jsx("span", {
 					className: "size-3 rounded-sm border border-foreground/10",
-					style: { background: dq(t, r.length) },
+					style: { background: pq(t, r.length) },
 					"aria-hidden": !0
 				}), e.label]
 			}, e.label))
@@ -32098,7 +32111,7 @@ function fq({ rows: e, columns: t, value: n, bins: r = lq, unit: i = "", title: 
 	});
 }
 // src/components/workbench/range.tsx
-var pq = [
+var hq = [
 	{
 		id: "7d",
 		label: "7 days",
@@ -32115,7 +32128,7 @@ var pq = [
 		short: "90d"
 	}
 ];
-function mq({ value: e, onChange: t, options: n = pq, label: r = "Period", name: i = "range", className: a }) {
+function gq({ value: e, onChange: t, options: n = hq, label: r = "Period", name: i = "range", className: a }) {
 	return C.jsx("div", {
 		role: "group",
 		"aria-label": r,
@@ -32145,27 +32158,27 @@ function mq({ value: e, onChange: t, options: n = pq, label: r = "Period", name:
 	});
 }
 // src/components/workbench/tracker.tsx
-var hq = {
+var _q = {
 	ok: "up",
 	degraded: "degraded",
 	down: "down",
 	none: "no data"
-}, gq = {
+}, vq = {
 	ok: "var(--chart-1)",
 	degraded: "repeating-linear-gradient(135deg, var(--destructive) 0 2px, color-mix(in oklab, var(--destructive) 35%, var(--card)) 2px 4px)",
 	down: "var(--destructive)",
 	none: "var(--muted)"
-}, _q = [
+}, yq = [
 	"ok",
 	"degraded",
 	"down",
 	"none"
 ];
-function vq({ beats: e, title: t, span: n, words: r = hq, className: i, loading: a, error: o, onRetry: s, empty: c }) {
-	let l = typeof t == "string" ? t : "Status", u = Object.fromEntries(_q.map((t) => [t, e.filter((e) => e.state === t).length])), d = function(e) {
+function bq({ beats: e, title: t, span: n, words: r = _q, className: i, loading: a, error: o, onRetry: s, empty: c }) {
+	let l = typeof t == "string" ? t : "Status", u = Object.fromEntries(yq.map((t) => [t, e.filter((e) => e.state === t).length])), d = function(e) {
 		let t = e.filter((e) => e.state !== "none");
 		return t.length ? t.filter((e) => e.state === "ok").length / t.length : null;
-	}(e), f = _q.filter((e) => u[e]).map((e) => `${u[e]} ${r[e]}`).join(", "), p = d == null ? null : `${(Math.floor(d * 1e3) / 10).toFixed(d === 1 ? 0 : 1)}%`, m = o ? C.jsx(vd, {
+	}(e), f = yq.filter((e) => u[e]).map((e) => `${u[e]} ${r[e]}`).join(", "), p = d == null ? null : `${(Math.floor(d * 1e3) / 10).toFixed(d === 1 ? 0 : 1)}%`, m = o ? C.jsx(vd, {
 		name: "tracker",
 		title: "This history didn’t load",
 		body: o,
@@ -32182,17 +32195,17 @@ function vq({ beats: e, title: t, span: n, words: r = hq, className: i, loading:
 			children: e.map((e) => C.jsx("span", {
 				title: e.label ? `${e.label}: ${r[e.state]}` : r[e.state],
 				className: G("min-w-0 flex-1 rounded-[2px] ring-1 ring-inset ring-foreground/10", e.state === "down" && "-my-0.5"),
-				style: { background: gq[e.state] }
+				style: { background: vq[e.state] }
 			}, e.id))
 		}), C.jsx("ul", {
 			"aria-hidden": !0,
 			className: "flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground",
-			children: _q.filter((e) => u[e] || e !== "none").map((e) => C.jsxs("li", {
+			children: yq.filter((e) => u[e] || e !== "none").map((e) => C.jsxs("li", {
 				className: "inline-flex items-center gap-1.5",
 				children: [
 					C.jsx("span", {
 						className: "size-2.5 shrink-0 rounded-[2px] ring-1 ring-inset ring-foreground/10",
-						style: { background: gq[e] }
+						style: { background: vq[e] }
 					}),
 					C.jsx("span", {
 						className: "wb-num",
@@ -32231,7 +32244,7 @@ function vq({ beats: e, title: t, span: n, words: r = hq, className: i, loading:
 	});
 }
 // src/views/trends.tsx
-function yq({ current: e }) {
+function xq({ current: e }) {
 	return C.jsx(E1, {
 		label: "Scorecard views",
 		value: e,
@@ -32246,12 +32259,12 @@ function yq({ current: e }) {
 		]]
 	});
 }
-function bq() {
+function Sq() {
 	let e = X(), t = e.bundle.measures, [n, r] = v.useState("all");
 	if (!t) return C.jsxs(lL, {
 		title: "Scorecard",
 		crumbs: ["skill-hall", "scorecard"],
-		children: [C.jsx(yq, { current: "scorecard" }), C.jsx(Q, { children: w1 })]
+		children: [C.jsx(xq, { current: "scorecard" }), C.jsx(Q, { children: w1 })]
 	});
 	let i = [...e.idx.skills.values()].map((e) => ({
 		...Y.own(t.skills, e.name) || {},
@@ -32262,7 +32275,7 @@ function bq() {
 		rank: t,
 		runs: e.runs || 0,
 		cost: typeof e.cost_usd == "number" ? e.cost_usd : -1,
-		version: mG(e.new_version),
+		version: gG(e.new_version),
 		r: e
 	}));
 	return C.jsxs(lL, {
@@ -32279,7 +32292,7 @@ function bq() {
 			"."
 		] }),
 		children: [
-			C.jsx(yq, { current: "scorecard" }),
+			C.jsx(xq, { current: "scorecard" }),
 			C.jsx(T1, {
 				name: "scorecard.filter",
 				label: "Show",
@@ -32379,18 +32392,18 @@ function bq() {
 		]
 	});
 }
-var xq = {
+var Cq = {
 	hurts: "danger",
 	untested: "muted"
-}, Sq = () => Y.TREND_KINDS.map(([e, t]) => ({
+}, wq = () => Y.TREND_KINDS.map(([e, t]) => ({
 	key: e,
 	label: t,
-	tone: xq[e]
-})), Cq = Y.HEAT_STEPS.map(([e, t]) => ({
+	tone: Cq[e]
+})), Tq = Y.HEAT_STEPS.map(([e, t]) => ({
 	from: e,
 	label: t
 }));
-function wq({ head: e, rows: t }) {
+function Eq({ head: e, rows: t }) {
 	return C.jsxs("details", {
 		className: "mt-3",
 		children: [C.jsx("summary", {
@@ -32419,7 +32432,7 @@ function wq({ head: e, rows: t }) {
 		})]
 	});
 }
-function Tq({ t: e, names: t, n }) {
+function eJ({ t: e, names: t, n }) {
 	let r = X(), { rows: i, totals: a } = Y.runsByVerdict(e, r.bundle.measures, t, n), o = Y.runsBefore(e, t, n), s = a.helps + a.none + a.hurts + a.noverdict, c = a.total ? a.untested / a.total : 0, l = a.hurts ? `${Y.countOf(a.hurts, "run")} in ${Y.countOf(n, "week")} ${a.hurts === 1 ? "was" : "were"} of a skill that makes answers worse` : a.untested === 0 ? `Every skill run in ${Y.countOf(n, "week")} was of a tested skill` : `${Math.round(c * 10)} in 10 skill runs are of skills nobody has tested`, u = o ? Math.round((a.total - o) / o * 100) : null;
 	return C.jsxs("section", {
 		className: "space-y-4",
@@ -32452,7 +32465,7 @@ function Tq({ t: e, names: t, n }) {
 				kind: "stacked",
 				x: "week",
 				xLabel: "Week",
-				series: Sq(),
+				series: wq(),
 				title: l,
 				summary: `Runs per week, by what we know about the skill: ${a.helps} help, ${a.none} no detectable effect, ${a.hurts} hurt, ${a.noverdict} no verdict, ${a.untested} not tested.`,
 				className: G(a.hurts && "ring-1 ring-hurts/40"),
@@ -32471,7 +32484,7 @@ function Tq({ t: e, names: t, n }) {
 		})]
 	});
 }
-function Eq({ names: e }) {
+function tJ({ names: e }) {
 	let t = X().bundle.measures, n = [...e].map((e) => ({
 		name: e,
 		ww: (Y.own(t.skills, e) || {}).with_without
@@ -32520,17 +32533,17 @@ function Eq({ names: e }) {
 		})
 	});
 }
-function eJ({ t: e, rows: t, n }) {
+function nJ({ t: e, rows: t, n }) {
 	let r = t.filter((e) => e.total > 0).slice(0, 12), i = e.weeks.slice(-n), a = new Map(r.map((e) => [e.name, e.runs]));
 	return C.jsx("div", {
 		id: "t-heat",
 		"data-chart": "heat",
 		className: "min-w-0",
-		children: C.jsx(fq, {
+		children: C.jsx(mq, {
 			title: "Who keeps coming back",
 			summary: `Runs per week for the ${Y.countOf(r.length, "skill")} used most.`,
 			unit: "runs",
-			bins: Cq,
+			bins: Tq,
 			rows: r.map((e) => ({
 				id: e.name,
 				label: e.name
@@ -32548,7 +32561,7 @@ function eJ({ t: e, rows: t, n }) {
 		})
 	});
 }
-function tJ({ rows: e }) {
+function rJ({ rows: e }) {
 	let t = X(), { rising: n, fading: r } = Y.risingFading(e), i = (e) => e.before === 0 ? `new: ${Y.countOf(e.recent, "run")}` : e.recent === 0 ? `stopped: ${e.before} → 0` : `${Y.changePct(e) > 0 ? "+" : ""}${Y.changePct(e)}% (${e.before} → ${e.recent})`, a = (e, n) => C.jsx("ul", {
 		className: "divide-y",
 		children: e.map((e) => {
@@ -32597,13 +32610,13 @@ function tJ({ rows: e }) {
 		})
 	});
 }
-var nJ = {
+var iJ = {
 	ok: "no failed tool call",
 	degraded: "some runs failed a tool call",
 	down: "half or more failed a tool call",
 	none: "no run ended"
 };
-function rJ({ t: e, names: t, n, picked: r }) {
+function aJ({ t: e, names: t, n, picked: r }) {
 	let i = e.ends, a = i.ended.slice(-n).reduce((e, t) => e + t, 0);
 	if (!a) return C.jsxs(b1, {
 		eyebrow: "How runs ended",
@@ -32679,10 +32692,10 @@ function rJ({ t: e, names: t, n, picked: r }) {
 					children: [C.jsx("h3", {
 						className: "sh-mono-label mb-2",
 						children: "Each week: did a run hit a failed tool call?"
-					}), C.jsx(vq, {
+					}), C.jsx(bq, {
 						title: "Weeks without a failed tool call",
 						span: Y.countOf(n, "week"),
-						words: nJ,
+						words: iJ,
 						className: "!shadow-none bg-transparent p-0",
 						beats: o.map((e) => ({
 							id: e.week,
@@ -32728,7 +32741,7 @@ function rJ({ t: e, names: t, n, picked: r }) {
 				className: "mt-3",
 				children: "Wall time counts people's waits too. A failed tool call is counted by tool name only; never its arguments or error text."
 			}),
-			C.jsx(wq, {
+			C.jsx(Eq, {
 				head: [
 					"Week",
 					"Ended",
@@ -32749,12 +32762,12 @@ function rJ({ t: e, names: t, n, picked: r }) {
 		]
 	});
 }
-function iJ() {
+function oJ() {
 	let e = X(), t = e.bundle.measures;
 	if (!t || !t.trends) return C.jsxs(lL, {
 		title: "Trends",
 		crumbs: ["skill-hall", "trends"],
-		children: [C.jsx(yq, { current: "trends" }), C.jsx(Q, { children: w1 })]
+		children: [C.jsx(xq, { current: "trends" }), C.jsx(Q, { children: w1 })]
 	});
 	let n = t.trends, r = Math.min(e.route.weeks || Y.TREND_DEFAULT, n.weeks.length), i = e.route.model && Y.trendsForModel(n, e.route.model) ? e.route.model : null, a = i ? Y.trendsForModel(n, i) : n, o = Y.trendNames(e.idx, e.tool), s = Y.skillTrendRows(a, o, r), c = (n.models || {}).by_model || {}, l = Y.modelGaps(n), u = Object.values(a.runs || {}).some((e) => e.some((e) => e > 0)), d = l.known === 0 ? "No run has a model yet: only Claude Code reports the model, in the cost events skill-hall usage collect receives." : l.unknown > 0 ? `${Y.countOf(l.unknown, "run")} of ${l.known + l.unknown} have no model and count only under All models: ${l.tools.map(([t, n]) => `${t === "claude-code" ? "Claude Code without skill-hall usage collect" : Y.toolName(e.idx, t)} ${n}`).join(", ")}. Only Claude Code reports the model, in the cost events skill-hall usage collect receives.` : "Every run has a model, taken from the API request in its session nearest its start.";
 	return C.jsxs(lL, {
@@ -32769,7 +32782,7 @@ function iJ() {
 		children: [
 			C.jsxs("div", {
 				className: "flex flex-wrap items-center gap-3",
-				children: [C.jsx(yq, { current: "trends" }), C.jsx(mq, {
+				children: [C.jsx(xq, { current: "trends" }), C.jsx(gq, {
 					label: "Time range",
 					name: "trends.weeks",
 					value: String(r),
@@ -32830,19 +32843,19 @@ function iJ() {
 				]
 			}),
 			u ? C.jsxs(C.Fragment, { children: [
-				C.jsx(Tq, {
+				C.jsx(eJ, {
 					t: a,
 					names: o,
 					n: r
 				}),
-				C.jsx(Eq, { names: o }),
-				C.jsx(tJ, { rows: s }),
-				C.jsx(eJ, {
+				C.jsx(tJ, { names: o }),
+				C.jsx(rJ, { rows: s }),
+				C.jsx(nJ, {
 					t: a,
 					rows: s,
 					n: r
 				}),
-				C.jsx(rJ, {
+				C.jsx(aJ, {
 					t: n,
 					names: o,
 					n: r,
@@ -32868,12 +32881,12 @@ function iJ() {
 						})
 					]
 				})
-			}), C.jsx(Eq, { names: o })] })
+			}), C.jsx(tJ, { names: o })] })
 		]
 	});
 }
 // src/views/improve.tsx
-var aJ = {
+var sJ = {
 	accepted: [
 		"accepted",
 		"helps",
@@ -32890,10 +32903,10 @@ var aJ = {
 		"No evaluation has judged this candidate yet."
 	]
 };
-function oJ(e) {
+function cJ(e) {
 	return e.startsWith("~/") ? `~/${Y.shellWord(e.slice(2))}` : Y.shellWord(e);
 }
-function sJ(e) {
+function lJ(e) {
 	let t = [
 		"skill-hall",
 		"improve",
@@ -32904,8 +32917,8 @@ function sJ(e) {
 	];
 	return e.name === "file" && t.push("--candidate", "PATH"), e.name === "command" && t.push("--command", "'PROGRAM ARGS'"), t.map((e, t) => t < 3 || e.startsWith("'") || e === e.toUpperCase() ? e : Y.shellWord(e)).join(" ");
 }
-function cJ({ imp: e, p: t }) {
-	let n = X(), [r, i, a] = aJ[t.status] || aJ["not-evaluated"], o = `${e.state || "~/.local/state/skill-hall"}/improve/${t.id}/candidate/${t.skill}/SKILL.md`, s = oJ(o.replace(/\/SKILL\.md$/, "")), c = t.targets || [], [l, u] = SL(), [d, f] = v.useState(""), [p, m] = v.useState(!1), h = Array.isArray((n.bundle.commands || {}).evaluate) && n.bundle.commands.evaluate.length ? n.bundle.commands.evaluate : ["skill-hall", "COMMAND"], g = async () => {
+function uJ({ imp: e, p: t }) {
+	let n = X(), [r, i, a] = sJ[t.status] || sJ["not-evaluated"], o = `${e.state || "~/.local/state/skill-hall"}/improve/${t.id}/candidate/${t.skill}/SKILL.md`, s = cJ(o.replace(/\/SKILL\.md$/, "")), c = t.targets || [], [l, u] = SL(), [d, f] = v.useState(""), [p, m] = v.useState(!1), h = Array.isArray((n.bundle.commands || {}).evaluate) && n.bundle.commands.evaluate.length ? n.bundle.commands.evaluate : ["skill-hall", "COMMAND"], g = async () => {
 		if (await u({
 			name: "improve.apply",
 			title: `Apply this candidate to ${t.skill}?`,
@@ -32977,7 +32990,7 @@ function cJ({ imp: e, p: t }) {
 					"--skill",
 					Y.shellWord(t.skill),
 					"--candidate",
-					oJ(o)
+					cJ(o)
 				].join(" ")
 			}),
 			t.status === "accepted" && c.length === 0 && C.jsx(Q, { children: C.jsx("span", {
@@ -33007,19 +33020,19 @@ function cJ({ imp: e, p: t }) {
 				}), c.map((e) => C.jsx(y1, {
 					name: "apply",
 					label: `Apply ${t.skill}`,
-					text: `skill-hall improve apply ${s} ${oJ(e)}`
+					text: `skill-hall improve apply ${s} ${cJ(e)}`
 				}, e))]
 			}),
 			l
 		]
 	});
 }
-function lJ() {
+function dJ() {
 	let e = X(), t = e.bundle.improve;
 	if (!t) return C.jsxs(lL, {
 		title: "Improve",
 		crumbs: ["skill-hall", "improve"],
-		children: [C.jsx(hK, { current: "improve" }), C.jsx(Q, { children: "This page was made without the proposals (a published site leaves them out). Run skill-hall ui on this machine to see it." })]
+		children: [C.jsx(_K, { current: "improve" }), C.jsx(Q, { children: "This page was made without the proposals (a published site leaves them out). Run skill-hall ui on this machine to see it." })]
 	});
 	let n = t.proposals.filter((t) => {
 		let n = e.idx.skills.get(t.skill);
@@ -33028,7 +33041,7 @@ function lJ() {
 	return C.jsxs(lL, {
 		title: "Improve",
 		crumbs: ["skill-hall", "improve"],
-		actions: C.jsx(gK, { candidate: !0 }),
+		actions: C.jsx(vK, { candidate: !0 }),
 		lede: C.jsxs(C.Fragment, { children: [
 			"Tools propose new versions of skills; only an evaluation accepts one. ",
 			Y.countOf(t.proposals_total, "proposal"),
@@ -33036,14 +33049,14 @@ function lJ() {
 			r,
 			" accepted."
 		] }),
-		children: [C.jsx(hK, { current: "improve" }), C.jsxs("div", {
+		children: [C.jsx(_K, { current: "improve" }), C.jsxs("div", {
 			className: "grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]",
 			children: [C.jsxs(b1, {
 				title: "Proposals",
 				id: "i-proposals",
 				children: [n.length ? C.jsx("ul", {
 					className: "divide-y",
-					children: n.map((e) => C.jsx(cJ, {
+					children: n.map((e) => C.jsx(uJ, {
 						imp: t,
 						p: e
 					}, e.id))
@@ -33092,7 +33105,7 @@ function lJ() {
 								C.jsx(y1, {
 									name: "propose",
 									label: `Propose with ${e.name}`,
-									text: sJ(e)
+									text: lJ(e)
 								})
 							]
 						}, e.name))
@@ -33107,7 +33120,7 @@ function lJ() {
 	});
 }
 // src/views/settings/shared.tsx
-var uJ = {
+var fJ = {
 	"claude-code": "Claude Code",
 	codex: "Codex",
 	pi: "Pi",
@@ -33115,11 +33128,11 @@ var uJ = {
 	opencode: "OpenCode",
 	antigravity: "Antigravity",
 	copilot: "GitHub Copilot"
-}, dJ = {
+}, pJ = {
 	flat: "flat: <name>/SKILL.md",
 	tiers: "tiers: <tier>/<name>/SKILL.md"
 };
-function fJ({ summary: e, text: t }) {
+function mJ({ summary: e, text: t }) {
 	return C.jsxs("details", {
 		className: "mt-2",
 		children: [C.jsx("summary", {
@@ -33136,7 +33149,7 @@ function fJ({ summary: e, text: t }) {
 		})]
 	});
 }
-function pJ({ title: e, text: t, help: n }) {
+function hJ({ title: e, text: t, help: n }) {
 	return C.jsxs("div", {
 		className: "space-y-2 border-t pt-4",
 		children: [
@@ -33156,20 +33169,20 @@ function pJ({ title: e, text: t, help: n }) {
 		]
 	});
 }
-function mJ({ children: e, data: t }) {
+function gJ({ children: e, data: t }) {
 	return C.jsx("li", {
 		className: "rounded-xl bg-muted/40 p-4",
 		...Object.fromEntries(Object.entries(t || {}).map(([e, t]) => [`data-${e}`, t])),
 		children: e
 	});
 }
-function hJ(e) {
+function _J(e) {
 	if (!e) return "not in a git repository";
 	let t = e.dirty === !0 ? "uncommitted changes" : e.dirty === !1 ? "no uncommitted changes" : "status unknown";
 	return e.head ? `commit ${e.head.slice(0, 12)}, ${t}` : `no commits, ${t}`;
 }
 // src/views/settings/access.tsx
-function gJ({ s: e }) {
+function vJ({ s: e }) {
 	let t = e.ui || {}, n = t.password_set === !0 ? "on" : t.password_set === !1 ? "off" : "-";
 	return C.jsxs(C.Fragment, { children: [
 		C.jsx(Q, { children: "Where skill-hall ui listens. On any address but 127.0.0.1, everyone but this machine's own browser signs in with an account." }),
@@ -33208,7 +33221,7 @@ function gJ({ s: e }) {
 				})]
 			] })
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "In the file",
 			text: Y.uiYaml(t)
 		}),
@@ -33253,19 +33266,19 @@ function gJ({ s: e }) {
 	] });
 }
 // src/views/settings/agents.tsx
-function _J({ s: e }) {
+function yJ({ s: e }) {
 	let t = X();
 	return C.jsxs(C.Fragment, { children: [C.jsx(Q, { children: "Each agent tool is read at its documented folders unless the file turns it off or replaces its folders." }), C.jsx("ul", {
 		"aria-label": "Agent tools",
 		className: "space-y-2",
 		children: Object.keys(e.agents).map((n) => {
 			let r = e.agents[n], i = t.idx.tools.get(n);
-			return C.jsxs(mJ, {
+			return C.jsxs(gJ, {
 				data: { agent: n },
 				children: [
 					C.jsxs("div", {
 						className: "flex items-center gap-2",
-						children: [C.jsx("strong", { children: i ? i.name : uJ[n] || Y.toolName(t.idx, n) }), C.jsx(p1, {
+						children: [C.jsx("strong", { children: i ? i.name : fJ[n] || Y.toolName(t.idx, n) }), C.jsx(p1, {
 							className: r.enabled ? "bg-helps-bg text-helps" : "",
 							children: r.enabled ? "on" : "off"
 						})]
@@ -33280,7 +33293,7 @@ function _J({ s: e }) {
 						"aria-label": `${n} in the file`,
 						children: Y.agentYaml(n, r)
 					}),
-					C.jsx(fJ, {
+					C.jsx(mJ, {
 						summary: `${r.enabled ? "Turn it off" : "Turn it on"}: copy the change`,
 						text: Y.agentYaml(n, {
 							...r,
@@ -33293,7 +33306,7 @@ function _J({ s: e }) {
 	})] });
 }
 // src/views/settings/forks.tsx
-function vJ({ s: e }) {
+function bJ({ s: e }) {
 	return C.jsxs(C.Fragment, { children: [
 		C.jsx(Q, { children: "Copies meant to differ from the reference, registered by location with the reason." }),
 		e.known_forks.length === 0 ? C.jsx(Q, { children: C.jsx("span", {
@@ -33302,7 +33315,7 @@ function vJ({ s: e }) {
 		}) }) : C.jsx("ul", {
 			"aria-label": "Known forks",
 			className: "space-y-2",
-			children: e.known_forks.map((t, n) => C.jsxs(mJ, { children: [
+			children: e.known_forks.map((t, n) => C.jsxs(gJ, { children: [
 				C.jsx("code", {
 					className: "sh-code",
 					children: t.path
@@ -33311,17 +33324,17 @@ function vJ({ s: e }) {
 					className: "mt-1 text-sm",
 					children: t.reason
 				}),
-				C.jsx(fJ, {
+				C.jsx(mJ, {
 					summary: "Remove this fork: copy the change",
 					text: Y.forksYaml(e.known_forks, n)
 				})
 			] }, t.path))
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "In the file",
 			text: Y.forksYaml(e.known_forks)
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "Register a fork",
 			text: Y.forksYaml([...e.known_forks, {
 				path: "~/path/to/the/copy",
@@ -33332,7 +33345,7 @@ function vJ({ s: e }) {
 	] });
 }
 // src/views/settings/ignore.tsx
-function yJ({ s: e }) {
+function xJ({ s: e }) {
 	return C.jsxs(C.Fragment, { children: [
 		C.jsx(Q, { children: "Patterns left out of every copy's content hash, on top of git's own ignore rules. A pattern ending in / is a folder name at any depth." }),
 		e.ignore.length === 0 ? C.jsx(Q, { children: C.jsx("span", {
@@ -33341,19 +33354,19 @@ function yJ({ s: e }) {
 		}) }) : C.jsx("ul", {
 			"aria-label": "Ignore patterns",
 			className: "space-y-2",
-			children: e.ignore.map((t, n) => C.jsxs(mJ, { children: [C.jsx("code", {
+			children: e.ignore.map((t, n) => C.jsxs(gJ, { children: [C.jsx("code", {
 				className: "sh-code",
 				children: t
-			}), C.jsx(fJ, {
+			}), C.jsx(mJ, {
 				summary: `Remove ${t}: copy the change`,
 				text: Y.ignoreYaml(e.ignore, n)
 			})] }, t))
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "In the file",
 			text: Y.ignoreYaml(e.ignore)
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "Add a pattern",
 			text: Y.ignoreYaml([...e.ignore, "*.tmp"]),
 			help: "Replace the last line with your pattern."
@@ -33361,7 +33374,7 @@ function yJ({ s: e }) {
 	] });
 }
 // src/views/settings/machines.tsx
-function bJ({ m: e }) {
+function SJ({ m: e }) {
 	let t = Y.machineLiveness(e), n = t.state === "live" ? "bg-helps-bg text-helps" : t.state === "silent" ? "bg-caution-bg text-caution" : "bg-muted text-muted-foreground";
 	return C.jsxs("span", {
 		"data-liveness": t.state,
@@ -33372,7 +33385,7 @@ function bJ({ m: e }) {
 		}), t.label]
 	});
 }
-function xJ({ m: e, admin: t, only: n, onRename: r, onRevoke: i, onAdopt: a, onReceive: o }) {
+function CJ({ m: e, admin: t, only: n, onRename: r, onRevoke: i, onAdopt: a, onReceive: o }) {
 	let s = (e.scopes || []).includes("skills"), [c, l] = v.useState(!1), [u, d] = v.useState(e.name), f = Y.machineName(u), p = async () => {
 		f && f !== e.name && await r(e, f) && l(!1);
 	};
@@ -33418,7 +33431,7 @@ function xJ({ m: e, admin: t, only: n, onRename: r, onRevoke: i, onAdopt: a, onR
 					})
 				]
 			}) : C.jsx("strong", { children: e.name }),
-			C.jsx(bJ, { m: e }),
+			C.jsx(SJ, { m: e }),
 			C.jsxs("span", {
 				className: "font-mono text-xs text-muted-foreground",
 				children: [
@@ -33473,7 +33486,7 @@ function xJ({ m: e, admin: t, only: n, onRename: r, onRevoke: i, onAdopt: a, onR
 		]
 	});
 }
-function SJ() {
+function wJ() {
 	let e = X(), [t, n] = v.useState(void 0), [r, i] = v.useState(""), [a, o] = SL(), s = e.bundle.signin === !0, [c, l] = v.useState(!1);
 	v.useEffect(() => {
 		if (!s) return;
@@ -33497,7 +33510,7 @@ function SJ() {
 			body: `This hub asks ${e.name} for the ${Y.countOf(t, "skill")} it has no copy of; it sends the files with its next push, within 5 minutes; this page shows when they arrive. A skill Gitleaks finds a secret in stays on the machine, and nothing here is written over.`
 		})) try {
 			let t = await pe(e.name, "all");
-			J("machine.adopt-all", { asked: t.asked.length }), i(`Asked ${e.name} for ${Y.countOf(t.asked.length, "skill")}: ${tG}.` + (t.skipped.length ? ` ${t.skipped.length} not asked for (a copy is here, or it sent no version).` : "")), p();
+			J("machine.adopt-all", { asked: t.asked.length }), i(`Asked ${e.name} for ${Y.countOf(t.asked.length, "skill")}: ${rG}.` + EW(t.skipped)), p();
 		} catch (e) {
 			i(e.message);
 		}
@@ -33549,7 +33562,7 @@ function SJ() {
 			] }),
 			t === void 0 ? C.jsx(Q, { children: "Reading the machines..." }) : t === null ? C.jsx(Q, { children: "The machines could not be read." }) : t.length === 0 ? C.jsx(Q, { children: "No machine has joined yet: make a join line in Get started." }) : C.jsx("ul", {
 				className: "divide-y rounded-xl bg-muted/40",
-				children: t.map((e) => C.jsx(xJ, {
+				children: t.map((e) => C.jsx(CJ, {
 					m: e,
 					admin: c,
 					only: m(e.name),
@@ -33611,7 +33624,7 @@ function SJ() {
 								className: "text-xs text-muted-foreground",
 								children: ["from ", e.machine]
 							}),
-							C.jsx(eG, { ask: e })
+							C.jsx(nG, { ask: e })
 						]
 					}, `${e.machine}/${e.skill}`))
 				})]
@@ -33649,7 +33662,7 @@ function SJ() {
 	}) });
 }
 // src/views/settings/sources.tsx
-function CJ({ s: e }) {
+function TJ({ s: e }) {
 	let t = X().idx.catalog.sources;
 	return C.jsxs(C.Fragment, { children: [
 		C.jsxs("div", {
@@ -33664,7 +33677,7 @@ function CJ({ s: e }) {
 			className: "space-y-2",
 			children: e.sources.map((n, r) => {
 				let i = t.find((e) => e.index === r + 1) || null;
-				return C.jsxs(mJ, {
+				return C.jsxs(gJ, {
 					data: { source: String(r + 1) },
 					children: [
 						C.jsxs("div", {
@@ -33688,11 +33701,11 @@ function CJ({ s: e }) {
 							className: "mt-1 text-xs text-muted-foreground",
 							children: [
 								"Layout ",
-								dJ[n.layout] || n.layout,
-								i ? ` · ${Y.countOf(i.skills || 0, "skill")} · ${hJ(i.git)}` : ""
+								pJ[n.layout] || n.layout,
+								i ? ` · ${Y.countOf(i.skills || 0, "skill")} · ${_J(i.git)}` : ""
 							]
 						}),
-						C.jsx(fJ, {
+						C.jsx(mJ, {
 							summary: `Remove source ${r + 1}: copy the change`,
 							text: Y.sourcesYaml(e.sources, r)
 						})
@@ -33700,11 +33713,11 @@ function CJ({ s: e }) {
 				}, r);
 			})
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "In the file",
 			text: Y.sourcesYaml(e.sources)
 		}),
-		C.jsx(pJ, {
+		C.jsx(hJ, {
 			title: "Or add one in the file",
 			text: Y.sourcesYaml([...e.sources, {
 				path: "~/your/skills",
@@ -33715,7 +33728,7 @@ function CJ({ s: e }) {
 	] });
 }
 // src/views/settings/start.tsx
-function wJ() {
+function EJ() {
 	let e = X(), [t, n] = lB(rB);
 	return C.jsxs(C.Fragment, { children: [
 		C.jsx(Q, { children: "What a first run walks through. Each step ticks from what Skill Hall finds, not from what was clicked." }),
@@ -33734,7 +33747,7 @@ function wJ() {
 	] });
 }
 // src/views/settings/usage.tsx
-function TJ({ s: e }) {
+function eY({ s: e }) {
 	let t = e.usage || {}, n = t.in_use || Y.USAGE_WINDOWS[0];
 	return C.jsxs(C.Fragment, { children: [
 		C.jsx(Q, { children: "How many days of use the Overview, each skill's measures and skill-hall scorecard count. A short window calls a skill you use once a season unused; a long one keeps counting a skill nobody runs any more." }),
@@ -33817,7 +33830,7 @@ function TJ({ s: e }) {
 	] });
 }
 // src/views/settings.tsx
-function EJ() {
+function tY() {
 	let e = X(), t = e.bundle.settings;
 	if (!t) return C.jsx(lL, {
 		title: "Settings",
@@ -33825,15 +33838,15 @@ function EJ() {
 		children: C.jsx(Q, { children: "This page was made without the configuration (a published site leaves it out). Run skill-hall ui on this machine to see it." })
 	});
 	let n = e.route.section, r = (Y.SETTINGS_SECTIONS.find(([e]) => e === n) || Y.SETTINGS_SECTIONS[0])[1], i = {
-		sources: () => C.jsx(CJ, { s: t }),
-		ignore: () => C.jsx(yJ, { s: t }),
-		forks: () => C.jsx(vJ, { s: t }),
-		agents: () => C.jsx(_J, { s: t }),
-		machines: () => C.jsx(SJ, {}),
-		access: () => C.jsx(gJ, { s: t }),
+		sources: () => C.jsx(TJ, { s: t }),
+		ignore: () => C.jsx(xJ, { s: t }),
+		forks: () => C.jsx(bJ, { s: t }),
+		agents: () => C.jsx(yJ, { s: t }),
+		machines: () => C.jsx(wJ, {}),
+		access: () => C.jsx(vJ, { s: t }),
 		accounts: () => C.jsx(dR, {}),
-		other: () => C.jsx(TJ, { s: t }),
-		start: () => C.jsx(wJ, {})
+		other: () => C.jsx(eY, { s: t }),
+		start: () => C.jsx(EJ, {})
 	};
 	return C.jsxs(lL, {
 		tabTitle: `Settings: ${r}`,
@@ -33887,12 +33900,12 @@ function EJ() {
 	});
 }
 // src/components/workbench/usage-meter.tsx
-var eY = new Intl.NumberFormat(void 0, {
+var nY = new Intl.NumberFormat(void 0, {
 	notation: "compact",
 	maximumFractionDigits: 1
 });
-function tY({ used: e, limit: t, unit: n = "tokens", label: r = "Context", warnAt: i = .8, detail: a, compact: o, format: s, className: c }) {
-	let l = s ?? ((e) => eY.format(e)), u = t > 0 ? Math.min(1, Math.max(0, e / t)) : 0, d = Math.round(u * 100), f = u >= 1 ? "full" : u >= i ? "nearly full" : null, p = `${l(e)} of ${l(t)} ${n}, ${d}%${f ? `, ${f}` : ""}`;
+function rY({ used: e, limit: t, unit: n = "tokens", label: r = "Context", warnAt: i = .8, detail: a, compact: o, format: s, className: c }) {
+	let l = s ?? ((e) => nY.format(e)), u = t > 0 ? Math.min(1, Math.max(0, e / t)) : 0, d = Math.round(u * 100), f = u >= 1 ? "full" : u >= i ? "nearly full" : null, p = `${l(e)} of ${l(t)} ${n}, ${d}%${f ? `, ${f}` : ""}`;
 	return C.jsxs("div", {
 		className: G("min-w-0", o ? "inline-flex items-center gap-2" : "space-y-1.5", c),
 		children: [
@@ -33943,12 +33956,12 @@ function tY({ used: e, limit: t, unit: n = "tokens", label: r = "Context", warnA
 	});
 }
 // src/views/catalog.tsx
-var nY = {
+var iY = {
 	children: "in its own folders",
 	grandchildren: "two levels down",
 	nested: "at any depth"
 };
-function rY({ tool: e }) {
+function aY({ tool: e }) {
 	let t = X(), n = t.idx.catalog.findings.filter((t) => t.kind === "DUPLICATE" && t.agent_tool === e.id), r = e.id === "claude-code" ? Y.listingOf(t.bundle.measures) : null, i = r && !r.summary.fits ? r.summary.dropped : 0;
 	return C.jsx(b1, {
 		id: `tool-${e.id}`,
@@ -34001,7 +34014,7 @@ function rY({ tool: e }) {
 						} })
 					]
 				}),
-				r && C.jsx(iY, { listing: r }),
+				r && C.jsx(oY, { listing: r }),
 				C.jsx(x1, { rows: [["Two skills of one name", e.duplicate_rule]] }),
 				n.length > 0 && C.jsx("ul", {
 					className: "space-y-1.5",
@@ -34039,8 +34052,8 @@ function rY({ tool: e }) {
 								className: G("sh-code", !e.exists && "opacity-60"),
 								children: e.path
 							}),
-							C.jsx(p1, { children: e.plugin ? `${fG[e.role] || e.role} ${e.plugin}` : fG[e.role] || e.role }),
-							C.jsx(p1, { children: nY[e.depth] || e.depth }),
+							C.jsx(p1, { children: e.plugin ? `${mG[e.role] || e.role} ${e.plugin}` : mG[e.role] || e.role }),
+							C.jsx(p1, { children: iY[e.depth] || e.depth }),
 							C.jsxs(p1, { children: ["shown as ", e.prefix ? `${e.prefix}:name` : "name"] }),
 							C.jsx(p1, {
 								className: e.exists ? "bg-helps-bg text-helps" : "",
@@ -34095,7 +34108,7 @@ function rY({ tool: e }) {
 		})
 	});
 }
-function iY({ listing: e }) {
+function oY({ listing: e }) {
 	let t = X(), n = e.summary, r = Y.sourceRows(e), i = Y.lateTriggers(e), a = e.usage || {}, o = (e) => e.toLocaleString("en-US");
 	return C.jsxs("section", {
 		id: "listing",
@@ -34118,7 +34131,7 @@ function iY({ listing: e }) {
 							children: n.fits ? "fits" : `over by ${o(n.over_by)}`
 						})]
 					}),
-					C.jsx(tY, {
+					C.jsx(rY, {
 						used: n.chars_wanted,
 						limit: n.budget_chars,
 						unit: "characters",
@@ -34264,7 +34277,7 @@ function iY({ listing: e }) {
 		]
 	});
 }
-function aY() {
+function sY() {
 	let e = X(), t = e.tool ? [e.idx.tools.get(e.tool)].filter(Boolean) : e.idx.catalog.agent_tools;
 	return C.jsx(lL, {
 		title: "Agent tools",
@@ -34274,11 +34287,11 @@ function aY() {
 		children: C.jsx("div", {
 			"data-shown": e.tool || "all",
 			className: "space-y-6",
-			children: t.map((e) => C.jsx(rY, { tool: e }, e.id))
+			children: t.map((e) => C.jsx(aY, { tool: e }, e.id))
 		})
 	});
 }
-function oY() {
+function cY() {
 	let e = X(), t = e.tool ? Y.toolName(e.idx, e.tool) : "", n = (t) => {
 		let n = new Set();
 		for (let r of e.idx.catalog.instances) r.sources.some((e) => e.source === t && e.in_layout) && Y.loadedBy(r, e.tool) && n.add(r.name);
@@ -34388,7 +34401,7 @@ function oY() {
 	});
 }
 // src/app/frame.tsx
-var sY = {
+var lY = {
 	overview: "overview",
 	skills: "skills",
 	skill: "skills",
@@ -34403,7 +34416,7 @@ var sY = {
 	tools: "tools",
 	sources: "sources",
 	settings: "settings"
-}, cY = [
+}, uY = [
 	[
 		"overview",
 		"Overview",
@@ -34424,23 +34437,23 @@ var sY = {
 		"Trends",
 		wt
 	]
-], lY = {
+], dY = {
 	overview: () => C.jsx(_V, {}),
-	skills: () => C.jsx(iG, {}),
-	skill: () => C.jsx(lK, {}),
-	diff: () => C.jsx(pK, {}),
-	evals: () => C.jsx(vK, {}),
-	result: () => C.jsx(iq, {}),
-	setup: () => C.jsx(cq, {}),
-	scorecard: () => C.jsx(bq, {}),
-	trends: () => C.jsx(iJ, {}),
-	improve: () => C.jsx(lJ, {}),
-	snags: () => C.jsx(bG, {}),
-	tools: () => C.jsx(aY, {}),
-	sources: () => C.jsx(oY, {}),
-	settings: () => C.jsx(EJ, {})
+	skills: () => C.jsx(oG, {}),
+	skill: () => C.jsx(dK, {}),
+	diff: () => C.jsx(hK, {}),
+	evals: () => C.jsx(bK, {}),
+	result: () => C.jsx(oq, {}),
+	setup: () => C.jsx(uq, {}),
+	scorecard: () => C.jsx(Sq, {}),
+	trends: () => C.jsx(oJ, {}),
+	improve: () => C.jsx(dJ, {}),
+	snags: () => C.jsx(SG, {}),
+	tools: () => C.jsx(sY, {}),
+	sources: () => C.jsx(cY, {}),
+	settings: () => C.jsx(tY, {})
 };
-function uY() {
+function fY() {
 	return C.jsx(lL, {
 		title: "No such page",
 		crumbs: ["skill-hall"],
@@ -34450,7 +34463,7 @@ function uY() {
 		}) })
 	});
 }
-function dY() {
+function pY() {
 	let { catalog: e } = X(), t = e.summary, n = t.skills === 0 ? "none" : t.check === "pass" ? "pass" : "fail";
 	return C.jsxs("div", {
 		className: "space-y-3",
@@ -34482,15 +34495,15 @@ function dY() {
 		})]
 	});
 }
-function fY({ section: e }) {
+function mY({ section: e }) {
 	let { setOpenMobile: t, toggleSidebar: n } = ww(), { route: r } = X();
 	v.useEffect(() => t(!1), [r, t]);
-	let i = !cY.some(([t]) => t === e);
+	let i = !uY.some(([t]) => t === e);
 	return C.jsxs("nav", {
 		id: "tabbar",
 		"aria-label": "Sections",
 		className: "fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden",
-		children: [cY.map(([t, n, r]) => C.jsxs("a", {
+		children: [uY.map(([t, n, r]) => C.jsxs("a", {
 			href: i1({ view: t }),
 			"aria-current": e === t ? "page" : void 0,
 			onClick: () => J("tab.open", { view: t }),
@@ -34513,8 +34526,8 @@ function fY({ section: e }) {
 		})]
 	});
 }
-function pY({ section: e }) {
-	let { route: t } = X(), n = v.useRef(!0), r = lY[t.view] || uY, i = `${t.view}|${t.name ?? ""}|${t.id ?? ""}|${t.section ?? ""}`;
+function hY({ section: e }) {
+	let { route: t } = X(), n = v.useRef(!0), r = dY[t.view] || fY, i = `${t.view}|${t.name ?? ""}|${t.id ?? ""}|${t.section ?? ""}`;
 	return v.useEffect(() => {
 		if (t.at === "attention" || t.at === "listing") {
 			let e = document.getElementById(t.at);
@@ -34527,12 +34540,12 @@ function pY({ section: e }) {
 		children: [
 			C.jsx(fR, {}),
 			C.jsx(r, {}),
-			C.jsx(fY, { section: e })
+			C.jsx(mY, { section: e })
 		]
 	});
 }
-function mY() {
-	let { catalog: e, idx: t, tool: n, bundle: r, route: i, go: a } = X(), o = sY[i.view] || "", s = Y.hurtingSkills(t, n, r.measures).length, c = s + Y.findingsFor(t, n).length + +!!Y.listingIssue(r.measures), l = Y.counts(t, n).skills, u = Y.snagList(r.measures).length, d = [{
+function gY() {
+	let { catalog: e, idx: t, tool: n, bundle: r, route: i, go: a } = X(), o = lY[i.view] || "", s = Y.hurtingSkills(t, n, r.measures).length, c = s + Y.findingsFor(t, n).length + +!!Y.listingIssue(r.measures), l = Y.counts(t, n).skills, u = Y.snagList(r.measures).length, d = [{
 		label: "Measure",
 		items: [
 			{
@@ -34607,13 +34620,13 @@ function mY() {
 				"aria-hidden": !0
 			}), " New evaluation"]
 		}),
-		footer: C.jsx(dY, {}),
-		children: C.jsx(pY, { section: o })
+		footer: C.jsx(pY, {}),
+		children: C.jsx(hY, { section: o })
 	});
 }
 // src/main.tsx
-var hY = "skill-hall.agent-tool";
-function gY() {
+var _Y = "skill-hall.agent-tool";
+function vY() {
 	let [e, t] = v.useState(() => Y.parseRoute(window.location.hash));
 	return v.useEffect(() => {
 		let e = () => t(Y.parseRoute(window.location.hash));
@@ -34625,7 +34638,7 @@ function gY() {
 		n === "replace" ? window.history.replaceState(null, "", r) : window.history.pushState(null, "", r), t(Y.parseRoute(r));
 	}, [])];
 }
-function _Y({ error: e }) {
+function yY({ error: e }) {
 	return C.jsxs("main", {
 		id: "main",
 		className: "mx-auto max-w-xl px-6 py-24",
@@ -34651,7 +34664,7 @@ function _Y({ error: e }) {
 		]
 	});
 }
-function vY() {
+function bY() {
 	return C.jsx("main", {
 		id: "main",
 		className: "grid min-h-svh place-items-center",
@@ -34684,7 +34697,7 @@ function vY() {
 }, {
 	disableStyleElements: !0,
 	children: C.jsx(function() {
-		let [e, t] = v.useState(null), [n, r] = v.useState(null), [i, a] = v.useState(""), [o, s] = gY();
+		let [e, t] = v.useState(null), [n, r] = v.useState(null), [i, a] = v.useState(""), [o, s] = vY();
 		v.useEffect(() => {
 			Promise.all([M(), N()]).then(([e, n]) => {
 				let r = Y.indexCatalog(e), i = function(e) {
@@ -34693,7 +34706,7 @@ function vY() {
 					} catch {
 						return "";
 					}
-				}(hY);
+				}(_Y);
 				a(r.tools.has(i) ? i : ""), t({
 					catalog: e,
 					bundle: n,
@@ -34710,7 +34723,7 @@ function vY() {
 				try {
 					t ? window.localStorage.setItem(e, t) : window.localStorage.removeItem(e);
 				} catch {}
-			}(hY, e);
+			}(_Y, e);
 		}, []), l = v.useMemo(() => e ? {
 			...e,
 			tool: i,
@@ -34724,9 +34737,9 @@ function vY() {
 			c,
 			s
 		]);
-		return n ? C.jsx(_Y, { error: n }) : l ? C.jsx(r1.Provider, {
+		return n ? C.jsx(yY, { error: n }) : l ? C.jsx(r1.Provider, {
 			value: l,
-			children: C.jsx(mY, {})
-		}) : C.jsx(vY, {});
+			children: C.jsx(gY, {})
+		}) : C.jsx(bY, {});
 	}, {})
 }) }));

@@ -786,6 +786,8 @@ test("lint in words: the verdict, the command that gives one, and a result for a
   assert.equal(m.lintText({ passed: true, validator: "skills-ref 0.1.1", current: true }, "alpha"), "passes skills-ref 0.1.1");
   assert.equal(m.lintText({ passed: false, problems: 2, first: "name: too long", validator: "skills-ref 0.1.1", current: true }),
     "2 problems (skills-ref 0.1.1): name: too long");
+  assert.equal(m.lintText({ passed: true, warnings: 1, first_warning: "- Unexpected fields in frontmatter: author.", validator: "skills-ref 0.1.1", current: true }, "alpha"),
+    "passes skills-ref 0.1.1, with 1 warning: Unexpected fields in frontmatter: author.");
   assert.equal(m.lintText({ passed: true, validator: "skills-ref 0.1.1", current: false }, "alpha"),
     "passes skills-ref 0.1.1, for an earlier version: skill-hall lint alpha again");
 });

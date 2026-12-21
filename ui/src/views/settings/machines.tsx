@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useConfirm } from "@/components/workbench/confirm";
 import { logAction } from "@/components/workbench/log";
 import { askAdopt, listMachines, type Machine, renameMachine, revokeMachine, setReceiveSkills, signinState, waitingCodes } from "../../api";
-import { AFTER_ASK, AdoptStateLine, useAdoptAsks } from "../../app/adopt";
+import { AFTER_ASK, AdoptStateLine, skippedText, useAdoptAsks } from "../../app/adopt";
 import { type Any, CopyBlock, Facts, hashHref, Link, M, Note, useApp } from "../../app/core";
 
 // Live, silent or stale, from when the hub last heard from the machine.
@@ -97,7 +97,7 @@ export function Machines() {
     try {
       const r = await askAdopt(m.name, "all");
       logAction("machine.adopt-all", { asked: r.asked.length });
-      setSaid(`Asked ${m.name} for ${M.countOf(r.asked.length, "skill")}: ${AFTER_ASK}.` + (r.skipped.length ? ` ${r.skipped.length} not asked for (a copy is here, or it sent no version).` : ""));
+      setSaid(`Asked ${m.name} for ${M.countOf(r.asked.length, "skill")}: ${AFTER_ASK}.` + skippedText(r.skipped));
       rereadAsks();
     } catch (e) {
       setSaid((e as Error).message);
