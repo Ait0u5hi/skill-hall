@@ -5,6 +5,12 @@ change commands or file formats.
 
 ## Unreleased
 
+- A hub copies a skill that only a joined machine has, with no GitHub link or .zip: Copy from MACHINE on the skill's
+  page, a choice of several on Skills (pick a machine), or Copy all its skills in Settings, Machines (an admin). The
+  machine sends the files with its next background push, taken as `skill-hall serve` takes them and only after
+  Gitleaks finds nothing; the hub adds them as Add a skill does, never over a folder that is there, and records the
+  machine, folder name and version they came from. `skill-hall config set hub.send_skill_files false` keeps a
+  machine's files at home (docs/ui.md, Copying a machine's skill to the hub).
 - Organization sign-in: with `pip install "skill-hall[org-login]"`, `ui.public_url` and a `ui.org_login` block (issuer,
   client_id, and a role for each group), the sign-in page has Sign in with your organization: any OpenID Connect
   login server, the code flow with PKCE bound to the browser, the role from the groups at every sign-in, and the
