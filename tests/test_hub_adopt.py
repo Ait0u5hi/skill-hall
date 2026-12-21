@@ -153,6 +153,15 @@ class Answering(Base):
         after = sorted((p.relative_to(folder).as_posix(), p.read_bytes()) for p in folder.rglob("*") if p.is_file())
         self.assertEqual(before, after)
 
+    def test_a_refused_list_still_checks_in_when_there_is_nothing_else_to_send(self) -> None:
+        sent = []
+
+        def hub(u, k, body):
+            sent.append(json.loads(body))
+            return (413, {}) if "skills" in sent[-1] else (200, {"machine": "desk", "taken": 0, "dropped": 0})
+        push_or_check(self.root / "s", "http://h/", "shk_" + "1" * 64, hub, skills=[{"name": "pdf"}], asked=[])
+        self.assertEqual(sent[-1], {"events": []}, "the hub still learns the machine is there")
+
     def test_a_push_hands_back_what_the_hub_asked_for(self) -> None:
         def hub(u, k, body):
             return 200, {"machine": "desk", "taken": 0, "dropped": 0, "adopt": [{"skill": "pdf", "variant": "aa"}]}

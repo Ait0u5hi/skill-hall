@@ -830,7 +830,8 @@ def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags:
     def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
         nonlocal calls
         status, answer = sender(u, k, body)  # a hub out of reach raises here, and counts as no call
-        calls += 1
+        if status == 200:  # only a post the hub took is a check-in (a list refused as too big is not)
+            calls += 1
         heard(status, answer)
         return status, answer
 
