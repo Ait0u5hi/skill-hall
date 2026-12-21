@@ -1,0 +1,28 @@
+name: PR Checks
+
+on:
+  pull_request:
+    # `edited`: a corrected title or body re-runs the checks (see pr-governance.yml).
+    # No branch filter: the checks run on pull requests to any branch, and contributor-check
+    # and the footgun scan diff against the pull request's own base branch.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-checks:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-pr-checks.yml@3c88c112bf6e464bed816b1d501e758190994286
+    with:
+      runs-on: ubuntu-latest   # or self-hosted
+      doc-paths: '.github/CONTRIBUTING.md'
+      # skip: 'doc-commands'   # leave a check out while the repo adopts it
+    secrets:
+      forbidden_words: ${{ secrets.PR_FORBIDDEN_WORDS }}

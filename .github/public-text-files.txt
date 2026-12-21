@@ -10,6 +10,7 @@ requirements*.txt
 .gitignore
 .gitattributes
 .github/*
+contributors/*
 .githooks/*
 docs/*
 scripts/*
