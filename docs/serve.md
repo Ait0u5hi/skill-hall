@@ -27,13 +27,20 @@ On the agent's machine, add the server with its key read from an environment var
 Claude Code lists served skills as `team-skills:<name>` in interactive sessions. It does not load skills from MCP
 servers in `claude -p`, GitHub Actions or the Agent SDK; there, install skills as files.
 
+Signed in to a Team or Enterprise plan, Claude Code connects to the server but lists none of its skills until the
+organization turns them on: an administrator sets `disableDirectMcpSkills` to `false` in managed settings (see
+[MCP skill availability](https://code.claude.com/docs/en/mcp)). The server's resources still show in `/mcp`, so a
+connected server with no `team-skills:` entries in `/skills` points to this setting. Until then, let the background
+push link the hub's skills into `~/.claude/skills` (see "Keeping the hub's skills on each machine" in
+[ui.md](ui.md)); loads are then recorded by the usage hook, not by the server.
+
 ### Agents that load skills from an MCP server
 
-Measured on 2026-12-17. Agents add this support often, so check yours.
+Measured on 2026-12-17; Claude Code checked again on 2026-12-21. Agents add this support often, so check yours.
 
 | Agent | Loads served skills | How |
 | --- | --- | --- |
-| Claude Code 2.1.346 | Yes, in interactive sessions | as above |
+| Claude Code 2.1.346, 2.1.354 | Yes, in interactive sessions; on a Team or Enterprise plan only once the organization turns MCP skills on | as above |
 | GitHub Copilot CLI 1.0.128 | Yes, in interactive sessions, behind a feature flag | below |
 | VS Code with GitHub Copilot | Insiders only, experimental, in agent-host sessions: the setting `chat.agentHost.mcpSkills.enabled` (not tested here) | the same `mcp.json` entry with `headers` |
 | Claude on the web and Claude Desktop | No: the [MCP client matrix](https://modelcontextprotocol.io/extensions/client-matrix) lists no Skills support, and a connector added by URL is reached from Anthropic's servers, so it needs a public HTTPS address | install skills as files |
