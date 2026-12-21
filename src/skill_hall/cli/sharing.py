@@ -353,10 +353,13 @@ def _library_post(url: str, path: str, key: str, body: bytes) -> tuple[int, obje
         "Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "skill-hall"})
     try:
         with _OPENER.open(request, timeout=120) as reply:
-            return reply.status, json.loads(reply.read() or b"{}")
+            data = reply.read(sync.REPLY_MAX + 1)
+            if len(data) > sync.REPLY_MAX:
+                raise ValueError(f"the hub's answer is over {sync.REPLY_MAX // 1_000_000} MB")
+            return reply.status, json.loads(data or b"{}")
     except urllib.error.HTTPError as exc:
         try:
-            return exc.code, json.loads(exc.read() or b"{}")
+            return exc.code, json.loads(exc.read(64 * 1024) or b"{}")
         except ValueError:
             return exc.code, {}
 

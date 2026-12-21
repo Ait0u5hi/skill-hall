@@ -79,10 +79,10 @@ class Machine(unittest.TestCase):
             self.calls.append(path)
             if status != 200:
                 return status, {"error": "this machine's key may not read the hub's skills"}
-            catalog = self.hub_catalog()
+            snap = sync.library(self.hub_catalog(), self.hub.home, None)  # None: unchecked, for these tests only
             if path == sync.LIBRARY_PATH:
-                return 200, {"skills": sync.listing(catalog)}
-            return 200, sync.one(catalog, json.loads(body)["name"])
+                return 200, {"skills": sync.listing(snap)}
+            return 200, sync.one(snap, json.loads(body)["name"])
         return post
 
     def pull(self, status: int = 200):
@@ -159,11 +159,67 @@ class Machine(unittest.TestCase):
         with self.assertRaises(sync.SyncError):
             sync.use_hub_copy(self.cfg(), self.m.home, self.state, self.folder, "nope", backup)
 
+    def test_another_hub_or_a_stray_folder_leaves_nothing_behind_and_links_nothing(self) -> None:
+        self.pull()
+        stray = self.folder / "planted"
+        stray.mkdir()
+        (stray / "SKILL.md").write_text(md("planted"))
+        outside = self.m.root / "outside"
+        outside.mkdir()
+        (self.folder / "evil").symlink_to(outside)
+        def other_hub(url, path, key, body):  # another hub, with only review
+            snap = sync.library(self.hub_catalog(), self.hub.home, None)
+            del snap.skills["pdf"]
+            return 200, ({"skills": sync.listing(snap)} if path == sync.LIBRARY_PATH else sync.one(snap, "review"))
+        got = sync.pull(self.state, self.folder, "http://other/", "k", other_hub)
+        self.assertEqual(got.removed, ["pdf"], "what the last hub sent and this one does not goes")
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["review"])
+        self.assertTrue(outside.is_dir(), "a planted link is removed, never what it leads to")
+        linked = sync.reach(self.cfg(), self.m.home, self.state, self.folder)
+        self.assertFalse(any("planted" in p or "pdf" in p for p in linked.made))
+
+    def test_a_hub_that_lists_nothing_takes_nothing_away(self) -> None:
+        self.pull()
+        got = sync.pull(self.state, self.folder, "http://hub/", "k", lambda u, p, k, b: (200, {"skills": []}))
+        self.assertIn("lists no skill", got.off)
+        self.assertTrue((self.folder / "pdf" / "SKILL.md").is_file())
+
+    def test_the_hub_shares_only_skills_lint_and_gitleaks_passed_and_checks_new_ones_itself(self) -> None:
+        import skill_hall.library as library
+        import skill_hall.skillscan as skillscan
+        state = self.hub.root / "hub-state"
+        catalog = self.hub_catalog()
+        self.assertEqual(sync.library(catalog, self.hub.home, state).skills, {}, "nothing checked: nothing shared")
+        tool = self.hub.root / "gitleaks"
+        tool.write_text("#!/bin/sh\necho '[]'\n")
+        tool.chmod(0o755)
+        validator = self.hub.root / "agentskills"
+        validator.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 0.1.1; exit 0\n")
+        validator.chmod(0o755)
+        real_tool, real_ref = skillscan.find_tool, library.find_skills_ref
+        skillscan.find_tool = lambda name, given: str(tool) if name == "gitleaks" else None
+        library.find_skills_ref = lambda given: str(validator)
+        try:
+            self.assertEqual(sync.check_new(catalog, self.hub.home, state), [])
+        finally:
+            skillscan.find_tool, library.find_skills_ref = real_tool, real_ref
+        self.assertEqual(sorted(sync.library(catalog, self.hub.home, state).skills), ["pdf", "review"])
+        skillscan.find_tool = lambda name, given: None
+        try:
+            (self.hub.home / "lib" / "pdf" / "SKILL.md").write_text(md("pdf", "Changed."))
+            catalog = self.hub_catalog()
+            problems = sync.check_new(catalog, self.hub.home, state)
+        finally:
+            skillscan.find_tool = real_tool
+        self.assertTrue(any("Gitleaks is not installed" in p for p in problems))
+        self.assertEqual(sorted(sync.library(catalog, self.hub.home, state).skills), ["review"],
+                         "a changed skill waits for its new check")
+
     def test_a_bad_archive_or_a_hash_that_does_not_match_is_not_kept(self) -> None:
         def post(url, path, key, body):
             if path == sync.LIBRARY_PATH:
                 return 200, {"skills": [{"name": "pdf", "hash": "sha256:" + "0" * 64}]}
-            real = sync.one(self.hub_catalog(), "pdf")
+            real = sync.one(sync.library(self.hub_catalog(), self.hub.home, None), "pdf")
             return 200, {**real, "hash": "sha256:" + "0" * 64}
         got = sync.pull(self.state, self.folder, "http://hub/", "k", post)
         self.assertEqual([n for n, _ in got.refused], ["pdf"])
@@ -184,6 +240,11 @@ class OverHttp(_Served):
         server.hub = Hub(keys, h.root / "state")
         server.jobs = _ui_jobs(SimpleNamespace(path=cfg.path), h.home, h.root / "run", server, "127.0.0.1",
                                build_catalog(cfg, h.home))
+        real_check, real_library = sync.check_new, sync.library  # the tools' own checks are tested above
+        sync.check_new = lambda catalog, home, state: []
+        sync.library = lambda catalog, home, state, floor=None: real_library(catalog, home, None)
+        self.addCleanup(setattr, sync, "check_new", real_check)
+        self.addCleanup(setattr, sync, "library", real_library)
 
         def ask(key, path="/api/library", body=b"{}", origin=False):
             headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}

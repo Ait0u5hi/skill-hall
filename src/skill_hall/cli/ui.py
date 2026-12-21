@@ -312,6 +312,19 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
                 raise JobRefused(409, "nothing was added: " + scrub.text(str(exc))) from None
         return {"added": added, "rescan": True}
 
+    def _shared():
+        """The skills this hub shares with its machines, as `serve` would serve them: one snapshot per scan (every
+        machine asks every few minutes). Call with library_lock held."""
+        if state.get("library_of") is not state["catalog"]:
+            current = load_config(cfg.path, home)
+            for problem in sync.check_new(state["catalog"], home, state_dir(os.environ, home)):
+                print(f"skill-hall ui: sharing skills with machines: {HomeScrubber(home).text(problem)}", file=sys.stderr,
+                      flush=True)
+            state["library"] = sync.library(state["catalog"], home, state_dir(os.environ, home),
+                                            current.scan_min_severity)
+            state["library_of"] = state["catalog"]
+        return state["library"]
+
     def _adopt_act(path: str, given: dict) -> dict:
         """Ask a joined machine for skills this hub has no copy of (an admin, from the page), or take one a machine
         sent (its key, from server.py, which put the key's machine name in given): adopt.py."""
@@ -415,12 +428,12 @@ def _ui_jobs(cfg: Config, home: Path, run: Path, server: UiServer, host: str, ca
             return _adopt_act(path, given)
         if path == sync.LIBRARY_PATH:  # from server.py, for a machine whose key may read skills
             with library_lock:  # one listing per scan: every machine asks every few minutes
-                if state.get("library_of") is not state["catalog"]:
-                    state["library"], state["library_of"] = sync.listing(state["catalog"]), state["catalog"]
-                return {"skills": state["library"]}
+                return {"skills": sync.listing(_shared())}
         if path == sync.LIBRARY_SKILL_PATH:
             try:
-                return sync.one(state["catalog"], given.get("name"))
+                with library_lock:
+                    snap = _shared()
+                return sync.one(snap, given.get("name"))
             except sync.SyncError as no:
                 raise JobRefused(404, str(no)) from None
         if path == "/api/machines/scopes":

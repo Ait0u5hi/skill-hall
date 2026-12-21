@@ -438,8 +438,12 @@ rest on every machine within one push.
   unticks "It keeps a copy of this hub's skills". Settings, Machines shows each machine as "keeps this hub's skills"
   or "usage only", and changes it (Share skills with it, Stop sharing skills; `POST /api/machines/scopes`, an admin).
   A machine says no for itself with `skill-hall config set hub.receive_skills false`.
-- What the hub sends: its own skills, for each name the copy in the earliest source (as `serve` picks it), with the
-  files as `serve` takes them. `POST /api/library` lists each with a content hash (the SHA-256 of each file's path
+- What the hub sends: exactly what `skill-hall serve` would serve: its own skills, for each name the copy in the
+  earliest source, only when `skill-hall lint` passed it and Gitleaks found nothing at `scan.min_severity` or above,
+  at its current version, with the files as `serve` takes them and the hub's home folder written as `~`. The hub runs
+  both checks itself on each new or changed skill the first time it would share it, so a skill copied from a machine
+  is shared within one push; with no Gitleaks or no validator installed on the hub, new skills are not shared and its
+  output says why. `POST /api/library` lists each with a content hash (the SHA-256 of each file's path
   and content's SHA-256, sorted), `POST /api/library/skill` sends one as a .zip, both with the machine's key, never
   from a browser. A key that only sends usage gets 403.
 - On the machine, after each background push: the skills go into a folder of their own,
@@ -452,6 +456,10 @@ rest on every machine within one push.
   skill the machine has already keeps its own copy, and the push says whether it is "same as hub" (the same content
   hash) or differs. Links the job made to a skill the hub dropped are removed. Only the hub's skills are linked; a
   source's own stay with `skill-hall link`.
+- Trust: every machine links what the hub shares into its agent tools, so a person who can change the hub's skill
+  folders reaches every machine's agents. Give admin rights on the hub, and write access to its folders, as you would
+  to a shared code repository; a machine that should not take that on says `hub.receive_skills false`. A hub that
+  suddenly lists nothing takes nothing away: the machine keeps its copy and says so.
 - `skill-hall hub use-hub-copy NAME` swaps a copy that is the same as the hub's for a link to the hub's, so later
   changes on the hub reach it: each such copy in an agent tool's folder is moved to
   `hub-swapped/<time>/` in the state folder first. A copy that differs is left as it is. Nothing swaps by itself.

@@ -43,6 +43,8 @@ LIBRARY_SKILL_PATH = "/api/library/skill"  # one skill's files as a .zip
 SYNC_FILE = "hub-sync.json"  # in the machine's state folder: what it keeps from the hub, and the links it made
 SYNC_SCHEMA = "skill-hall/hub-sync@0"
 HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
+LIST_MAX = 5000  # skills a machine takes from one hub listing
+REPLY_MAX = 16 * 1024 * 1024  # bytes of one answer from the hub a machine reads (an 8 MB .zip in base64, and more)
 
 
 class SyncError(Exception):
@@ -64,46 +66,71 @@ def _now() -> str:
 
 # ---------- On the hub: the library ----------
 
-def library(catalog) -> dict[str, Path]:
-    """The hub's own skills, by name: the copy in the earliest source that holds it where its layout puts skills (as
-    `serve` picks it). A skill only joined machines have, or only an agent tool's folder, is not the hub's."""
-    instances = {i["id"]: i for i in catalog.get("instances", [])}
-    out: dict[str, Path] = {}
-    for skill in catalog.get("skills", []):
-        if skill.get("machine_only") or not SKILL_NAME.match(skill.get("name", "")):
-            continue
-        held = sorted((s["source"], iid) for iid in skill.get("instances", []) if iid in instances
-                      for s in instances[iid].get("sources") or [] if s.get("in_layout"))
-        if held and not instances[held[0][1]].get("parse_error"):
-            folder = catalog.folders.get(held[0][1])
-            if folder is not None:
-                out[skill["name"]] = folder
-    return out
+def check_new(catalog, home: Path, state: Path) -> list[str]:
+    """Run `skill-hall lint` and `skill-hall scan` (Gitleaks) on each skill of the hub's own whose current version has
+    no record yet: a skill copied from a machine or added on the page, or one changed since. Each check runs once per
+    version, so a hub shares a new skill without anyone running them by hand. A tool that is not installed is said:
+    its skills stay unshared, with that reason. What could not run."""
+    from .library import LibraryError, find_skills_ref, skills_ref_version
+    from .lint import lint_catalog
+    from .serve import unchecked_reason
+    from .skillscan import find_tool, scan_catalog
+    held = {s["name"]: s for s in catalog.get("skills", []) if not s.get("machine_only")
+            and any(src.get("in_layout") for i in catalog.get("instances", []) if i["id"] in s.get("instances", [])
+                    for src in i.get("sources") or [])}
+    stale_lint, stale_scan = [], []
+    for name, skill in held.items():
+        why = unchecked_reason(skill, state) or ""
+        if "linted" in why:
+            stale_lint.append(name)
+            stale_scan.append(name)
+        elif "scanned" in why or "Gitleaks did not run" in why:
+            stale_scan.append(name)
+    problems = []
+    if stale_lint:
+        try:
+            command = find_skills_ref(None)
+            lint_catalog(catalog, state, home, command, skills_ref_version(command), stale_lint)
+        except LibraryError as exc:
+            problems.append(str(exc))
+    if stale_scan:
+        gitleaks_cmd = find_tool("gitleaks", None)
+        if gitleaks_cmd is None:
+            problems.append("Gitleaks is not installed on the hub, so no new skill is shared: install it")
+        else:
+            scan_catalog(catalog, state, home, {"gitleaks": gitleaks_cmd, "bandit": None, "semgrep": None}, None,
+                         stale_scan)
+    return problems
 
 
-def listing(catalog) -> list[dict]:
+def library(catalog, home: Path, state: Path | None, min_severity: str | None = None):
+    """The hub's own skills as `serve` serves them (serve.snapshot): for each name held in one of its sources, the copy
+    in the earliest source, only when `skill-hall lint` passed it and `skill-hall scan` ran Gitleaks on it and found
+    nothing at min_severity or above, at its current version (state None skips that, for tests only), with its text
+    published as `serve` publishes it (the hub's home folder as ~). A machine links what it gets into its agent tools,
+    so the hub shares nothing it would not serve."""
+    from .serve import snapshot
+    from .skillscan import DEFAULT_MIN_SEVERITY
+    return snapshot(catalog, home, state, min_severity or DEFAULT_MIN_SEVERITY)
+
+
+def listing(snap) -> list[dict]:
     """What POST /api/library answers: each skill's name, content hash and file count."""
-    rows = []
-    for name, folder in sorted(library(catalog).items()):
-        files, _ = skill_files(folder)
-        if "SKILL.md" in files:
-            rows.append({"name": name, "hash": content_hash(files), "files": len(files)})
-    return rows
+    return [{"name": name, "hash": content_hash(s.files), "files": len(s.files)} for name, s in sorted(snap.skills.items())]
 
 
-def one(catalog, name: Any) -> dict:
+def one(snap, name: Any) -> dict:
     """What POST /api/library/skill answers: the skill's hash and its files as a .zip, in base64. SyncError when the
-    hub has no such skill, or it is more than a machine takes."""
+    hub shares no such skill, or it is more than a machine takes."""
     from .adopt import AdoptError, pack
-    folder = library(catalog).get(name) if isinstance(name, str) else None
-    if folder is None:
-        raise SyncError("this hub has no skill by that name")
-    files, _ = skill_files(folder)
+    served = snap.skills.get(name) if isinstance(name, str) else None
+    if served is None:
+        raise SyncError("this hub shares no skill by that name")
     try:
-        data = pack(files)
+        data = pack(served.files)
     except AdoptError as no:
         raise SyncError(no.reason) from None
-    return {"name": name, "hash": content_hash(files), "zip": base64.b64encode(data).decode("ascii")}
+    return {"name": name, "hash": content_hash(served.files), "zip": base64.b64encode(data).decode("ascii")}
 
 
 # ---------- On a machine: the copy ----------
@@ -153,13 +180,16 @@ def pull(state: Path, folder: Path, url: str, key: str, poster: Poster) -> Pulle
         return out
     if status != 200 or not isinstance(answer, dict) or not isinstance(answer.get("skills"), list):
         raise SyncError(f"the hub answered {status} to the list of its skills")
-    wanted = {r["name"]: r["hash"] for r in answer["skills"] if isinstance(r, dict)
+    wanted = {r["name"]: r["hash"] for r in answer["skills"][:LIST_MAX] if isinstance(r, dict)
               and isinstance(r.get("name"), str) and SKILL_NAME.match(r["name"])
               and isinstance(r.get("hash"), str) and HASH.match(r["hash"])}
     record = read_record(state)
-    if record.get("hub") not in (None, url):  # another hub: start again
-        record["skills"] = {}
-    record["hub"] = url
+    if not wanted and record["skills"]:
+        # A hub that lists nothing (its checks not run yet, Gitleaks gone) would take every skill and link here away
+        # at once: keep the copy, and say why.
+        out.off = "the hub lists no skill it shares; the copy here is kept as it is"
+        return out
+    record["hub"] = url  # another hub: what the last one sent and this one does not is removed below
     folder.mkdir(parents=True, exist_ok=True, mode=0o755)
     for name, hashed in sorted(wanted.items()):
         had = record["skills"].get(name) or {}
@@ -185,11 +215,22 @@ def pull(state: Path, folder: Path, url: str, key: str, poster: Poster) -> Pulle
         record["skills"][name] = {"hash": hashed, "at": _now()}
         out.fetched.append(name)
     for name in sorted(set(record["skills"]) - set(wanted)):
-        shutil.rmtree(folder / name, ignore_errors=True)
+        _remove(folder / name)
         del record["skills"][name]
         out.removed.append(name)
+    for stray in sorted(folder.iterdir()):  # the folder is this job's: anything it did not put there goes
+        if stray.name not in record["skills"] and not stray.name.startswith("."):
+            _remove(stray)
     _write_record(state, record)
     return out
+
+
+def _remove(path: Path) -> None:
+    """Remove one entry of the managed folder: a link itself (never what it leads to), or a folder."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def _put(folder: Path, name: str, files: dict[str, bytes]) -> None:
@@ -201,7 +242,7 @@ def _put(folder: Path, name: str, files: dict[str, bytes]) -> None:
     if target.exists() or target.is_symlink():
         os.rename(target, old)
     os.rename(temp, target)
-    shutil.rmtree(old, ignore_errors=True)
+    _remove(old)
 
 
 # ---------- On a machine: reaching the agent tools ----------
@@ -235,7 +276,7 @@ def reach(cfg, home: Path, state: Path, folder: Path, apply: bool = True) -> Lin
     keep = []
     for path in record.get("links", []):
         p = Path(path)
-        if p.is_symlink() and not p.exists() and str(os.readlink(p)).startswith(str(folder)):
+        if p.is_symlink() and not p.exists() and _inside(Path(os.path.join(p.parent, os.readlink(p))), folder):
             if apply:
                 p.unlink()
             out.unlinked.append(path)
@@ -256,7 +297,7 @@ def reach(cfg, home: Path, state: Path, folder: Path, apply: bool = True) -> Lin
         hashes = {content_hash(skill_files(catalog.folders[iid])[0]) for iid in mine if iid in instances}
         (out.same if hashes == {hub_hashes[name]} else out.differs).append(name)
     plan = plan_links(merged, catalog, tools)
-    plan.links = [lk for lk in plan.links if _inside(lk.target, folder)]
+    plan.links = [lk for lk in plan.links if _inside(lk.target, folder) and lk.target.name in hub_hashes]
     out.skipped = [(s, why) for s, why in plan.skipped if s in hub_hashes]
     if apply:
         for link in apply_links(plan):
@@ -310,7 +351,11 @@ def use_hub_copy(cfg, home: Path, state: Path, folder: Path, name: str, backup_r
             moved = backup_root / f"{len(seen):02d}-{tool.id}" / name
             moved.parent.mkdir(parents=True, exist_ok=True)
             os.rename(path, moved)
-            os.symlink(hub_copy, path, target_is_directory=True)
+            try:
+                os.symlink(hub_copy, path, target_is_directory=True)
+            except OSError:
+                os.rename(moved, path)  # put the copy back as it was
+                raise
             record.setdefault("links", []).append(str(path))
             done.append((str(path), f"now links to the hub's copy; the old one is in {moved}"))
     _write_record(state, record)
