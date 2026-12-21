@@ -255,6 +255,9 @@ def peer_kind(peer: tuple, here: tuple, table_path: str = "/proc/net/tcp") -> st
 class UiServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # Connections the kernel holds while every thread is busy. socketserver's 5 drops the rest: a hub that many machines
+    # push to at once, or a burst of sign-ins, then sees connections reset before any answer.
+    request_queue_size = 128
 
     def __init__(self, bundle_dir: Path | None = None, manifest: dict[str, dict] | None = None, port: int = 0,
                  host: str = LOOPBACK, password_path: Path | None = None, clock=time.time,

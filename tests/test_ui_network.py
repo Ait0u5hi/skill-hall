@@ -467,7 +467,11 @@ class SignIn(_Served):
             thread.join()
         self.assertEqual(len(statuses), 20, statuses)
         self.assertEqual(statuses.count(401), gate.TRIES_PER_MINUTE, "only five are checked, however they arrive")
-        self.assertEqual(statuses.count(429), 20 - gate.TRIES_PER_MINUTE)
+        self.assertEqual(statuses.count(429), 20 - gate.TRIES_PER_MINUTE, statuses)
+
+    def test_twenty_connections_at_once_are_all_held_for_an_answer(self):
+        from skill_hall.server import UiServer
+        self.assertGreaterEqual(UiServer.request_queue_size, 20, "socketserver's 5 resets a burst of connections")
 
     def test_five_wrong_a_minute_or_thirty_an_hour_stop_the_checking_for_a_while(self):
         server = self.serve(protected=True)
