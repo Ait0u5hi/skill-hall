@@ -1,0 +1,13 @@
+name: Dependency Review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-dependency-review.yml@3c88c112bf6e464bed816b1d501e758190994286
+    # with:
+    #   fail-on-severity: moderate
