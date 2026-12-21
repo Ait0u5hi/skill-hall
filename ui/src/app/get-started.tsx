@@ -484,7 +484,8 @@ export function OriginCard({ skill }: { skill: Any }) {
     rows.push(["Edit it", o.machine ? `on ${o.machine}, not here: the next copy replaces this one` : "where it is copied from"]);
   } else if (o.kind === "added") {
     rows.push(["Added", o.at ? <When iso={o.at} /> : "on this page"]);
-    if (g.kind === "github") rows.push(["From", <>github.com/{g.repo}{g.path ? `/${g.path}` : ""}{g.commit ? <> at <code className="sh-code">{String(g.commit).slice(0, 7)}</code></> : null}</>]);
+    if (g.kind === "machine") rows.push(["Copied from", <><strong>{g.machine}</strong>{g.folder ? <>, its folder <code className="sh-code">{g.folder}</code></> : null}{g.variant ? <> at version <code className="sh-code">{String(g.variant).replace(/^sha256:/, "").slice(0, 12)}</code></> : null}</>]);
+    else if (g.kind === "github") rows.push(["From", <>github.com/{g.repo}{g.path ? `/${g.path}` : ""}{g.commit ? <> at <code className="sh-code">{String(g.commit).slice(0, 7)}</code></> : null}</>]);
     else if (g.file) rows.push(["From", `an upload, ${g.file}`]);
   } else if (o.kind === "tool") {
     rows.push(["Found by", `${(o.tools || []).map((t: string) => M.toolName(idx, t)).join(", ") || "an agent tool"}, in its own folder`]);

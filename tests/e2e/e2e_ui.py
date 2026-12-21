@@ -1025,6 +1025,46 @@ def hub_and_apply(r: Report, browser, skill_hall: str, cleanups) -> None:
             proc.stdout.close()
 
 
+def _copy_from_desk(r: Report, w, url: str, skill_hall: str, client) -> None:
+    """The hub copies a skill only desk has: Copy from desk on its page, a tick on Skills for the other, and desk sends
+    both with its next background push (a stand-in Gitleaks that finds nothing); the page then shows the first in full,
+    copied from desk."""
+    p = w.page
+    w.go(url + "#/skill/remote-one")
+    p.wait_for_selector('[data-action="adopt"][data-machine="desk"]', timeout=20000)
+    p.click('[data-action="adopt"][data-machine="desk"]')
+    p.wait_for_selector('[data-adopt="waiting"][data-adopt-machine="desk"]', timeout=20000)
+    r.check(True, "copy: Copy from desk asks desk, and the page says it waits for the machine")
+    w.go(url + "#/skills?machine=desk")
+    p.wait_for_selector('input[data-pick="remote-two"]', timeout=20000)
+    p.wait_for_selector('[data-picked-asked="remote-one"]', timeout=20000)
+    r.check(p.locator('input[data-pick="remote-one"]').count() == 0, "copy: Skills marks the skill already asked for")
+    p.check('input[data-pick="remote-two"]')
+    p.click('[data-action="adopt-picked"]')
+    p.wait_for_selector('[data-picked-asked="remote-two"]', timeout=20000)
+    r.check(True, "copy: a ticked skill on Skills is asked for")
+    tools = client.root / "fake-tools"
+    tools.mkdir()
+    (tools / "gitleaks").write_text("#!/bin/sh\necho '[]'\n", encoding="utf-8")
+    (tools / "gitleaks").chmod(0o755)
+    env = {**clean_env(client.home), "PATH": f"{tools}:{os.environ.get('PATH', '')}"}
+    done = subprocess.run([skill_hall, "hub", "push", "--heartbeat"], cwd=str(client.home), env=env, text=True,
+                          capture_output=True, timeout=180)
+    r.check(done.returncode == 0 and "remote-one: copied" in done.stdout and "remote-two: copied" in done.stdout,
+            "copy: desk's push sends both skills and the hub copies them", (done.stdout + done.stderr)[:400])
+    for _ in range(60):
+        w.go(url + "#/skill/remote-one")
+        p.wait_for_timeout(1000)
+        if p.locator('[data-state="machine-only"]').count() == 0 and p.locator("[data-origin-kind]").count():
+            break
+    r.check(p.locator('[data-state="machine-only"]').count() == 0, "copy: after the rescan the skill shows in full")
+    origin = p.locator("[data-origin-kind]").first.text_content() if p.locator("[data-origin-kind]").count() else ""
+    r.check("Copiedfromdesk" in (origin or "").replace(" ", ""), "copy: Where it came from names desk", origin or "")
+    w.go(url + "#/settings/machines")
+    p.wait_for_selector("[data-adopt-asks]", timeout=20000)
+    r.check(p.locator('[data-adopt="copied"]').count() == 2, "copy: Settings, Machines lists both asks as copied")
+
+
 def machines_only_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
     """A hub with no skills of its own: a machine joins with a pairing code made on the page, and its skills show at
     once on Skills (Machines column, machine filter, on machines only), on the skill's page and on the Overview."""
@@ -1098,6 +1138,7 @@ def machines_only_hub(r: Report, browser, skill_hall: str, cleanups) -> None:
         p.wait_for_selector('li[data-machine="desk"]', timeout=20000)
         r.check("2 skills" in (p.locator('li[data-machine="desk"]').text_content() or ""),
                 "machines-only: Settings, Machines shows desk with 2 skills")
+        _copy_from_desk(r, w, url, skill_hall, client)
         r.check(not w.errors, "machines-only: no page error", "; ".join(w.errors)[:300])
     finally:
         if w is not None:

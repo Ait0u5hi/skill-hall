@@ -4,8 +4,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConfirm } from "@/components/workbench/confirm";
 import { logAction } from "@/components/workbench/log";
-import { listMachines, type Machine, renameMachine, revokeMachine, signinState, waitingCodes } from "../../api";
-import { CopyBlock, Facts, hashHref, M, Note, useApp } from "../../app/core";
+import { askAdopt, listMachines, type Machine, renameMachine, revokeMachine, signinState, waitingCodes } from "../../api";
+import { AFTER_ASK, AdoptStateLine, useAdoptAsks } from "../../app/adopt";
+import { type Any, CopyBlock, Facts, hashHref, Link, M, Note, useApp } from "../../app/core";
 
 // Live, silent or stale, from when the hub last heard from the machine.
 function Liveness({ m }: { m: Machine }) {
@@ -19,9 +20,9 @@ function Liveness({ m }: { m: Machine }) {
 }
 
 
-// One machine: its name (or the rename form), whether it is live, what it sent, and Rename and Revoke.
-function MachineRow({ m, admin, onRename, onRevoke }: { m: Machine; admin: boolean;
-  onRename: (m: Machine, to: string) => Promise<boolean>; onRevoke: (m: Machine) => void }) {
+// One machine: its name (or the rename form), whether it is live, what it sent, and Copy its skills, Rename and Revoke.
+function MachineRow({ m, admin, only, onRename, onRevoke, onAdopt }: { m: Machine; admin: boolean; only: number;
+  onRename: (m: Machine, to: string) => Promise<boolean>; onRevoke: (m: Machine) => void; onAdopt: (m: Machine) => void }) {
   const [editing, setEditing] = useState(false);
   const [to, setTo] = useState(m.name);
   const wanted = M.machineName(to);
@@ -44,6 +45,9 @@ function MachineRow({ m, admin, onRename, onRevoke }: { m: Machine; admin: boole
         {typeof m.skills === "number" ? `${M.countOf(m.skills, "skill")} · ` : ""}{M.countOf(m.events || 0, "event")} · last push {m.last_push || "never"}</span>
       {admin && !editing && (
         <span className="ml-auto flex gap-2">
+          <button type="button" data-action="adopt-all" disabled={only === 0} onClick={() => onAdopt(m)}
+            title={only ? `Ask ${m.name} for the ${M.countOf(only, "skill")} this hub has no copy of` : "This hub has a copy of every skill it listed"}
+            className="h-8 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-50">Copy all its skills{only ? ` (${only})` : ""}</button>
           <button type="button" data-action="rename" onClick={() => { logAction("machine.rename.open", {}); setEditing(true); }}
             className="h-8 rounded-full px-3 text-xs font-semibold ring-1 ring-border hover:ring-primary">Rename</button>
           <button type="button" onClick={() => onRevoke(m)} className="h-8 rounded-full bg-hurts-bg px-3 text-xs font-semibold text-hurts hover:ring-1 hover:ring-hurts/40">Revoke</button>
@@ -67,6 +71,21 @@ export function Machines() {
     return () => { live = false; };
   }, [hub]);
   const [waiting, setWaiting] = useState<Array<{ name: string; seconds_left: number }>>([]);
+  const [asks, rereadAsks] = useAdoptAsks(hub);
+  const onlyOn = (name: string) => ctx.idx.catalog.skills.filter((s: Any) => s.machine_only && (s.machines || []).includes(name)).length;
+  const adoptAll = async (m: Machine) => {
+    const n = onlyOn(m.name);
+    if (!(await confirm({ name: "machine.adopt-all", yes: `Copy ${M.countOf(n, "skill")}`, title: `Copy all of ${m.name}'s skills to this hub?`,
+      body: `This hub asks ${m.name} for the ${M.countOf(n, "skill")} it has no copy of; ${AFTER_ASK}. A skill Gitleaks finds a secret in stays on the machine, and nothing here is written over.` }))) return;
+    try {
+      const r = await askAdopt(m.name, "all");
+      logAction("machine.adopt-all", { asked: r.asked.length });
+      setSaid(`Asked ${m.name} for ${M.countOf(r.asked.length, "skill")}: ${AFTER_ASK}.` + (r.skipped.length ? ` ${r.skipped.length} not asked for (a copy is here, or it sent no version).` : ""));
+      rereadAsks();
+    } catch (e) {
+      setSaid((e as Error).message);
+    }
+  };
   const read = useCallback(() => {
     listMachines().then(setMachines, () => setMachines(null));
     waitingCodes().then(setWaiting, () => setWaiting([]));
@@ -108,7 +127,7 @@ export function Machines() {
       {machines === undefined ? <Note>Reading the machines...</Note> : machines === null ? <Note>The machines could not be read.</Note>
         : machines.length === 0 ? <Note>No machine has joined yet: make a join line in Get started.</Note> : (
           <ul className="divide-y rounded-xl bg-muted/40">
-            {machines.map((m) => <MachineRow key={m.name} m={m} admin={admin} onRename={rename} onRevoke={revoke} />)}
+            {machines.map((m) => <MachineRow key={m.name} m={m} admin={admin} only={onlyOn(m.name)} onRename={rename} onRevoke={revoke} onAdopt={(x) => void adoptAll(x)} />)}
           </ul>
         )}
       {waiting.length > 0 && (
@@ -118,9 +137,22 @@ export function Machines() {
           <Note className="text-xs">A line that is not used simply runs out; a new line for the same name ends the old one.</Note>
         </div>
       )}
+      {asks.length > 0 && (
+        <div className="space-y-1 border-t pt-3" data-adopt-asks={asks.length}>
+          <h3 className="sh-mono-label">Skills asked for</h3>
+          <ul className="divide-y text-sm">{[...asks].reverse().slice(0, 200).map((a) => (
+            <li key={`${a.machine}/${a.skill}`} className="flex flex-wrap items-center gap-2 py-1.5">
+              <Link to={{ view: "skill", name: a.skill }} className="font-semibold hover:underline">{a.skill}</Link>
+              <span className="text-xs text-muted-foreground">from {a.machine}</span>
+              <AdoptStateLine ask={a} />
+            </li>
+          ))}</ul>
+        </div>
+      )}
       <div className="space-y-2 border-t pt-3">
         <h3 className="sh-mono-label">What machines send</h3>
         <Facts rows={[["Usage and skill lists", "every 5 minutes, and at once when a machine joins"],
+          ["Skill files", "only the skills an admin asks for, with the next push, after Gitleaks finds no secret; a machine opts out with skill-hall config set hub.send_skill_files false, there"],
           ["Snags (free text)", ctx.bundle.settings && ctx.bundle.settings.hub && ctx.bundle.settings.hub.send_snags ? "on, for this machine's own pushes (hub.send_snags)" : "off unless a machine turns it on: skill-hall config set hub.send_snags true, there"]]} />
         <CopyBlock text="skill-hall hub status" label="On a machine: what it sends, and how the last send went" name="hub-status" />
       </div>
