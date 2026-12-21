@@ -21,6 +21,6 @@ permissions:
 
 jobs:
   codeql:
-    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-codeql.yml@3c88c112bf6e464bed816b1d501e758190994286
+    uses: Ait0u5hi/gh-workflows/.github/workflows/reusable-codeql.yml@304195acf7aca3700d03ff8acbd7c5add576191d
     # with:
     #   languages: '["python","javascript-typescript"]'   # add JS/TS analysis
