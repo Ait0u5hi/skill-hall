@@ -203,8 +203,8 @@ def take_upload(asks: Asks, machine: str, given: dict, cfg, home: Path, state: P
     except (binascii.Error, ValueError):
         raise AdoptError(400, "the .zip did not arrive whole") from None
     folder_name = given.get("folder")
-    folder_name = folder_name if isinstance(folder_name, str) and re.fullmatch(r"[^/\\\x00]{1,128}", folder_name) \
-        and folder_name not in (".", "..") else skill
+    folder_name = folder_name if isinstance(folder_name, str) and re.fullmatch(r"[^/\\]{1,128}", folder_name) \
+        and folder_name.isprintable() and folder_name not in (".", "..") else skill
     if skill in catalogued:  # a copy came by another way while the machine was packing
         return _variant(asks, machine, skill)
     try:
