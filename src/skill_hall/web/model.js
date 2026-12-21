@@ -1202,7 +1202,7 @@ export function uiYaml(ui) {
 }
 
 // The `skill-hall config` command for a key the command line can set.
-export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port", "ui.public_url", "usage.window_days", "hub.send_snags", "hub.send_skills"]);
+export const CONFIG_CLI_KEYS = new Set(["ui.host", "ui.port", "ui.public_url", "usage.window_days", "hub.send_snags", "hub.send_skills", "hub.send_skill_files"]);
 
 // The windows usage.window_days accepts: how many days of use the Overview, the skills' measures and the scorecard count.
 export const USAGE_WINDOWS = [30, 60, 90, 180];
@@ -1623,7 +1623,7 @@ export function originText(o) {
   if (!o) return "";
   if (o.kind === "added") {
     const g = o.origin || {};
-    return g.kind === "github" && g.repo ? `added from github.com/${g.repo}` : g.file ? `added from ${g.file}` : "added on this page";
+    return g.kind === "machine" && g.machine ? `copied from ${g.machine}` : g.kind === "github" && g.repo ? `added from github.com/${g.repo}` : g.file ? `added from ${g.file}` : "added on this page";
   }
   if (o.kind === "from") return o.machine ? `from ${o.machine}` : o.there ? `from ${o.there}` : `from ${o.how}`;
   if (o.kind === "source") return "a source folder here";

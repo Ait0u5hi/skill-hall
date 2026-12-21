@@ -24,7 +24,7 @@ UI_MODES = ("hub", "local")  # `ui: mode:`: what Get started guides: a hub for s
 ORG_LOGIN_KEYS = ("issuer", "client_id", "roles", "groups_claim", "scope")
 ROLES = ("reader", "editor", "admin")
 USAGE_KEYS = ("window_days",)
-HUB_KEYS = ("send_snags", "send_skills")
+HUB_KEYS = ("send_snags", "send_skills", "send_skill_files")
 SCAN_KEYS = ("min_severity",)
 SCAN_SEVERITIES = ("low", "medium", "high")  # skillscan.SEVERITIES
 # How far back use is counted (the Overview, the skills' measures and `scorecard`): one of these, 30 by default.
@@ -131,6 +131,7 @@ class Config:
     usage_window_days: int | None = None  # `usage: window_days:`, one of USAGE_WINDOWS
     hub_send_snags: bool | None = None  # `hub: send_snags:`, whether `hub push` sends snags (off unless true)
     hub_send_skills: bool | None = None  # `hub: send_skills:`, whether pushes send the list of skills (on unless false)
+    hub_send_skill_files: bool | None = None  # `hub: send_skill_files:`, whether the hub may ask for a skill's files (on unless false)
     scan_min_severity: str | None = None  # `scan: min_severity:`, what `scan` lists and fails on (medium unless set)
 
     @property
@@ -302,7 +303,7 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
     if hub is None:
         hub = {}
     if not isinstance(hub, dict):
-        raise ConfigError("hub: a mapping with 'send_snags' and/or 'send_skills'")
+        raise ConfigError("hub: a mapping with 'send_snags', 'send_skills' and/or 'send_skill_files'")
     _no_extra(hub, HUB_KEYS, "hub")
     if "send_snags" in hub:
         if not isinstance(hub["send_snags"], bool):
@@ -312,6 +313,10 @@ def load_config(path: Path, home: Path, explicit: bool = False) -> Config:
         if not isinstance(hub["send_skills"], bool):
             raise ConfigError("hub.send_skills: true or false")
         cfg.hub_send_skills = hub["send_skills"]
+    if "send_skill_files" in hub:
+        if not isinstance(hub["send_skill_files"], bool):
+            raise ConfigError("hub.send_skill_files: true or false")
+        cfg.hub_send_skill_files = hub["send_skill_files"]
 
     scan = data.get("scan")
     if scan is None:

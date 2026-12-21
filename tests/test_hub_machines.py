@@ -32,6 +32,9 @@ class InventoryTest(Temp):
         self.assertEqual(rows, [{"name": "pdf", "variant": "ab" * 32, "agent_tools": ["claude-code"],
                                  "description": "Reads\\nPDFs well"}])
         self.assertEqual(clean_inventory({"not": "a list"}), [])
+        self.assertEqual([r["variant"] for r in clean_inventory([{"name": "a", "variant": "sha256:" + "c" * 64},
+                                                                 {"name": "b", "variant": "md5:00"}])],
+                         ["sha256:" + "c" * 64, None], "the catalog's own form is kept, any other dropped")
         long = clean_inventory([{"name": "x", "description": "a" * 1000}])[0]["description"]
         self.assertEqual(len(long), hubmod.DESCRIPTION_MAX)
 

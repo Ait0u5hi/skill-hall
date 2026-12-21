@@ -57,6 +57,7 @@ EVENTS_PER_POST = 2000
 _TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 _HEX = re.compile(r"^[0-9a-f]{1,64}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+VARIANT = re.compile(r"^(sha256:)?[0-9a-f]{1,64}$")  # a skill's version as the catalog writes it: sha256:<hex>
 _TOOL_CLASS = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
@@ -374,9 +375,11 @@ class Hub:
     """The hub's side of the server: who may send events, and where they go."""
 
     def __init__(self, keys: Keys, state: Path) -> None:
+        from .adopt import Asks
         self.keys = keys
         self.state = state
         self.lock = threading.Lock()
+        self.asks = Asks(state)  # the skills this hub asked its machines to send it (adopt.py)
 
     def inventory_dir(self) -> Path:
         return self.state / INVENTORY_DIR
@@ -402,6 +405,7 @@ class Hub:
         """A revoked machine's list of skills goes too, so the page stops showing them."""
         with self.lock:
             (self.inventory_dir() / f"{machine}.json").unlink(missing_ok=True)
+        self.asks.forget(machine)
 
     def inventories(self) -> dict[str, dict]:
         """Each machine's last list of skills, by machine name."""
@@ -428,6 +432,7 @@ class Hub:
                                "unchanged, so try again") from None
             (self.inventory_dir() / f"{to}.json").unlink(missing_ok=True)  # a revoked machine's leftover, if any
             self.keys.rename(name, to)
+            self.asks.rename(name, to)
             old = self.inventory_dir() / f"{name}.json"
             if old.is_file():
                 try:
@@ -504,7 +509,8 @@ def clean_inventory(given: Any) -> list[dict]:
         tools = item.get("agent_tools")
         desc = item.get("description")
         desc = " ".join(desc.split())[:DESCRIPTION_MAX] if isinstance(desc, str) else None
-        rows.append({"name": name, "variant": _hex_or_none(item.get("variant")),
+        variant = item.get("variant")
+        rows.append({"name": name, "variant": variant if isinstance(variant, str) and VARIANT.match(variant) else None,
                      "agent_tools": sorted({t for t in tools if _name_or_none(t)}) if isinstance(tools, list) else [],
                      "description": "".join(c for c in desc if c.isprintable()) if desc else None})
     return rows
@@ -809,29 +815,36 @@ def _push(state: Path, url: str, key: str, sender: Sender, snags: bool) -> tuple
 
 
 def push_or_check(state: Path, url: str, key: str, sender: Sender = send, snags: bool = False,
-                  skills: list[dict] | None = None) -> tuple[int, int]:
+                  skills: list[dict] | None = None, asked: list | None = None) -> tuple[int, int]:
     """push, and when it had nothing to send, an empty push instead, so the hub still learns this machine is there
     (its last-seen time). With skills (inventory()), the list of this machine's skills goes first, which is a
-    check-in too. HubError when the hub refuses any of it."""
+    check-in too. With asked, the skills the hub's last answer asks this machine to send it (adopt.py) are put in it.
+    HubError when the hub refuses any of it."""
     calls = 0
     body = _skills_body(skills) if skills is not None else None
+
+    def heard(status: int, answer: Any) -> None:
+        if asked is not None and status == 200 and isinstance(answer, dict) and isinstance(answer.get("adopt"), list):
+            asked[:] = answer["adopt"]
+
+    def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
+        nonlocal calls
+        status, answer = sender(u, k, body)  # a hub out of reach raises here, and counts as no call
+        calls += 1
+        heard(status, answer)
+        return status, answer
+
     if body is not None:
         try:
-            _check_in(url, key, sender, body)
-            calls += 1
+            _check_in(url, key, counted, body)
         except HubError as exc:
             if "key any more" in str(exc):
                 raise
             # The list could not go (too big, an older hub): the usage still goes, and the list goes next time.
 
-    def counted(u: str, k: str, body: bytes) -> tuple[int, dict]:
-        nonlocal calls
-        calls += 1
-        return sender(u, k, body)
-
     result = push(state, url, key, counted, snags)
     if calls == 0:
-        _check_in(url, key, sender, b'{"events": []}')
+        _check_in(url, key, counted, b'{"events": []}')
     return result
 
 

@@ -783,7 +783,8 @@ class ConfigCommand(unittest.TestCase):
         self.assertEqual(listed, ["ui.host = 192.0.2.5  (SKILL_HALL_HOST, over the file)",
                                   "ui.port = 9100  (the file)", "ui.public_url = not set  (default)",
                                   "usage.window_days = 30  (default)",
-                                  "hub.send_snags = false  (default)", "hub.send_skills = true  (default)"])
+                                  "hub.send_snags = false  (default)", "hub.send_skills = true  (default)",
+                                  "hub.send_skill_files = true  (default)"])
         self.assertIn("config.yaml", self.config("path").stdout)
 
     def test_the_usage_window_is_set_read_back_and_unset(self):
