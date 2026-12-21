@@ -25,7 +25,8 @@ CONFIG_KEYS = {"ui.host": ("ui", "host", "SKILL_HALL_HOST", LOOPBACK), "ui.port"
                "usage.window_days": ("usage", "window_days", None, 30),
                "hub.send_snags": ("hub", "send_snags", None, False),
                "hub.send_skills": ("hub", "send_skills", None, True),
-               "hub.send_skill_files": ("hub", "send_skill_files", None, True)}
+               "hub.send_skill_files": ("hub", "send_skill_files", None, True),
+               "hub.receive_skills": ("hub", "receive_skills", None, True)}
 
 
 def _config_text(text: str, field: str, value: str | None, block: str = "ui") -> str | None:
@@ -107,7 +108,7 @@ def cmd_config(args: argparse.Namespace) -> int:
                       file=sys.stderr)
                 return 2
             value = args.value.strip()
-        elif field in ("send_snags", "send_skills", "send_skill_files"):
+        elif field in ("send_snags", "send_skills", "send_skill_files", "receive_skills"):
             if args.value.strip().lower() not in ("true", "false"):
                 print(f"skill-hall config: hub.{field} is true or false", file=sys.stderr)
                 return 2

@@ -430,6 +430,36 @@ Settings, Machines (**Copy all its skills**). A skill the hub has a copy of is n
   the version; the skill's page shows it under Where it came from. Then the hub scans again, and the
   skill shows in full, ready for a test or a proposal.
 
+**Keeping the hub's skills on each machine.** The other way: every machine that joined keeps a copy of the hub's
+skills and links them into its agent tools, so a skill added to the hub reaches Claude Code, Codex, Copilot and the
+rest on every machine within one push.
+
+- Which machines: a join line made on the page gives the machine's key the `skills` scope too, unless the admin
+  unticks "It keeps a copy of this hub's skills". Settings, Machines shows each machine as "keeps this hub's skills"
+  or "usage only", and changes it (Share skills with it, Stop sharing skills; `POST /api/machines/scopes`, an admin).
+  A machine says no for itself with `skill-hall config set hub.receive_skills false`.
+- What the hub sends: its own skills, for each name the copy in the earliest source (as `serve` picks it), with the
+  files as `serve` takes them. `POST /api/library` lists each with a content hash (the SHA-256 of each file's path
+  and content's SHA-256, sorted), `POST /api/library/skill` sends one as a .zip, both with the machine's key, never
+  from a browser. A key that only sends usage gets 403.
+- On the machine, after each background push: the skills go into a folder of their own,
+  `$XDG_DATA_HOME/skill-hall/hub-skills/` (`~/.local/share/skill-hall/hub-skills/`). A skill is fetched again only
+  when its hash changed; it is checked as Add a skill checks an archive, its hash checked again, written whole and
+  moved into place. A skill the hub no longer has is removed from that folder. `hub-sync.json` in the state folder
+  keeps each skill's hub, hash and time: where it came from.
+- Then each skill reaches the agent tools as `skill-hall link` makes a source with `reach: all` reach them: one link
+  per folder (`~/.claude/skills`, `~/.agents/skills` and the others link knows), never over a path that is there. A
+  skill the machine has already keeps its own copy, and the push says whether it is "same as hub" (the same content
+  hash) or differs. Links the job made to a skill the hub dropped are removed. Only the hub's skills are linked; a
+  source's own stay with `skill-hall link`.
+- `skill-hall hub use-hub-copy NAME` swaps a copy that is the same as the hub's for a link to the hub's, so later
+  changes on the hub reach it: each such copy in an agent tool's folder is moved to
+  `hub-swapped/<time>/` in the state folder first. A copy that differs is left as it is. Nothing swaps by itself.
+- Agents that load skills from an MCP server can get the same copy from `skill-hall serve --from-hub` on the
+  machine (docs/serve.md), and their loads count on the hub as the machine's runs.
+
+A machine renamed on the hub learns its new name from the hub's next answer, so `hub status` shows it.
+
 ## What it shows
 
 A sidebar lists the views (Measure: Overview, Skills, Evals, Trends, Improve; Catalog: Agent tools,

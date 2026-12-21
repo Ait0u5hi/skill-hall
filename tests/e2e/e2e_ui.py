@@ -1052,6 +1052,16 @@ def _copy_from_desk(r: Report, w, url: str, skill_hall: str, client) -> None:
                           capture_output=True, timeout=180)
     r.check(done.returncode == 0 and "remote-one: copied" in done.stdout and "remote-two: copied" in done.stdout,
             "copy: desk's push sends both skills and the hub copies them", (done.stdout + done.stderr)[:400])
+    # The next push keeps the hub's copies on desk (its join line let it read them): its own copies stay, the same.
+    again = subprocess.run([skill_hall, "hub", "push", "--heartbeat"], cwd=str(client.home), env=env, text=True,
+                           capture_output=True, timeout=180)
+    kept = client.home / ".local" / "share" / "skill-hall" / "hub-skills" / "remote-one" / "SKILL.md"
+    r.check(again.returncode == 0 and kept.is_file() and "2 same as hub here" in again.stdout,
+            "sync: desk keeps the hub's skills, and its own copies stay, the same as the hub's",
+            (again.stdout + again.stderr)[:400])
+    linked = client.home / ".agents" / "skills" / "remote-one"
+    r.check(linked.is_symlink() and kept.parent.resolve() == linked.resolve(),
+            "sync: an agent tool that did not load the skill gets a link to the hub's copy")
     for _ in range(60):
         w.go(url + "#/skill/remote-one")
         p.wait_for_timeout(1000)

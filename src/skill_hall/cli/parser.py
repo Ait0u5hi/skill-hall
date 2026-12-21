@@ -453,6 +453,10 @@ def build_parser() -> argparse.ArgumentParser:
     srv.add_argument("--unchecked", action="store_true",
                      help="also serve skills that `skill-hall lint` and `skill-hall scan` have not passed at their "
                           "current version (to try serve out; not for a team)")
+    srv.add_argument("--from-hub", action="store_true",
+                     help="serve the copy of the hub's skills this machine keeps (the background push keeps it), not "
+                          "the configured sources: each skill exactly as the hub sent it (a skill changed here since "
+                          "is left out), and each load is recorded as this machine's, so the hub counts it")
     srv.add_argument("--config", metavar="PATH", help=config_help)
     hub = sub.add_parser(
         "hub",
@@ -472,7 +476,8 @@ def build_parser() -> argparse.ArgumentParser:
     keys.add_argument("name", nargs="?", help="the machine's name: lowercase letters, digits, dots and hyphens")
     keys.add_argument("--scope", choices=SCOPES, default="events",
                       help="with add: events (the default) sends usage events to the hub; skills reads skills from "
-                           "`skill-hall serve`. A key has one scope; give a machine that needs both two names.")
+                           "`skill-hall serve`. A machine joined with a join line from the hub's page gets both (it keeps a copy "
+                           "of the hub's skills); Settings, Machines changes that.")
     keys.add_argument("--config", metavar="PATH", help=config_help)
     join_p = hub_sub.add_parser("join", help="on another machine: keep the hub's address and this machine's key",
                                 description="Reads the key `hub keys add` printed on the hub, from the terminal "
@@ -507,6 +512,16 @@ def build_parser() -> argparse.ArgumentParser:
     status_p = hub_sub.add_parser("status", help="on another machine: the hub it joined, whether it sends in the "
                                                  "background, and how the last push went")
     status_p.add_argument("--config", metavar="PATH", help=config_help)
+    swap_p = hub_sub.add_parser("use-hub-copy", help="on another machine: swap a skill's own copy in the agent tools' "
+                                                    "folders for a link to the hub's, when the two are the same",
+                                description="The background push keeps a copy of the hub's skills and links them "
+                                            "into the agent tools, but never over a copy that is there. For a skill "
+                                            "whose copy here is the same as the hub's (the push says 'same as hub'), "
+                                            "this moves each such copy to a backup folder and links the hub's copy "
+                                            "in its place, so a change on the hub reaches it. A copy that differs is "
+                                            "left as it is.")
+    swap_p.add_argument("name", help="the skill's name")
+    swap_p.add_argument("--config", metavar="PATH", help=config_help)
     leave_p = hub_sub.add_parser("leave", help="on another machine: stop sending and forget the hub's address and key",
                                  description="Stops and removes the background job and the address and key `hub join` "
                                              "kept. What was sent stays on the hub until it revokes the machine; usage "
